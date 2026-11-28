@@ -12,6 +12,8 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-11-28
+
 - Weather (Effects › Background › Sky › Weather): rain (streaks, rings on the water,
   splashes, drops on the lens), snow (flakes, snow cover), hail and ground mist, with wet
   and glossy surfaces; intensity, size, fall speed, wind, colors and reach configurable;
