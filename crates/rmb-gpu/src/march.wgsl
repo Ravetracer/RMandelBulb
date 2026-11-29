@@ -160,6 +160,8 @@ var<private> aux_albedo: vec3<f32>;
 var<private> flip: bool;
 // How the water medium takes part (Evaluator::water_mode): 0 solid, 1 inside, 2 ignored.
 var<private> water_mode: u32;
+// Mirrors Evaluator::normal_pass.
+var<private> normal_pass: bool;
 
 fn inside_now() -> bool {
     return (u.scales.z > 0.5) != flip;
@@ -2791,7 +2793,9 @@ fn surface_normal_rough(p: vec3<f32>, eps: f32, t: f32) -> vec4<f32> {
             i = select(m - s, m - s + 1, m >= s);
             q = p + select(ty, tx, j - 9 < 2 * s) * (f32(i) * step);
         }
+        normal_pass = true;
         let v = de_at(q, h);
+        normal_pass = false;
         if (j < 4) {
             g += k * v;
             if (j == 3) {
@@ -4526,6 +4530,30 @@ fn water_light(i: u32, depth: f32, ldir: vec3<f32>, dist: f32) -> vec3<f32> {
     return through * exp(-u.wmed[1].xyz * depth / c);
 }
 
+// Mirrors Shader::water_far: far away the waves are smaller than a pixel, the surface turns
+// into the mean plane. Sets the normal; returns the offsets of the shading point (xyz of the
+// first) beyond the crests and of the refraction start beyond the troughs.
+var<private> far_down: vec3<f32>;
+fn water_far(pos: vec3<f32>, n: ptr<function, vec3<f32>>, d: vec3<f32>, eps: f32, below: bool) -> vec3<f32> {
+    far_down = vec3<f32>(0.0);
+    let j = MEDIUM_OBJ;
+    let up_w = u.wmed[3].xyz;
+    let len = max(objs[j].prim.y, 1.0e-6) * objs[j].size.x;
+    let foot = eps / max(abs(dot(d, up_w)), 1.0e-3);
+    let x = clamp((foot / len - 0.1) / 0.9, 0.0, 1.0);
+    let w = x * x * (3.0 - 2.0 * x);
+    if (w <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let sign = select(1.0, -1.0, below);
+    let side = up_w * sign;
+    let amp = abs(objs[j].prim.x) * objs[j].size.z;
+    let z = obj_local(j, pos).z * objs[j].size.z * sign;
+    *n = normalize(*n + (side - *n) * w);
+    far_down = side * (-max(amp + z, 0.0) * w);
+    return side * (max(amp - z, 0.0) * w);
+}
+
 // Mirrors compose::refract_dir (zero vector at total internal reflection).
 fn refract_dir(i: vec3<f32>, n: vec3<f32>, eta: f32) -> vec3<f32> {
     let ci = -dot(i, n);
@@ -5102,6 +5130,11 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
         if (dot(n, d) > 0.0) {
             n = -n;
         }
+        var far_up = vec3<f32>(0.0);
+        far_down = vec3<f32>(0.0);
+        if (MEDIUM && h.orbit.obj == MEDIUM_OBJ + 1u) {
+            far_up = water_far(pos, &n, d, h.eps, water);
+        }
         // Roughness dulls the highlights and softens the diffuse curves.
         var rr = nr.w * u.blend.w;
         let cv = color_value(h, n, pos);
@@ -5203,7 +5236,7 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
             }
         }
         let base = cols.base;
-        let p = pos + n * (h.eps * select(1.5, 4.0, inside_now()));
+        let p = pos + n * (h.eps * select(1.5, 4.0, inside_now())) + far_up;
         // Path tracing: the bounces bring the ambient and emitted light.
         var aol = vec4<f32>(1.0, 0.0, 0.0, 0.0);
         if (!path_on()) {
@@ -5321,7 +5354,7 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
         tr.normal = n;
         tr.hit = true;
         tr.pos = p;
-        tr.hit_pos = pos;
+        tr.hit_pos = pos + far_down;
         tr.eps = h.eps;
         tr.base = base;
         tr.trans = cols.trans;

@@ -979,6 +979,12 @@ pub const NO_SHORE: f64 = 1.0e30;
 
 /// How far out the shore waves reach, in wave lengths.
 const SHORE_RANGE: f64 = 0.6;
+
+/// Reach of the shore waves (local units, mirrors march.wgsl `water_shore`): beyond it the
+/// water is the open sea.
+pub fn water_shore_range(a: &[f64; 16]) -> f64 {
+    a[1].max(1e-6) * SHORE_RANGE
+}
 /// Length of the shore waves, in wave lengths (waves grow shorter in shallow water).
 const SHORE_LEN: f64 = 0.2;
 /// How far out drops splash up, in wave lengths.

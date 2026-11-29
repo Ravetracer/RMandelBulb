@@ -655,7 +655,7 @@ impl Program {
                 ObjectShape::Primitive(..) | ObjectShape::Model(_) => (Vec::new(), Vec::new()),
             })
             .collect();
-        Evaluator { prog: self, regs: regs(self), regs2: self.part2.as_deref().map(regs).unwrap_or_default(), regs_obj, flip: false, water_mode: WATER_SOLID }
+        Evaluator { prog: self, regs: regs(self), regs2: self.part2.as_deref().map(regs).unwrap_or_default(), regs_obj, flip: false, water_mode: WATER_SOLID, normal_pass: false }
     }
 }
 
@@ -675,6 +675,10 @@ pub struct Evaluator<'a> {
     /// stop at its surface), `WATER_INSIDE` (rays in the water stop at the surface from below)
     /// or `WATER_IGNORED` (shadow and occlusion rays pass through it).
     pub water_mode: u8,
+    /// Estimates for a normal: the shore distance of water ends at the shore waves' reach, so
+    /// the distance bound's switch to the open sea there (a kink along the distance) does not
+    /// tilt the normals into a ring around everything in the water. The height is the same.
+    pub normal_pass: bool,
 }
 
 /// See [`Evaluator::water_mode`].
@@ -1124,6 +1128,7 @@ impl Evaluator<'_> {
         for (k, ob) in prog.objects.iter().enumerate() {
             let ObjectShape::Primitive(WATER_KIND, a) = &ob.shape else { continue };
             let shore = dry / ob.scale;
+            let shore = if self.normal_pass { shore.min(crate::compose::water_shore_range(a)) } else { shore };
             let d = match self.water_mode {
                 // The medium seen from inside: the air above is the solid.
                 WATER_INSIDE if medium == Some(k) => -crate::compose::water_body_distance(a, ob.local(p), shore) * ob.scale,

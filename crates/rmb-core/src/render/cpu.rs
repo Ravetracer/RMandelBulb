@@ -865,6 +865,32 @@ impl<'a> Shader<'a> {
         Some((color, crate::compose::water_fresnel(cos_i, a[7]) * (1.0 - foam), 0.0, false))
     }
 
+    /// The water medium's surface seen from far away (march.wgsl `water_far`): where the pixel
+    /// footprint on the water (the threshold stretched by the grazing angle) reaches a tenth of
+    /// the wavelength and more, the waves are smaller than a pixel and the estimated normal only
+    /// noise; the surface turns into the mean plane, a flat mirror. Returns the normal (turned
+    /// toward the plane's, on the side the ray comes from: `below` in the water) and the offsets
+    /// that move the shading point beyond the crests and the start of refracted rays beyond the
+    /// troughs, so grazing reflections do not run into the next waves (without those, rays
+    /// toward the horizon end in the dark deep water or between the waves: black patches).
+    fn water_far(&self, orbit: &Orbit, pos: V3, n: V3, d: V3, eps: f64, below: bool) -> (V3, V3, V3) {
+        let none = (n, V3::ZERO, V3::ZERO);
+        let Some(m) = self.medium.as_ref().filter(|m| orbit.object as usize == m.obj + 1) else { return none };
+        let ob = &self.prog.objects[m.obj];
+        let crate::fractal::ObjectShape::Primitive(_, a) = &ob.shape else { return none };
+        let len = a[1].max(1e-6) * ob.size.x;
+        let foot = eps / d.dot(m.up).abs().max(1e-3);
+        let x = ((foot / len - 0.1) / 0.9).clamp(0.0, 1.0);
+        let w = x * x * (3.0 - 2.0 * x);
+        if w <= 0.0 {
+            return none;
+        }
+        let (side, sign) = if below { (-m.up, -1.0) } else { (m.up, 1.0) };
+        let amp = a[0].abs() * ob.size.z;
+        let z = ob.local(pos).z * ob.size.z * sign;
+        ((n + (side - n) * w).normalize(), side * ((amp - z).max(0.0) * w), side * (-(amp + z).max(0.0) * w))
+    }
+
     /// Surface threshold at ray distance `t`.
     pub fn eps_at(&self, t: f64) -> f64 {
         (self.scene.march.detail * self.frame.pixel_angle * t).max(1.0e-7)
@@ -1124,9 +1150,11 @@ impl<'a> Shader<'a> {
         let h = eps * 0.5;
         let k = [v3(1.0, -1.0, -1.0), v3(-1.0, -1.0, 1.0), v3(-1.0, 1.0, -1.0), v3(1.0, 1.0, 1.0)];
         let mut n = V3::ZERO;
+        ev.normal_pass = true;
         for kk in k {
             n += kk * ev.de(p + kk * h, h);
         }
+        ev.normal_pass = false;
         n.normalize()
     }
 
@@ -1134,6 +1162,13 @@ impl<'a> Shader<'a> {
     /// RMCalculateNormals) the estimate is sampled along the surface: the mean slopes bend the
     /// normal, their spread is the roughness (0..1). Without smoothing the roughness is 0.
     pub fn normal_rough(&self, ev: &mut Evaluator, p: V3, eps: f64, t: f64) -> (V3, f64) {
+        ev.normal_pass = true;
+        let r = self.normal_rough_in(ev, p, eps, t);
+        ev.normal_pass = false;
+        r
+    }
+
+    fn normal_rough_in(&self, ev: &mut Evaluator, p: V3, eps: f64, t: f64) -> (V3, f64) {
         let h = eps * 0.5;
         let k = [v3(1.0, -1.0, -1.0), v3(-1.0, -1.0, 1.0), v3(-1.0, 1.0, -1.0), v3(1.0, 1.0, 1.0)];
         let mut g = V3::ZERO;
@@ -1997,6 +2032,7 @@ impl<'a> Shader<'a> {
                 let recolored = ev.color_orbit(h.pos, &h.orbit).map(|orbit| Hit { orbit, ..*h });
                 let h = recolored.as_ref().unwrap_or(h);
                 let n = if n.dot(d) > 0.0 { -n } else { n };
+                let (n, far_up, far_down) = self.water_far(&h.orbit, h.pos, n, d, h.eps, water);
                 // Roughness dulls the highlights toward 1/p (Phong p ~ shininess / 4) and
                 // softens the diffuse curves (PaintThread.CalcPixelColor2).
                 let rr = rough * sc.lighting.roughness;
@@ -2039,7 +2075,7 @@ impl<'a> Shader<'a> {
                 let (base, spec_col, spec_rough, emis, n_bump) = self.weather_surface(h.pos, n, n_bump, base, spec_col, spec_rough, emis, mirror.is_some());
                 // Shading point just off the surface; inside rendering puts the surface one
                 // threshold into the solid, so it needs a larger offset.
-                let p = h.pos + n * (h.eps * if ev.inside() { 4.0 } else { 1.5 });
+                let p = h.pos + n * (h.eps * if ev.inside() { 4.0 } else { 1.5 }) + far_up;
                 // Path tracing: the bounces bring the ambient and emitted light.
                 let (ao, emitted) = if path { (1.0, [0.0; 3]) } else { self.ambient_occlusion(ev, p, n, h.t, rng) };
                 // Lighting uses the bumped normal.
@@ -2125,7 +2161,7 @@ impl<'a> Shader<'a> {
                 let f = if inside || water { 0.0 } else { sc.fog.amount(h.t - t_base, near, far) };
                 albedo = [0, 1, 2].map(|k| (base[k] * (1.0 - f) + fog_col[k] * f.max(0.0)).clamp(0.0, 1.0));
                 normal = n;
-                surface = Some(Surface { pos: p, hit: h.pos, eps: h.eps, n, dir: d, t: h.t, spec: spec_col, base, trans, fog: f, mirror, see, medium });
+                surface = Some(Surface { pos: p, hit: h.pos + far_down, eps: h.eps, n, dir: d, t: h.t, spec: spec_col, base, trans, fog: f, mirror, see, medium });
                 [0, 1, 2].map(|k| lit[k] * (1.0 - f) + fog_col[k] * f.max(0.0))
             }
         };

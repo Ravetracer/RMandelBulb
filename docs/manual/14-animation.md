@@ -40,6 +40,7 @@ The **KEYFRAMES** column:
 | **Update** | Stores the current view and settings into the selected keyframe. |
 | ‹ and › | Move the selected keyframe earlier or later. |
 | Trash icon | Deletes the selected keyframe. |
+| **Delete all** | Deletes all keyframes; a recorded flight stays (Ctrl+Z brings them back). |
 | **Frames to next** | *Per keyframe timing:* frames from this keyframe to the next (double-click: 60). |
 | **Easing** | *Per keyframe timing:* how those frames are spread: *Even*, *Slow in and out*, *Slow start*, *Slow end*. |
 
@@ -94,6 +95,8 @@ The **RECORDED FLIGHT** column then shows the length and number of samples:
 - **Keyframes again**: creates the keyframes from the recorded flight again with the current
   tolerance. This replaces the keyframes.
 - **Forget**: removes the recorded flight; the keyframes stay.
+- **Delete flight and keyframes**: removes the recorded flight and all keyframes, so you can
+  record again from scratch (Ctrl+Z brings them back).
 
 !!! tip
     A recorded flight keeps the scene settings that were current when you stopped. Change colors

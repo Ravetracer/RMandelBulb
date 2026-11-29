@@ -396,6 +396,12 @@ impl Timeline {
                     self.selected = None;
                 }
             });
+            if !a.keyframes.is_empty() && ui.button("Delete all").on_hover_text("Deletes all keyframes (the recorded flight stays; Ctrl+Z brings them back)").clicked() {
+                a.keyframes.clear();
+                self.selected = None;
+                self.frame = 0;
+                self.stop_preview();
+            }
         });
         match self.selected.and_then(|s| a.keyframes.get_mut(s).map(|k| (s, k))) {
             Some((s, k)) => {
@@ -443,6 +449,18 @@ impl Timeline {
                 a.recording.clear();
             }
         });
+        if ui
+            .button(RichText::new(format!("{}  Delete flight and keyframes", crate::icons::TRASH)).color(Color32::from_rgb(255, 110, 100)))
+            .on_hover_text("Removes the recorded flight and all keyframes to record again from scratch (Ctrl+Z brings them back)")
+            .clicked()
+        {
+            a.recording.clear();
+            a.keyframes.clear();
+            self.selected = None;
+            self.frame = 0;
+            self.stop_preview();
+            msg = Some(TimelineAction::Message("Flight and keyframes deleted".into()));
+        }
         msg
     }
 

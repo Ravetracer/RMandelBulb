@@ -342,11 +342,11 @@ fn objects(prog: &Program) -> String {
                 // solid; shadow and occlusion rays pass through it.
                 let _ = writeln!(
                     s,
-                    "        if (water_mode == 2u) {{\n            b.de = 3.0e38;\n        }} else {{\n            b.shore = dry / sc;\n            if (water_mode == 1u) {{\n                b.de = -water_body_distance(ob.prim, ob.prim2, ob.prim3, q, b.shore) * sc;\n            }} else {{\n                b.de = water_distance(ob.prim, ob.prim2, ob.prim3, q, b.shore) * sc;\n            }}\n        }}\n        b.escaped = true;"
+                    "        if (water_mode == 2u) {{\n            b.de = 3.0e38;\n        }} else {{\n            b.shore = dry / sc;\n        if (normal_pass) {{\n            b.shore = min(b.shore, max(ob.prim.y, 1.0e-6) * 0.6);\n        }}\n            if (water_mode == 1u) {{\n                b.de = -water_body_distance(ob.prim, ob.prim2, ob.prim3, q, b.shore) * sc;\n            }} else {{\n                b.de = water_distance(ob.prim, ob.prim2, ob.prim3, q, b.shore) * sc;\n            }}\n        }}\n        b.escaped = true;"
                 );
             }
             ObjectShape::Primitive(rmb_core::fractal::WATER_KIND, _) => {
-                let _ = writeln!(s, "        b.shore = dry / sc;\n        b.de = water_distance(ob.prim, ob.prim2, ob.prim3, q, b.shore) * sc;\n        b.escaped = true;");
+                let _ = writeln!(s, "        b.shore = dry / sc;\n        if (normal_pass) {{\n            b.shore = min(b.shore, max(ob.prim.y, 1.0e-6) * 0.6);\n        }}\n        b.de = water_distance(ob.prim, ob.prim2, ob.prim3, q, b.shore) * sc;\n        b.escaped = true;");
             }
             ObjectShape::Fractal(_) => {
                 let _ = writeln!(
