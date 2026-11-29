@@ -1325,12 +1325,58 @@ fn plant_lod(p: vec3<f32>, sc: f32) -> f32 {
     return u.cover[2].w * length(p - u.cam_pos.xyz) / sc;
 }
 
+// Mirrors Program::plant_far_size: plants shorter than this take their far volume.
+fn plant_far(p: vec3<f32>, sc: f32) -> f32 {
+    return u.cover[2].z * length(p - u.cam_pos.xyz) / sc;
+}
+
+// The random number of the sample for the far plants' see-through (plants::set_sample_u).
+var<private> plant_u: f32 = 0.5;
+// Mirrors plants::FAR_N, FAR_LEVELS (count), FAR_BLEND.
+const FAR_N: u32 = 32u;
+const FAR_LEVELS: u32 = 4u;
+const FAR_BLEND: f32 = 1.5;
+
+// Mirrors FarVolume::distance; v the volume's words (lo 3, cell 3, thickening per level 4,
+// sampled distances N³, codes N³).
+fn far_distance(v: u32, p: vec3<f32>, level: u32) -> f32 {
+    let lo = vec3<f32>(vol_f(v), vol_f(v + 1u), vol_f(v + 2u));
+    let cell = vec3<f32>(vol_f(v + 3u), vol_f(v + 4u), vol_f(v + 5u));
+    let hi = lo + f32(FAR_N - 1u) * cell;
+    let c = clamp(p, lo, hi);
+    let f = (c - lo) / cell;
+    let i = min(vec3<u32>(max(floor(f), vec3<f32>(0.0))), vec3<u32>(FAR_N - 2u));
+    let t = clamp(f - vec3<f32>(i), vec3<f32>(0.0), vec3<f32>(1.0));
+    let b = v + 10u + (i.z * FAR_N + i.y) * FAR_N + i.x;
+    let sy = FAR_N;
+    let sz = FAR_N * FAR_N;
+    let x00 = mix(vol_f(b), vol_f(b + 1u), t.x);
+    let x10 = mix(vol_f(b + sy), vol_f(b + sy + 1u), t.x);
+    let x01 = mix(vol_f(b + sz), vol_f(b + sz + 1u), t.x);
+    let x11 = mix(vol_f(b + sz + sy), vol_f(b + sz + sy + 1u), t.x);
+    let d = mix(mix(x00, x10, t.y), mix(x01, x11, t.y), t.z) - vol_f(v + 6u + level);
+    let out = length(p - c);
+    if (out > 0.0) {
+        return sqrt(out * out + max(d, 0.0) * max(d, 0.0));
+    }
+    return d;
+}
+
+// Mirrors FarVolume::code: leaf (1) + height of the voxel nearest to p.
+fn far_code(v: u32, p: vec3<f32>) -> f32 {
+    let lo = vec3<f32>(vol_f(v), vol_f(v + 1u), vol_f(v + 2u));
+    let cell = vec3<f32>(vol_f(v + 3u), vol_f(v + 4u), vol_f(v + 5u));
+    let i = min(vec3<u32>(max(round((p - lo) / cell), vec3<f32>(0.0))), vec3<u32>(FAR_N - 1u));
+    return vol_f(v + 10u + FAR_N * FAR_N * FAR_N + (i.z * FAR_N + i.y) * FAR_N + i.x);
+}
+
 // Mirrors PlantField::nearest: x the distance bound (limit when nothing is nearer), y the
 // species, z 1 for a leaf, w the height up the plant (0..1).
 // Mirrors PlantField::nearest on a seabed (kind 10) or a landscape (kind 11; a3, a4 its
 // further parameters, zsize the pattern size of its zones).
-fn plant_de(j: u32, kind: u32, a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, zsize: f32, q: vec3<f32>, phase: f32, limit: f32, min_size: f32) -> vec4<f32> {
+fn plant_de(j: u32, kind: u32, a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, zsize: f32, q: vec3<f32>, phase: f32, limit: f32, min_size: f32, far_size: f32) -> vec4<f32> {
     var best = vec4<f32>(limit, 0.0, 0.0, 0.0);
+    let level = min(u32(plant_u * f32(FAR_LEVELS)), FAR_LEVELS - 1u);
     let n = vols[j * MODEL_HEADER];
     let blocks = vols[j * MODEL_HEADER + 1u];
     let land = kind == 11u;
@@ -1411,7 +1457,24 @@ fn plant_de(j: u32, kind: u32, a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: v
                 continue;
             }
             var gz = 0.0;
-            if (land) {
+            // Mirrors PlantField::nearest: the root cache near the camera (NO_ROOT: no plant).
+            var cached = false;
+            let rc = vols[s + 31u];
+            if (land && rc != 0u) {
+                let ci0 = bitcast<i32>(vols[rc]);
+                let cj0 = bitcast<i32>(vols[rc + 1u]);
+                let cn = i32(vols[rc + 2u]);
+                let x = i - ci0;
+                let y = jj - cj0;
+                if (x >= 0 && y >= 0 && x < cn && y < cn) {
+                    gz = vol_f(rc + 3u + u32(y * cn + x));
+                    if (gz < -1.0e38) {
+                        continue;
+                    }
+                    cached = true;
+                }
+            }
+            if (land && !cached) {
                 // On land: within the height range, on its zones, not too steep.
                 gz = landscape_height(a, a2, a4, rx, ry);
                 if (gz - a2.w < vol_f(s + 27u) || gz - a2.w > vol_f(s + 28u)) {
@@ -1424,7 +1487,7 @@ fn plant_de(j: u32, kind: u32, a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: v
                         continue;
                     }
                 }
-            } else {
+            } else if (!land) {
                 gz = seabed_height(a, a2, rx, ry);
             }
             let ang = hash3(i + 613 * 4, jj, salt) * 6.283185307179586;
@@ -1436,12 +1499,49 @@ fn plant_de(j: u32, kind: u32, a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: v
             // Mirrors PlantField::nearest: the sway's rate at the highest reachable point.
             let zt = clamp(p.z + best.x / size, 0.0, top);
             let warp = 1.0 + PLANT_SWAY * sway * (2.0 * zt + 2.0 * zt * zt);
-            let r = plant_tpl(nodes, ncount, segs, vol_f(s + 24u), p, best.x / size * warp, min_size / size);
-            if (r.y >= 0.0) {
-                let d = r.x * size / warp;
-                if (d < best.x) {
-                    best = vec4<f32>(d, f32(k), vol_f(segs + u32(r.y) * 12u + 3u), clamp(p.z / top, 0.0, 1.0));
+            // Mirrors PlantField::nearest: far away the coarse volume, blended with the full
+            // plant above the far size.
+            var rr = FAR_BLEND;
+            if (FAR_PLANTS && far_size > 0.0) {
+                rr = size * top / far_size;
+            }
+            var has_full = false;
+            var full_hit = false;
+            var d = 3.0e38;
+            var leaf = 0.0;
+            var hgt = clamp(p.z / top, 0.0, 1.0);
+            if (rr > 1.0) {
+                has_full = true;
+                let lim = best.x / size * warp;
+                let r = plant_tpl(nodes, ncount, segs, vol_f(s + 24u), p, lim, min_size / size);
+                d = lim;
+                if (r.y >= 0.0) {
+                    d = r.x;
+                    full_hit = true;
+                    leaf = vol_f(segs + u32(r.y) * 12u + 3u);
                 }
+            }
+            if (FAR_PLANTS && rr < FAR_BLEND) {
+                let fv = vols[s + 30u];
+                let df = far_distance(fv, p, level);
+                let w = clamp((rr - 1.0) / (FAR_BLEND - 1.0), 0.0, 1.0);
+                var dm = df;
+                if (has_full) {
+                    dm = df + (d - df) * w;
+                }
+                if (!has_full || df < d) {
+                    let code = far_code(fv, p);
+                    leaf = select(0.0, 1.0, code >= 1.0);
+                    hgt = fract(code);
+                }
+                d = dm;
+            }
+            if (has_full && !full_hit && rr >= FAR_BLEND) {
+                continue;
+            }
+            d = d * size / warp;
+            if (d < best.x) {
+                best = vec4<f32>(d, f32(k), leaf, hgt);
             }
         }
     }
@@ -3683,8 +3783,8 @@ fn color_value(h: Hit, n: vec3<f32>, pos: vec3<f32>) -> f32 {
             if (PLANTS && ob.misc.w < 1.5 && vols[(o.obj - 1u) * MODEL_HEADER] > 0u) {
                 let q = obj_local(o.obj - 1u, pos);
                 let kind = u32(ob.frac.x);
-                let ground = prim_de(kind, ob.prim, ob.prim2, ob.prim3, ob.julia, q);
-                let ph = plant_de(o.obj - 1u, kind, ob.prim, ob.prim2, ob.prim3, ob.julia, ob.mat2.z, q, ob.comb.x, ground, plant_lod(pos, ob.inv0.w));
+                let ground = max(prim_de(kind, ob.prim, ob.prim2, ob.prim3, ob.julia, q), h.eps / ob.inv0.w);
+                let ph = plant_de(o.obj - 1u, kind, ob.prim, ob.prim2, ob.prim3, ob.julia, ob.mat2.z, q, ob.comb.x, ground, plant_lod(pos, ob.inv0.w), plant_far(pos, ob.inv0.w));
                 if (ph.x < ground) {
                     return PLANT_COLOR + 2.0 * f32((o.obj - 1u) * PLANT_SPECIES + u32(ph.y)) + ph.z + min(ph.w, PLANT_HEIGHT_MAX);
                 }
@@ -5691,6 +5791,10 @@ fn sample_pixel(px: u32, py: u32, sample: u32, k: u32) -> vec3<f32> {
         }
     }
     water_mode = select(0u, 1u, in_water);
+    // How far plants are seen through in this sample.
+    if (FAR_PLANTS) {
+        plant_u = rnd();
+    }
     var prev: Traced;
     for (var b = 0u; b <= bounces; b++) {
         var g = glass;

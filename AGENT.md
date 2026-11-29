@@ -657,6 +657,25 @@ cargo clippy -j 8 --workspace --all-targets
   under the point + steepest slope × r instead of the highest peak (233 → 110 s on the
   forest demo; each kind still costs about as much as the bare scene). Land presets are
   listed first (`PlantSpecies::land_preset_names`); plant cover excludes landscapes.
+- Far plants (`plants::FarVolume`, baked with the template): the plant's exact distance
+  sampled at `FAR_N`³ voxel centers (two empty layers around; exact everywhere — a capped
+  value made whole boxes surface once the pixel-sized hit threshold exceeded the cap), four
+  thickenings `radius` calibrated by bisection so the thickened form covers `FAR_LEVELS` ×
+  the full plant's coverage in views along x, y, z (sphere-traced rays), color codes per
+  voxel propagated outward from the loosest form (far hits land up to a pixel off it).
+  `PlantField::nearest`: plants shorter than `far_size` (`Program::plant_far_size`, uniform
+  `cover[2].z` = `March::plant_far` × pixel angle) use `distance(p, level)`; between 1 and
+  `FAR_BLEND` × the full and far distances blend. The level comes from one random number
+  per sample drawn before the first trace when `Program::far_plants` (CPU thread-local
+  `plants::set_sample_u`, GPU `plant_u`, switch `FAR_PLANTS`). Coverage-iso and gradient
+  bounds were tried first: the bound was below a pixel inside every box (cubes), coverage
+  levels hugged the trunk (pillars).
+- Root cache (`plants::RootCache`, `PlantField::attach_root_caches` in `Program::for_scene`
+  after the sea level): per landscape species `ROOT_CACHE_CELLS`² cells around the camera
+  (moves after a quarter), ground height or `NO_ROOT`, baked on a thread (`root_bakes`,
+  `root_generation` in the renderer's rebuild check; `load_models` waits). GPU: species block
+  word 31. The plant color test lets a plant win within the hit's threshold (small far
+  plants next to the ground).
 - Grazing rays toward the horizon need many steps; the app raises `max_steps` to 1000 and
   `max_distance` to 200 when a landscape is added. Test `gpu_matches_cpu_with_landscape`;
   example `landscape_demo` (manual pictures through `make_manual_examples.py landscapes`).

@@ -362,6 +362,13 @@ fn plants_gpu(prog: &Program, out: &mut Vec<u32>) {
         out.resize(blocks + PLANT_BLOCK * field.species.len(), 0);
         for (k, s) in field.species.iter().enumerate() {
             species_block(out, blocks + PLANT_BLOCK * k, s, 0.0);
+            // The root cache near the camera (word 31; 0: none): first cell, cells per axis,
+            // ground heights.
+            if let Some(rc) = field.roots.as_ref().and_then(|r| r.get(k)).and_then(|r| r.as_ref()) {
+                out[blocks + PLANT_BLOCK * k + 31] = out.len() as u32;
+                out.extend([rc.i0 as u32, rc.j0 as u32, rc.n as u32]);
+                out.extend(rc.gz.iter().map(|v| v.to_bits()));
+            }
         }
     }
     covers_gpu(prog, out);
@@ -399,6 +406,11 @@ fn species_block(out: &mut Vec<u32>, b: usize, s: &rmb_core::plants::PlacedSpeci
     out[b + 27] = f(s.min_height);
     out[b + 28] = f(s.max_height);
     out[b + 29] = f(s.max_slope);
+    // The far volume: lo, cell, thickenings per level, sampled distances, codes.
+    let fv = &t.far;
+    out[b + 30] = out.len() as u32;
+    out.extend(fv.lo.iter().chain(&fv.cell).chain(&fv.radius).map(|&x| f(x)));
+    out.extend(fv.dist.iter().chain(&fv.code).map(|x| x.to_bits()));
 }
 
 /// The baked plants (march.wgsl `cover_union`): word 31 of the first header points to a
@@ -958,11 +970,13 @@ fn uniforms(scene: &Scene, prog: &Program, w: u32, h: u32, fast: bool, tile: Opt
         wmed: medium_gpu(prog, &fr.lights),
         cover: {
             let mut c = [[0.0f32; 4]; 3];
-            for (i, hc) in prog.covers.iter().enumerate().take(11) {
+            for (i, hc) in prog.covers.iter().enumerate().take(10) {
                 c[i / 4][i % 4] = hc.phase as f32;
             }
             // Level of detail of plants (mirrors cpu::plant_lod): detail × pixel angle.
             c[2][3] = (scene.march.plant_detail.max(0.0) * fr.pixel_angle) as f32;
+            // Far plants (mirrors cpu::plant_far): far pixels × pixel angle.
+            c[2][2] = (scene.march.plant_far.max(0.0) * fr.pixel_angle) as f32;
             c
         },
         atmo: sky_gpu(&rmb_core::sky::SkyFrame::new(&scene.sky)),
@@ -1236,7 +1250,7 @@ impl GpuRenderer {
             objs: uniform("objs", std::mem::size_of::<ObjGpu>() * rmb_core::compose::MAX_OBJECTS),
             vols: storage_buffer(device, "vols", 80),
             vols_key: Vec::new(),
-            mesh_generation: rmb_core::mesh::generation() + rmb_core::plant_cover::generation(),
+            mesh_generation: rmb_core::mesh::generation() + rmb_core::plant_cover::generation() + rmb_core::plants::root_generation(),
             flare: storage_buffer(device, "flare", 16),
             flare_size: (0, 0),
             map_numbers: Vec::new(),
@@ -1371,7 +1385,7 @@ impl GpuRenderer {
             self.dirty_display = true;
         }
         // A model finished baking: build the program again (it picks the model up).
-        let generation = rmb_core::mesh::generation() + rmb_core::plant_cover::generation();
+        let generation = rmb_core::mesh::generation() + rmb_core::plant_cover::generation() + rmb_core::plants::root_generation();
         if self.mesh_generation != generation {
             self.mesh_generation = generation;
             self.key = None;
@@ -2508,6 +2522,7 @@ impl rmb_core::mesh_export::Field for GridField {
         un.grid = [g.origin.x as f32, g.origin.y as f32, g.origin.z as f32, g.step as f32];
         // Mesh exports: every branch, whatever the camera.
         un.cover[2][3] = 0.0;
+        un.cover[2][2] = 0.0;
         un.grid2 = [z as f32, 0.0, 0.0, 0.0];
         let (width, height) = (nx as u32, ny as u32);
         let mut row = 0;

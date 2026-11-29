@@ -135,6 +135,12 @@ pub struct Program {
     /// Level of detail of plants (set by renderers): the camera position and the thinnest
     /// branch radius drawn per unit of distance from it (`March::plant_detail` × pixel angle).
     pub plant_lod: Option<(V3, f64)>,
+    /// Far plants (seabed and landscape): the camera and pixel angle × `March::plant_far`
+    /// (plants shorter than that many pixels take their far volume); None: always full.
+    pub plant_far: Option<(V3, f64)>,
+    /// The scene has seabed or landscape plants and far plants are on: every sample draws one
+    /// random number for their see-through (`plants::set_sample_u`, GPU `FAR_PLANTS`).
+    pub far_plants: bool,
 }
 
 /// `Primitive::index` of the water surface.
@@ -404,6 +410,8 @@ impl Program {
             bubble_sources: Vec::new(),
             covers: Vec::new(),
             plant_lod: None,
+            plant_far: None,
+            far_plants: false,
         }
     }
 
@@ -484,6 +492,16 @@ impl Program {
                 }
             }
         }
+        // Land plants: the root caches around the camera (picked up when they are ready).
+        let cam = scene.camera.position;
+        for o in &mut p.objects {
+            if let (ObjectShape::Primitive(crate::compose::LANDSCAPE_KIND, a), Some(field)) = (&o.shape, &mut o.plants) {
+                let q = crate::compose::to_local(&o.inv, o.pos, o.size, cam);
+                if let Some(f) = Arc::get_mut(field) {
+                    f.attach_root_caches(a, q);
+                }
+            }
+        }
         // Plants baked onto the hosts (picked up when their bake is ready).
         for host in crate::plant_cover::hosts(scene) {
             let Some(crate::plant_cover::Status::Ready(set)) = crate::plant_cover::request(scene, host) else { continue };
@@ -498,6 +516,7 @@ impl Program {
             p.layers = true;
             p.bump |= l.target.bends();
         }
+        p.far_plants = scene.march.plant_far > 0.0 && p.objects.iter().any(|o| o.plants.is_some());
         p.clouds = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.clouds.enabled;
         p.lightning = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.storm.enabled;
         p.weather = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.weather.active();
@@ -608,6 +627,12 @@ impl Program {
     /// (level of detail; mirrors march.wgsl `plant_lod`).
     pub fn plant_min_size(&self, p: V3, scale: f64) -> f64 {
         self.plant_lod.map_or(0.0, |(cam, k)| k * (p - cam).length() / scale)
+    }
+
+    /// Plants shorter than this (local units of a host with `scale`) at the world point `p`
+    /// take their far volume (mirrors march.wgsl `plant_far`).
+    pub fn plant_far_size(&self, p: V3, scale: f64) -> f64 {
+        self.plant_far.map_or(0.0, |(cam, k)| k * (p - cam).length() / scale)
     }
 
     pub fn evaluator(&self) -> Evaluator<'_> {
@@ -1064,7 +1089,7 @@ impl Evaluator<'_> {
                 }
                 ObjectShape::Primitive(kind, a) => {
                     let mut d = crate::compose::primitive_distance(*kind, *a, q);
-                    if let Some(h) = ob.plants.as_ref().and_then(|f| f.nearest(a, q, f.phase, d, prog.plant_min_size(p, ob.scale))) {
+                    if let Some(h) = ob.plants.as_ref().and_then(|f| f.nearest(a, q, f.phase, d, prog.plant_min_size(p, ob.scale), prog.plant_far_size(p, ob.scale))) {
                         d = h.d;
                     }
                     (d * ob.scale, Orbit { dr: 1.0, escaped: true, ..Orbit::default() })

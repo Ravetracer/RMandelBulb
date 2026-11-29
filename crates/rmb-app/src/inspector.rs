@@ -504,6 +504,7 @@ fn render(ui: &mut Ui, scene: &mut Scene) {
             widgets::slider_u32(ui, "Refinement", "Binary search steps at the surface for an exact hit", &mut m.refine_steps, 0..=12, d.refine_steps);
             widgets::slider_log(ui, "Near", "Rays start at this distance from the camera: hides what is closer (Mandelbulb3D imports set it)", &mut m.near, 0.0..=10.0, d.near);
             widgets::slider(ui, "Plant detail", "Level of detail of plants: branches and leaves thinner than this many pixels (radius, at their distance) are left out, which speeds up scenes with many plants (0 = all are drawn). About 0.1 gives 1.2x, 0.25 about 1.3x on wide views, but thin twigs then vanish; good for previews, set 0 for final renders. Mesh exports draw every branch.", &mut m.plant_detail, 0.0..=1.0, d.plant_detail);
+            widgets::slider(ui, "Full plants down to", "Plants on the seabed and the landscape shorter than this many pixels are drawn in a simple, see-through form (a coarse volume, like the distant trees of games): much faster for forests and meadows to the horizon, with nearly the same look. Plants in between blend from one form to the other. 0 = always the full plants (slowest)", &mut m.plant_far, 0.0..=200.0, d.plant_far);
             widgets::slider_u32(ui, "Smooth normals", "Averages the surface normal along the surface (steps to each side; 0 = off) and measures the roughness for the lighting. Costs more estimates per pixel.", &mut m.smooth_normals, 0..=8, d.smooth_normals);
             widgets::label(
                 ui,

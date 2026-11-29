@@ -94,6 +94,7 @@
     "step_limit": 0.0,
     "step_sub": false,
     "plant_detail": 0.0,
+    "plant_far": 30.0,
     "smooth_normals": 0,
     "precision": "Auto"
   },

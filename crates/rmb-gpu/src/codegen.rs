@@ -45,6 +45,7 @@ pub fn march_shader_baked(prog: &Program, baked: &[Option<f64>]) -> String {
     let _ = writeln!(s, "const COLOR_ON_IT: bool = {};", prog.color_on_it >= 0 && prog.part2.is_none() && !prog.slots.is_empty());
     let _ = writeln!(s, "const MODELS: bool = {};", prog.objects.iter().any(|o| matches!(o.shape, rmb_core::fractal::ObjectShape::Model(_))));
     let _ = writeln!(s, "const PLANTS: bool = {};", prog.objects.iter().any(|o| o.plants.is_some()));
+    let _ = writeln!(s, "const FAR_PLANTS: bool = {};", prog.far_plants);
     let _ = writeln!(s, "const COVER: bool = {};", !prog.covers.is_empty());
     let _ = writeln!(s, "const CLOUDS: bool = {};", prog.clouds);
     let _ = writeln!(s, "const LIGHTNING: bool = {};", prog.lightning);
@@ -354,7 +355,7 @@ fn objects(prog: &Program) -> String {
                 );
             }
             ObjectShape::Primitive(kind, _) if o.plants.is_some() => {
-                let _ = writeln!(s, "        b.de = prim_de({kind}u, ob.prim, ob.prim2, ob.prim3, ob.julia, q);\n        b.de = plant_de({j}u, {kind}u, ob.prim, ob.prim2, ob.prim3, ob.julia, ob.mat2.z, q, ob.comb.x, b.de, plant_lod(p, sc)).x * sc;\n        b.escaped = true;");
+                let _ = writeln!(s, "        b.de = prim_de({kind}u, ob.prim, ob.prim2, ob.prim3, ob.julia, q);\n        b.de = plant_de({j}u, {kind}u, ob.prim, ob.prim2, ob.prim3, ob.julia, ob.mat2.z, q, ob.comb.x, b.de, plant_lod(p, sc), plant_far(p, sc)).x * sc;\n        b.escaped = true;");
             }
             ObjectShape::Primitive(kind, _) => {
                 let _ = writeln!(s, "        b.de = prim_de({kind}u, ob.prim, ob.prim2, ob.prim3, ob.julia, q) * sc;\n        b.escaped = true;");

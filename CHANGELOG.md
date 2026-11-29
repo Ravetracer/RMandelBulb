@@ -12,6 +12,12 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- Faster plants on the landscape and the seabed (forest demos 2–4x): plants shorter than
+  "Full plants down to" pixels (Ray marching, default 30) take a simple, see-through form
+  baked from the plant (four thicknesses averaged over the samples, calibrated to the
+  plant's real coverage, colors kept); the roots near the camera are cached (ground height
+  and where each kind grows), baked in the background.
+
 ## [1.4.0] - 2026-11-29
 
 - Landscape object (+ › Landscape): endless mountains and valleys from eroded noise, with

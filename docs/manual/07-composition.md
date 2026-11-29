@@ -339,9 +339,11 @@ picks where it grows:
 ![Pines, bushes and flowers on the hills](images/howto-forest.jpg)
 
 !!! note
-    Plants on land are the most expensive part of a landscape: every kind costs about as
-    much again as the bare land around a fractal. Use few kinds, wider spacings for distant
-    views, and **Plant detail** (ray marching) to leave out twigs below a size in pixels.
+    Plants on land are the most expensive part of a landscape. Distant plants (below **Full
+    plants down to**, ray marching; 30 px by default) are drawn in a simple, see-through
+    form, and the ground under the plants near the camera is kept in a cache, which makes
+    forests 2–4 times faster than drawing every plant in full. Few kinds and wider spacings
+    still help most.
 
 !!! tip
     Large landscapes look best with the object scaled up (2-4) and the fractal floating over

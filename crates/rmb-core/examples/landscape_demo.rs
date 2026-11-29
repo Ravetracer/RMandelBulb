@@ -4,7 +4,7 @@
 //! mountain lake (`mountains.rmb`), an island in the sea (`island.rmb`), desert canyons
 //! (`canyons.rmb`), rolling hills (`hills.rmb`), an alien world (`alien.rmb`), each under
 //! the sky, and a forest on the hills (`forest.rmb`: pines, broadleaf trees, bushes,
-//! flowers).
+//! flowers; `forest-wide.rmb` from high above).
 use rmb_core::compose::{LandscapePreset, ObjectMaterial, Pattern, Primitive, SceneObject, Shape, Transform};
 use rmb_core::scene::{BackgroundMode, ColorStop};
 use rmb_core::{Scene, v3};
@@ -121,4 +121,7 @@ fn main() {
     s.objects = vec![hills];
     place(&mut s, 2.6, -2.4, 0.25, v3(0.0, 0.0, -1.0));
     save(&mut s, "forest.rmb");
+    // The same forest from high above: mostly far plants.
+    place(&mut s, 6.0, -5.5, 2.2, v3(0.0, 0.0, -1.2));
+    save(&mut s, "forest-wide.rmb");
 }

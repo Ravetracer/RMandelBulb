@@ -1431,10 +1431,11 @@ impl<'a> Shader<'a> {
         if let Some(ob) = (o.object > 0).then(|| self.prog.objects.get(o.object as usize - 1)).flatten() {
             match &ob.shape {
                 crate::fractal::ObjectShape::Primitive(kind, a) if ob.plants.is_some() => {
-                    // The nearest plant, if it is nearer than the ground.
+                    // The nearest plant, if it is nearer than the ground or within the hit's
+                    // threshold (small, far plants next to the ground keep their color).
                     let q = ob.local(hit.pos);
-                    let ground = crate::compose::primitive_distance(*kind, *a, q);
-                    if let Some(h) = ob.plants.as_ref().and_then(|f| f.nearest(a, q, f.phase, ground, self.prog.plant_min_size(hit.pos, ob.scale))) {
+                    let ground = crate::compose::primitive_distance(*kind, *a, q).max(hit.eps / ob.scale);
+                    if let Some(h) = ob.plants.as_ref().and_then(|f| f.nearest(a, q, f.phase, ground, self.prog.plant_min_size(hit.pos, ob.scale), self.prog.plant_far_size(hit.pos, ob.scale))) {
                         return h.color_value(o.object as usize - 1);
                     }
                     return if mat.pattern == crate::compose::Pattern::Seabed.index() {
@@ -1709,6 +1710,10 @@ impl<'a> Shader<'a> {
             }
         }
         ev.water_mode = if in_water { crate::fractal::WATER_INSIDE } else { crate::fractal::WATER_SOLID };
+        // How far plants are seen through in this sample.
+        if self.prog.far_plants {
+            crate::plants::set_sample_u(rng.next_f64());
+        }
         let first = self.trace(ev, Seg { o, d, t0, max_t: sc.march.max_distance, t_base: 0.0, sx, sy, inside: false, glass, env: false, water: in_water, leave }, &mut rng);
         let mut c = first.color;
         // Reflections and transmission (Mandelbulb3D's CalcSR): each part of the path adds the
@@ -2386,6 +2391,13 @@ pub fn plant_lod(scene: &Scene, width: u32, height: u32) -> Option<(V3, f64)> {
     (k > 0.0).then_some((scene.camera.position, k))
 }
 
+/// The far plants of a render of `scene` at `width` × `height` (`Program::plant_far`; GPU:
+/// uniform `cover[2].z`).
+pub fn plant_far(scene: &Scene, width: u32, height: u32) -> Option<(V3, f64)> {
+    let k = scene.march.plant_far.max(0.0) * crate::render::Frame::new(scene, width, height).pixel_angle;
+    (k > 0.0).then_some((scene.camera.position, k))
+}
+
 pub struct CpuRenderer {
     pub scene: Scene,
     prog: Program,
@@ -2407,6 +2419,7 @@ impl CpuRenderer {
         let scene = crate::animation::still_scene(&scene).unwrap_or(scene);
         let mut prog = Program::for_scene(&scene);
         prog.plant_lod = plant_lod(&scene, width, height);
+        prog.plant_far = plant_far(&scene, width, height);
         let n = (width * height) as usize;
         CpuRenderer { scene, prog, width, height, accum: vec![[0.0; 3]; n], aux: vec![[0.0; 8]; n], samples: 0, first: 0, tile: None }
     }
@@ -2430,6 +2443,7 @@ impl CpuRenderer {
         self.tile = tile;
         let (w, h) = tile.map_or((self.width, self.height), |t| (t[2], t[3]));
         self.prog.plant_lod = plant_lod(&self.scene, w, h);
+        self.prog.plant_far = plant_far(&self.scene, w, h);
         self.start_at_sample(0);
     }
 
@@ -2440,6 +2454,7 @@ impl CpuRenderer {
         self.prog = Program::for_scene(&scene);
         let (w, h) = self.tile.map_or((self.width, self.height), |t| (t[2], t[3]));
         self.prog.plant_lod = plant_lod(&scene, w, h);
+        self.prog.plant_far = plant_far(&scene, w, h);
         self.scene = scene;
     }
 

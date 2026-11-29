@@ -454,6 +454,10 @@ pub struct March {
     /// Plants: branches and leaves thinner than this many pixels (radius, at their distance)
     /// are left out (level of detail; 0 = all are drawn).
     pub plant_detail: f64,
+    /// Plants (on the seabed and the landscape) shorter than this many pixels take a coarse,
+    /// see-through form (much faster; 0 = always the full plant).
+    #[serde(default = "plant_far_default")]
+    pub plant_far: f64,
     /// Smoothed normals (Mandelbulb3D): the estimate is averaged over this many steps to each
     /// side along the surface; also measures the roughness (0 = off, 1..8).
     pub smooth_normals: u32,
@@ -461,9 +465,13 @@ pub struct March {
     pub precision: Precision,
 }
 
+fn plant_far_default() -> f64 {
+    30.0
+}
+
 impl Default for March {
     fn default() -> Self {
-        March { detail: 1.0, step: 0.8, max_steps: 400, max_distance: 40.0, refine_steps: 4, near: 0.0, step_limit: 0.0, step_sub: false, plant_detail: 0.0, smooth_normals: 0, precision: Precision::Auto }
+        March { detail: 1.0, step: 0.8, max_steps: 400, max_distance: 40.0, refine_steps: 4, near: 0.0, step_limit: 0.0, step_sub: false, plant_detail: 0.0, plant_far: plant_far_default(), smooth_normals: 0, precision: Precision::Auto }
     }
 }
 

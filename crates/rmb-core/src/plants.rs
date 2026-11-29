@@ -603,6 +603,210 @@ pub struct PlantTemplate {
     /// Largest divisor of the segments' distance bounds (see [`seg_norm`]): box distances
     /// divided by it never exceed a segment's bound, so the search may skip boxes by them.
     pub norm: f64,
+    /// The simple form for plants far away (a few pixels tall).
+    pub far: FarVolume,
+}
+
+/// Voxels per axis of a far plant's volume (march.wgsl `FAR_N`).
+pub const FAR_N: usize = 32;
+/// Far plants are seen through: each sample sees one of four nested forms, picked by the
+/// sample's random number (march.wgsl `FAR_LEVELS`). Form k is thickened until it covers
+/// this share of the full plant's views (so on average the far plant covers about as much
+/// as the full one; thin parts below a voxel cannot get thinner).
+pub const FAR_LEVELS: [f64; 4] = [1.5, 1.15, 0.85, 0.5];
+/// Full and far plants blend between 1 and this many times the far size.
+pub const FAR_BLEND: f64 = 1.5;
+
+
+/// A plant reduced to a coarse volume (the ray-marching kind of a game's impostor): the
+/// plant's distance sampled at the voxel centers (`dist`, template units; trilinear between
+/// them), thickened by one of the four `radius` values per sample, and the color code (leaf 1
+/// + height) per voxel. Voxel centers at `lo + i × cell`; two empty layers around the plant.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FarVolume {
+    pub lo: [f64; 3],
+    pub cell: [f64; 3],
+    pub radius: [f64; 4],
+    pub dist: Vec<f32>,
+    pub code: Vec<f32>,
+}
+
+impl FarVolume {
+    fn index(i: usize, j: usize, k: usize) -> usize {
+        (k * FAR_N + j) * FAR_N + i
+    }
+
+    /// Bakes the volume of the template's segments (`t` without its far volume).
+    fn bake(t: &PlantTemplate) -> FarVolume {
+        let n = FAR_N;
+        if t.segs.is_empty() {
+            return FarVolume { cell: [1.0; 3], radius: [0.0; 4], dist: vec![1.0e3; n * n * n], code: vec![0.0; n * n * n], ..FarVolume::default() };
+        }
+        let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+        for g in &t.segs {
+            let r = g.ra.max(g.rb) as f64;
+            for p in [g.a, g.b] {
+                for a in 0..3 {
+                    lo[a] = lo[a].min(p[a] as f64 - r);
+                    hi[a] = hi[a].max(p[a] as f64 + r);
+                }
+            }
+        }
+        // Two empty layers around the plant.
+        let inner = (n - 5) as f64;
+        let cell: [f64; 3] = std::array::from_fn(|a| ((hi[a] - lo[a]) / inner).max(1e-4));
+        let lo: [f64; 3] = std::array::from_fn(|a| lo[a] - 2.0 * cell[a]);
+        let small = cell[0].min(cell[1]).min(cell[2]);
+        let center = |v: usize| v3(lo[0] + (v % n) as f64 * cell[0], lo[1] + (v / n % n) as f64 * cell[1], lo[2] + (v / (n * n)) as f64 * cell[2]);
+        // Exact distances everywhere: a capped value would turn the whole box into surface once
+        // the hit threshold (a pixel) exceeds the cap.
+        use rayon::prelude::*;
+        let samples: Vec<(f32, f32)> = (0..n * n * n)
+            .into_par_iter()
+            .map(|v| {
+                let c = center(v);
+                t.distance(c, 1.0e9, 0.0).map_or((0.0, 0.0), |(dd, seg)| (dd as f32, if t.segs[seg].leaf { 1.0 } else { 0.0 } + (c.z / t.top).clamp(0.0, PLANT_HEIGHT_MAX) as f32))
+            })
+            .collect();
+        let dist: Vec<f32> = samples.iter().map(|s| s.0).collect();
+        let mut code: Vec<f32> = samples.iter().map(|s| s.1).collect();
+        // The full plant's views along x, y and z (side and top): share of 2 x 2 rays per
+        // voxel column that hit it (sphere tracing through the template).
+        let rays: usize = (0..3 * 4 * n * n)
+            .into_par_iter()
+            .filter(|&r| {
+                let (axis, a, b) = (r / (4 * n * n), r / (2 * n) % (2 * n), r % (2 * n));
+                let (ua, wa) = [(1, 2), (0, 2), (0, 1)][axis];
+                let u = lo[ua] + (a as f64 * 0.5 - 0.25) * cell[ua];
+                let w = lo[wa] + (b as f64 * 0.5 - 0.25) * cell[wa];
+                let (start, len) = (lo[axis], (n - 1) as f64 * cell[axis]);
+                let at = |x: f64| match axis {
+                    0 => v3(x, u, w),
+                    1 => v3(u, x, w),
+                    _ => v3(u, w, x),
+                };
+                // Steps of at most two voxels: searches with that limit skip most of the tree.
+                let reach = 2.0 * small;
+                let mut x = start;
+                while x < start + len {
+                    let d = t.distance(at(x), reach, 0.0).map_or(reach, |h| h.0);
+                    if d < 1e-4 {
+                        return true;
+                    }
+                    x += d.max(1e-4);
+                }
+                false
+            })
+            .count();
+        let full = rays as f64 / (3 * 4 * n * n) as f64;
+        // The same views of the form thickened by r (voxels nearer than r).
+        let views = |r: f64| -> f64 {
+            let mut covered = 0usize;
+            for axis in 0..3 {
+                for a in 0..n {
+                    for b in 0..n {
+                        covered += (0..n).any(|c| {
+                            let v = match axis {
+                                0 => Self::index(c, a, b),
+                                1 => Self::index(a, c, b),
+                                _ => Self::index(a, b, c),
+                            };
+                            (dist[v] as f64) < r
+                        }) as usize;
+                    }
+                }
+            }
+            covered as f64 / (3 * n * n) as f64
+        };
+        // Per level the thickening whose form covers that share of the full plant's views
+        // (bisection; at least a tenth of a voxel, at most two voxels).
+        let radius: [f64; 4] = std::array::from_fn(|k| {
+            let target = full * FAR_LEVELS[k];
+            let (mut a, mut b) = (0.1 * small, 2.0 * small);
+            for _ in 0..20 {
+                let m = 0.5 * (a + b);
+                if views(m) > target { b = m } else { a = m }
+            }
+            0.5 * (a + b)
+        });
+        // Far hits land up to a pixel (several voxels) off the form: voxels outside the
+        // loosest form take the color of the nearest voxel inside it (a flood fill over the
+        // grid from the form outward).
+        let mut seen: Vec<bool> = dist.iter().map(|&d| (d as f64) < radius[0]).collect();
+        let mut front: Vec<usize> = (0..n * n * n).filter(|&v| seen[v]).collect();
+        while !front.is_empty() {
+            let mut next = Vec::new();
+            for &v in &front {
+                let (i, j, k) = (v % n, v / n % n, v / (n * n));
+                let mut visit = |w: usize| {
+                    if !seen[w] {
+                        seen[w] = true;
+                        code[w] = code[v];
+                        next.push(w);
+                    }
+                };
+                if i > 0 { visit(v - 1) }
+                if i + 1 < n { visit(v + 1) }
+                if j > 0 { visit(v - n) }
+                if j + 1 < n { visit(v + n) }
+                if k > 0 { visit(v - n * n) }
+                if k + 1 < n { visit(v + n * n) }
+            }
+            front = next;
+        }
+        FarVolume { lo, cell, radius, dist, code }
+    }
+
+    /// Distance (template units) from `p` to the far form at `level` (march.wgsl
+    /// `far_distance`): inside the box the trilinear sampled distance minus the level's
+    /// thickening; outside, the distance to the box combined with the one at its nearest point
+    /// (the form lies inside the box).
+    pub fn distance(&self, p: V3, level: usize) -> f64 {
+        let n1 = (FAR_N - 1) as f64;
+        let mut out = 0.0;
+        let mut f = [0.0; 3];
+        for (a, x) in [p.x, p.y, p.z].into_iter().enumerate() {
+            let hi = self.lo[a] + n1 * self.cell[a];
+            let c = x.clamp(self.lo[a], hi);
+            out += (x - c) * (x - c);
+            f[a] = (c - self.lo[a]) / self.cell[a];
+        }
+        let d = self.trilinear(f) - self.radius[level];
+        if out > 0.0 { (out + d.max(0.0) * d.max(0.0)).sqrt() } else { d }
+    }
+
+    /// Trilinear sampled distance at voxel coordinates `f` (inside the grid).
+    fn trilinear(&self, f: [f64; 3]) -> f64 {
+        let i: [usize; 3] = std::array::from_fn(|a| (f[a].floor().max(0.0) as usize).min(FAR_N - 2));
+        let t: [f64; 3] = std::array::from_fn(|a| (f[a] - i[a] as f64).clamp(0.0, 1.0));
+        let v = |di: usize, dj: usize, dk: usize| self.dist[Self::index(i[0] + di, i[1] + dj, i[2] + dk)] as f64;
+        let x00 = v(0, 0, 0) + (v(1, 0, 0) - v(0, 0, 0)) * t[0];
+        let x10 = v(0, 1, 0) + (v(1, 1, 0) - v(0, 1, 0)) * t[0];
+        let x01 = v(0, 0, 1) + (v(1, 0, 1) - v(0, 0, 1)) * t[0];
+        let x11 = v(0, 1, 1) + (v(1, 1, 1) - v(0, 1, 1)) * t[0];
+        let y0 = x00 + (x10 - x00) * t[1];
+        let y1 = x01 + (x11 - x01) * t[1];
+        y0 + (y1 - y0) * t[2]
+    }
+
+    /// Leaf and height (0..1) of the voxel nearest to `p`.
+    pub fn code(&self, p: V3) -> (bool, f64) {
+        let ix: [usize; 3] = std::array::from_fn(|a| ((([p.x, p.y, p.z][a] - self.lo[a]) / self.cell[a]).round().max(0.0) as usize).min(FAR_N - 1));
+        let c = self.code[Self::index(ix[0], ix[1], ix[2])] as f64;
+        (c >= 1.0, c.fract())
+    }
+}
+
+thread_local!(static SAMPLE_U: std::cell::Cell<f64> = const { std::cell::Cell::new(0.5) });
+
+/// The random number of the current sample that decides how far plants are seen through
+/// (CPU renderers set it per sample on their thread; march.wgsl `plant_u`).
+pub fn set_sample_u(u: f64) {
+    SAMPLE_U.with(|c| c.set(u));
+}
+
+fn sample_u() -> f64 {
+    SAMPLE_U.with(|c| c.get())
 }
 
 /// Draws the expanded string with the turtle (see the module documentation). Heading +z.
@@ -731,7 +935,9 @@ impl PlantTemplate {
         }
         let nodes = build_bvh(&mut segs);
         let norm = segs.iter().map(seg_norm).fold(1.0, f64::max);
-        PlantTemplate { segs, nodes, radius, top: top.max(1e-3), extent: extent.max(1e-3), norm }
+        let mut t = PlantTemplate { segs, nodes, radius, top: top.max(1e-3), extent: extent.max(1e-3), norm, far: FarVolume::default() };
+        t.far = FarVolume::bake(&t);
+        t
     }
 
     /// Distance from `p` (template units) to the plant, if below `limit`: distance and the
@@ -981,6 +1187,155 @@ impl PlacedSpecies {
     }
 }
 
+/// On land: the ground under the root at (`rx`, `ry`) if the species grows there (within its
+/// height range, on its zones, not too steep), else None (march.wgsl `plant_de`).
+fn land_root(s: &PlacedSpecies, a: &[f64; 16], rx: f64, ry: f64, zone_size: f64) -> Option<f64> {
+    let gz = crate::landscape::landscape_height(a, rx, ry);
+    if gz - a[7] < s.min_height || gz - a[7] > s.max_height {
+        return None;
+    }
+    // All zones and any slope: no need to look.
+    if s.zones & ALL_ZONES != ALL_ZONES || s.max_slope < 1.0e8 {
+        let (zone, _, slope) = crate::landscape::landscape_zone(a, v3(rx, ry, gz), gz, zone_size);
+        if s.zones & (1 << zone) == 0 || slope > s.max_slope {
+            return None;
+        }
+    }
+    Some(gz)
+}
+
+/// Cells per axis of a root cache (march.wgsl reads `n` from the data).
+pub const ROOT_CACHE_CELLS: usize = 640;
+/// Cache value of a cell without a plant.
+pub const NO_ROOT: f32 = -3.0e38;
+const NO_ROOT_BELOW: f64 = -1.0e38;
+
+/// The roots of one species on a landscape near the camera, baked once (`RootCache::bake`):
+/// per cell from (`i0`, `j0`) the ground height under its root, or `NO_ROOT` where the
+/// species does not grow (cells failing the share are never read).
+#[derive(Clone, Debug, PartialEq)]
+pub struct RootCache {
+    pub i0: i32,
+    pub j0: i32,
+    pub n: usize,
+    pub gz: Vec<f32>,
+}
+
+impl RootCache {
+    fn at(&self, i: i32, j: i32) -> Option<f32> {
+        let (x, y) = (i.wrapping_sub(self.i0), j.wrapping_sub(self.j0));
+        (x >= 0 && y >= 0 && (x as usize) < self.n && (y as usize) < self.n).then(|| self.gz[y as usize * self.n + x as usize])
+    }
+
+    /// Bakes the cells from (`i0`, `j0`) of species `s` on the landscape `a`.
+    fn bake(s: &PlacedSpecies, a: &[f64; 16], zone_size: f64, i0: i32, j0: i32, n: usize) -> RootCache {
+        use rayon::prelude::*;
+        let c = s.cell;
+        let gz: Vec<f32> = (0..n * n)
+            .into_par_iter()
+            .map(|v| {
+                let (i, j) = (i0 + (v % n) as i32, j0 + (v / n) as i32);
+                let h = |m: i32| crate::render::hash3(i.wrapping_add(m.wrapping_mul(613)), j, s.salt) as f64;
+                if h(0) >= s.share {
+                    return NO_ROOT;
+                }
+                let (rx, ry) = ((i as f64 + 0.25 + 0.5 * h(2)) * c, (j as f64 + 0.25 + 0.5 * h(3)) * c);
+                land_root(s, a, rx, ry, zone_size).map_or(NO_ROOT, |g| g as f32)
+            })
+            .collect();
+        RootCache { i0, j0, n, gz }
+    }
+}
+
+/// Background bakes of root caches (key: landscape, species placement, cells); changes of
+/// `root_generation` make renderers build their program again.
+mod root_bakes {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    pub(super) static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+    pub(super) enum Entry {
+        Ready(Arc<RootCache>),
+        Baking,
+    }
+
+    pub(super) struct Bakes {
+        pub map: Mutex<HashMap<u64, (u64, Entry)>>,
+        pub done: std::sync::Condvar,
+        pub clock: AtomicU64,
+    }
+
+    pub(super) fn bakes() -> &'static Bakes {
+        static B: OnceLock<Bakes> = OnceLock::new();
+        B.get_or_init(|| Bakes { map: Mutex::new(HashMap::new()), done: std::sync::Condvar::new(), clock: AtomicU64::new(0) })
+    }
+
+    /// Caches kept (several species and camera positions).
+    const KEEP: usize = 16;
+
+    /// The cache for `key`, or None while it bakes (starting the bake on a thread).
+    pub(super) fn request(key: u64, bake: impl FnOnce() -> RootCache + Send + 'static) -> Option<Arc<RootCache>> {
+        let b = bakes();
+        let mut map = b.map.lock().unwrap_or_else(|e| e.into_inner());
+        let now = b.clock.fetch_add(1, Ordering::Relaxed);
+        if let Some((t, e)) = map.get_mut(&key) {
+            *t = now;
+            return match e {
+                Entry::Ready(r) => Some(r.clone()),
+                Entry::Baking => None,
+            };
+        }
+        while map.len() >= KEEP {
+            let Some(old) = map.iter().filter(|(_, (_, e))| matches!(e, Entry::Ready(_))).min_by_key(|(_, (t, _))| *t).map(|(k, _)| *k) else { break };
+            map.remove(&old);
+        }
+        map.insert(key, (now, Entry::Baking));
+        drop(map);
+        let spawned = std::thread::Builder::new().name("rmb-root-cache".into()).spawn(move || {
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(bake)).ok();
+            let b = bakes();
+            let mut map = b.map.lock().unwrap_or_else(|e| e.into_inner());
+            match r {
+                Some(r) => {
+                    let t = b.clock.fetch_add(1, Ordering::Relaxed);
+                    map.insert(key, (t, Entry::Ready(Arc::new(r))));
+                }
+                None => {
+                    map.remove(&key);
+                }
+            }
+            drop(map);
+            GENERATION.fetch_add(1, Ordering::Relaxed);
+            b.done.notify_all();
+        });
+        if spawned.is_err() {
+            bakes().map.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
+        }
+        None
+    }
+
+    /// Waits until no cache is baking.
+    pub(super) fn wait() {
+        let b = bakes();
+        let mut map = b.map.lock().unwrap_or_else(|e| e.into_inner());
+        while map.values().any(|(_, e)| matches!(e, Entry::Baking)) {
+            map = b.done.wait(map).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+}
+
+/// Changes whenever a root cache finishes baking.
+pub fn root_generation() -> u64 {
+    root_bakes::GENERATION.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Waits for the root caches being baked (renders without a window call it after building
+/// their program once, then build it again).
+pub fn wait_root_caches() {
+    root_bakes::wait();
+}
+
 /// The plants of one seabed or landscape object.
 #[derive(Clone, Debug, Default)]
 pub struct PlantField {
@@ -991,6 +1346,8 @@ pub struct PlantField {
     pub zone_size: f64,
     /// The swaying's moment.
     pub phase: f64,
+    /// Landscapes: the root caches near the camera per species (`attach_root_caches`).
+    pub roots: Option<Vec<Option<Arc<RootCache>>>>,
 }
 
 /// Where the nearest plant is: its distance, which species, whether a leaf, and how high up
@@ -1038,8 +1395,34 @@ impl PlantField {
     /// landscape's zone pattern size and the sway phase.
     pub fn on(species: &[PlantSpecies], kind: u32, zone_size: f64, phase: f64) -> Option<PlantField> {
         let list: Vec<PlacedSpecies> = species.iter().filter(|s| s.enabled && s.density > 0.0 && s.height > 0.0).take(MAX_SPECIES).enumerate().map(|(i, s)| PlacedSpecies::new(s, i)).collect();
-        let field = PlantField { species: list, kind, zone_size, phase };
+        let field = PlantField { species: list, kind, zone_size, phase, roots: None };
         field.species.iter().any(|s| !s.template.segs.is_empty()).then_some(field)
+    }
+
+    /// Landscapes (`a`: the final parameters, sea level included): asks for the root caches
+    /// around the local point `cam` (the camera) and keeps the ready ones. A cache moves on
+    /// when the camera has gone a quarter of it.
+    pub fn attach_root_caches(&mut self, a: &[f64; 16], cam: V3) {
+        if self.kind != crate::compose::LANDSCAPE_KIND {
+            return;
+        }
+        let n = ROOT_CACHE_CELLS;
+        let step = (n / 4) as i32;
+        let mut list = Vec::new();
+        for s in &self.species {
+            let c = s.cell;
+            let snap = |x: f64| ((x / c).floor() as i32).div_euclid(step) * step - (n as i32) / 2 + step / 2;
+            let (i0, j0) = (snap(cam.x), snap(cam.y));
+            use std::hash::{Hash, Hasher};
+            let mut hs = std::collections::hash_map::DefaultHasher::new();
+            for v in a.iter().chain([&c, &s.share, &s.min_height, &s.max_height, &s.max_slope, &self.zone_size]) {
+                v.to_bits().hash(&mut hs);
+            }
+            (s.salt, s.zones, i0, j0, n).hash(&mut hs);
+            let (sc, a2, zone) = (s.clone(), *a, self.zone_size);
+            list.push(root_bakes::request(hs.finish(), move || RootCache::bake(&sc, &a2, zone, i0, j0, n)));
+        }
+        self.roots = Some(list);
     }
 
     /// The color of a species' branches or leaves at `height` (0 root .. 1 top).
@@ -1058,7 +1441,9 @@ impl PlantField {
     /// (a tight bound matters: soft shadows and occlusion read it as the distance to the
     /// nearest surface).
     /// `min_size`: level of detail, the thinnest branch drawn (local units; 0 all).
-    pub fn nearest(&self, a: &[f64; 16], q: V3, phase: f64, limit: f64, min_size: f64) -> Option<PlantHit> {
+    /// `far_size`: plants shorter than this (local units) take their far volume (0: never).
+    pub fn nearest(&self, a: &[f64; 16], q: V3, phase: f64, limit: f64, min_size: f64, far_size: f64) -> Option<PlantHit> {
+        let level = ((sample_u() * FAR_LEVELS.len() as f64) as usize).min(FAR_LEVELS.len() - 1);
         let mut best = PlantHit { d: limit, species: 0, leaf: false, height: 0.0 };
         let land = self.kind == crate::compose::LANDSCAPE_KIND;
         let (steep, land_top) = if land { crate::landscape::bounds(a) } else { (0.0, 0.0) };
@@ -1119,17 +1504,17 @@ impl PlantField {
                     continue;
                 }
                 let gz = if land {
-                    // On land: within the height range, on its zones, not too steep.
-                    let gz = crate::landscape::landscape_height(a, rx, ry);
-                    if gz - a[7] < s.min_height || gz - a[7] > s.max_height {
+                    // The root cache near the camera, else the ground and the filters here.
+                    let cached = self.roots.as_ref().and_then(|r| r.get(k)).and_then(|r| r.as_ref()).and_then(|r| r.at(i, j));
+                    let gz = match cached {
+                        Some(v) => v as f64,
+                        None => match land_root(s, a, rx, ry, self.zone_size) {
+                            Some(gz) => gz,
+                            None => continue,
+                        },
+                    };
+                    if gz <= NO_ROOT_BELOW {
                         continue;
-                    }
-                    // All zones and any slope: no need to look.
-                    if s.zones & ALL_ZONES != ALL_ZONES || s.max_slope < 1.0e8 {
-                        let (zone, _, slope) = crate::landscape::landscape_zone(a, v3(rx, ry, gz), gz, self.zone_size);
-                        if s.zones & (1 << zone) == 0 || slope > s.max_slope {
-                            continue;
-                        }
                     }
                     gz
                 } else {
@@ -1144,11 +1529,35 @@ impl PlantField {
                 // can reach (most steps happen low, near the ground).
                 let zt = (p.z + best.d / size).clamp(0.0, t.top);
                 let warp = 1.0 + PLANT_SWAY * s.sway * (2.0 * zt + 2.0 * zt * zt);
-                if let Some((d, seg)) = t.distance(p, best.d / size * warp, min_size / size) {
-                    let d = d * size / warp;
-                    if d < best.d {
-                        best = PlantHit { d, species: k, leaf: t.segs[seg].leaf, height: (p.z / t.top).clamp(0.0, 1.0) };
+                // Far away: the coarse volume, blended with the full plant above the far size.
+                let r = if far_size > 0.0 { size * t.top / far_size } else { FAR_BLEND };
+                let mut full = None;
+                if r > 1.0 {
+                    let lim = best.d / size * warp;
+                    full = Some(t.distance(p, lim, min_size / size).map_or((lim, None), |(d, seg)| (d, Some(seg))));
+                }
+                let (mut d, mut leaf, mut height) = (f64::MAX, false, (p.z / t.top).clamp(0.0, 1.0));
+                if let Some((df, seg)) = full {
+                    d = df;
+                    if let Some(seg) = seg {
+                        leaf = t.segs[seg].leaf;
                     }
+                }
+                if r < FAR_BLEND {
+                    let df = t.far.distance(p, level);
+                    let w = ((r - 1.0) / (FAR_BLEND - 1.0)).clamp(0.0, 1.0);
+                    let dm = if full.is_some() { df + (d - df) * w } else { df };
+                    if full.is_none() || df < d {
+                        (leaf, height) = t.far.code(p);
+                    }
+                    d = dm;
+                }
+                if full.is_some_and(|f| f.1.is_none()) && r >= FAR_BLEND {
+                    continue;
+                }
+                let d = d * size / warp;
+                if d < best.d {
+                    best = PlantHit { d, species: k, leaf, height };
                 }
             }
         }
@@ -1159,6 +1568,35 @@ impl PlantField {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn far_volumes_follow_the_plants() {
+        for name in PlantSpecies::preset_names() {
+            let t = PlantTemplate::grow(&PlantSpecies::preset(name).unwrap());
+            let f = &t.far;
+            // Nested forms: the loosest is the thickest.
+            assert!(f.radius.windows(2).all(|w| w[0] >= w[1]), "{name}: {:?}", f.radius);
+            // The loosest form holds about as much as the plant (thin parts cannot get thinner
+            // than the voxels), and nothing far from it.
+            let (mut far_in, mut plant_in, mut tot) = (0, 0, 0);
+            let span = (FAR_N - 1) as f64;
+            for a in 0..30 {
+                for b in 0..30 {
+                    for c in 0..30 {
+                        let at = |k: usize, i: usize| f.lo[k] + (i as f64 + 0.5) / 30.0 * span * f.cell[k];
+                        let p = v3(at(0, a), at(1, b), at(2, c));
+                        tot += 1;
+                        far_in += (f.distance(p, 0) < 0.0) as usize;
+                        plant_in += t.distance(p, 1e-9, 0.0).is_some_and(|h| h.0 < 0.0) as usize;
+                    }
+                }
+            }
+            assert!(far_in > 0 && (far_in as f64) < 0.05 * tot as f64, "{name}: far {far_in}, plant {plant_in} of {tot}");
+            // Outside the box: at least the distance to it.
+            let out = v3(f.lo[0] - 1.0, 0.0, 0.5);
+            assert!(f.distance(out, 0) >= 1.0 - 1e-9, "{name}");
+        }
+    }
 
     #[test]
     fn presets_grow_into_plants_of_height_one() {
@@ -1278,7 +1716,7 @@ mod tests {
             let (x, y) = ((i as f64 * 0.6180339) % 1.0 * 4.0, (i as f64 * 0.7548776) % 1.0 * 4.0);
             let z = crate::compose::seabed_height(&a, x, y) + ((i as f64 * 0.5698403) % 1.0) * 1.0;
             let p = v3(x, y, z);
-            let Some(h) = field.nearest(&a, p, 1.3, 1e9, 0.0) else { continue };
+            let Some(h) = field.nearest(&a, p, 1.3, 1e9, 0.0, 0.0) else { continue };
             if h.d <= 1e-4 {
                 continue;
             }
@@ -1286,11 +1724,10 @@ mod tests {
             for k in 0..26 {
                 let dir = v3(((k % 3) as f64) - 1.0, ((k / 3 % 3) as f64) - 1.0, ((k / 9) as f64) - 1.0 + if k == 13 { 1.0 } else { 0.0 });
                 let q = p + dir.normalize() * (h.d * 0.98);
-                let inside = field.nearest(&a, q, 1.3, 1e9, 0.0).is_some_and(|g| g.d < -1e-9);
+                let inside = field.nearest(&a, q, 1.3, 1e9, 0.0, 0.0).is_some_and(|g| g.d < -1e-9);
                 assert!(!inside, "bound {} at {p:?} reaches into a plant at {q:?}", h.d);
             }
         }
         assert!(checked > 1000, "{checked}");
     }
 }
-

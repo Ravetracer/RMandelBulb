@@ -211,8 +211,9 @@ per scene.
 - [x] Vegetation on land: bushes, trees, grass and other plants grown by L-systems (as
       the underwater plants), placed by height, slope and patches (zones of the landscape's
       colors too)
-  - [ ] Possible: faster land plants (each kind costs about as much as the bare scene;
-        the root height and zone test run per cell and distance estimate)
+  - [x] Faster land plants: far plants as see-through volume impostors (`FarVolume`),
+        root cache near the camera (`RootCache`); forest demo 146 → 34 s, wide view
+        94 → 49 s (640x360x32)
 
 ## Gaps to Mandelbulb3D and Mandelbulber 2 (analysis 2026-11-24)
 
