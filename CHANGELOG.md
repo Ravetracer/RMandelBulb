@@ -12,6 +12,8 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-11-29
+
 - Faster plants on the landscape and the seabed (forest demos 2–4x): plants shorter than
   "Full plants down to" pixels (Ray marching, default 30) take a simple, see-through form
   baked from the plant (four thicknesses averaged over the samples, calibrated to the
