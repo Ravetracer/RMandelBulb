@@ -12,6 +12,8 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-11-29
+
 - Timeline: "Delete flight and keyframes" removes the recorded flight and all keyframes to
   record again from scratch; "Delete all" removes all keyframes (both undoable).
 - Fixed: black patches on the water toward the horizon (grazing rays turned into the deep
