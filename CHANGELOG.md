@@ -12,6 +12,9 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- Fixed: the manual in the help window crashed the app on chapters with characters such as
+  `×` or `→` right after formatted text (first in "Scene composition").
+
 ## [1.5.0] - 2026-11-29
 
 - Faster plants on the landscape and the seabed (forest demos 2–4x): plants shorter than

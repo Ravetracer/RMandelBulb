@@ -347,7 +347,9 @@ fn inline(ui: &mut Ui, text: &str) {
             job.append(label, 0.0, fmt(&body, theme::ACCENT, italic));
             rest = r2;
         } else {
-            let end = rest[1..].find(['*', '`', '<', '[']).map_or(rest.len(), |k| k + 1);
+            // Skip at least the first character (whole, it may be multi-byte, e.g. `×`).
+            let first = rest.chars().next().map_or(1, char::len_utf8);
+            let end = rest[first..].find(['*', '`', '<', '[']).map_or(rest.len(), |k| k + first);
             job.append(&rest[..end], 0.0, plain(bold, italic));
             rest = &rest[end..];
         }
@@ -399,5 +401,22 @@ mod tests {
         }
         assert_eq!(list_marker("12. Twelve"), Some(("12.".into(), "Twelve")));
         assert_eq!(strip_inline("**a** `b` <kbd>F1</kbd>"), "a b F1");
+    }
+
+    /// Draws every chapter once, headless (catches panics in the Markdown renderer, e.g.
+    /// slicing inside a multi-byte character).
+    #[test]
+    fn every_chapter_renders() {
+        let ctx = egui::Context::default();
+        let mut manual = Manual::default();
+        for (file, md) in CHAPTERS {
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let mut out = ctx.run_ui(Default::default(), |ui| {
+                    egui::Frame::new().show(ui, |ui| manual.markdown(ui, md));
+                });
+                out.textures_delta.clear();
+            }));
+            assert!(r.is_ok(), "{file} panics");
+        }
     }
 }
