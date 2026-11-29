@@ -4,7 +4,7 @@
 renders their images (docs/manual/images/howto-*.jpg) with rmb-cli.
 
     cargo build --release -p rmb-cli
-    cargo build --release -p rmb-core --example compose_demo --example sky_demo
+    cargo build --release -p rmb-core --example compose_demo --example sky_demo --example landscape_demo
     python3 tools/make_manual_examples.py [neon_steps hybrid_ranges …]  (default: all)
 
 Needs ImageMagick (`convert`) for the JPEG conversion.
@@ -235,9 +235,21 @@ def weather():
         render(out, f"howto-{name}.jpg", 480, 270)
 
 
+def landscapes():
+    """The bulb over a mountain lake, an island in the sea and terraced desert canyons."""
+    EXAMPLES.mkdir(parents=True, exist_ok=True)
+    demo = ROOT / "target" / "release" / "examples" / "landscape_demo"
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run([str(demo), tmp], check=True, capture_output=True)
+        for src, name in (("mountains", "mountain-lake"), ("island", "island"), ("canyons", "canyons")):
+            out = EXAMPLES / f"{name}.rmb"
+            out.write_text((Path(tmp) / f"{src}.rmb").read_text())
+            render(out, f"howto-{name}.jpg", 480, 270)
+
+
 if __name__ == "__main__":
     only = sys.argv[1:]
-    for f in (neon_steps, hybrid_ranges, own_formula, glass, composition, deep_zoom, projections, vr_panorama, sunset_sea, evening_clouds, night_storm, weather):
+    for f in (neon_steps, hybrid_ranges, own_formula, glass, composition, deep_zoom, projections, vr_panorama, sunset_sea, evening_clouds, night_storm, weather, landscapes):
         if only and f.__name__ not in only:
             continue
         f()

@@ -206,14 +206,54 @@ pub enum Primitive {
         #[serde(default)]
         phase: f64,
     },
+    /// Mountains and valleys over the local x/y plane (everything below is solid): eroded
+    /// value-noise relief `height` high, its widest features `size` across
+    /// (`landscape_height`). Colors by height and slope (`Pattern::Landscape`): sand up to
+    /// `sand` above the sea level (the scene's water when there is one), grass, rock on slopes
+    /// steeper than `rock_slope`, snow above `snow_line`. `island` > 0 sinks the relief beyond
+    /// that radius below the sea, over a coast `coast` wide; `terraces` > 0 steps it.
+    Landscape {
+        height: f64,
+        size: f64,
+        /// Noise octaves (3..10; fractions blend the last one in).
+        detail: f64,
+        /// Eroded look: smooth valleys and sharp slopes (0..1).
+        erosion: f64,
+        /// Sharp ridges instead of round tops (0..1).
+        ridges: f64,
+        /// Bends the relief sideways (0..1).
+        warp: f64,
+        /// Picks another relief (whole numbers).
+        seed: f64,
+        /// Height of the sea (local); replaced by the water's level when the scene has water.
+        sea_level: f64,
+        /// Height of the sand above the sea level.
+        sand: f64,
+        /// Height above which snow lies.
+        snow_line: f64,
+        /// Slope (height per distance) above which the rock shows.
+        rock_slope: f64,
+        /// How much snow holds on slopes (0 = none, 1 = up to steep slopes).
+        snow: f64,
+        /// Island radius (0 = endless land).
+        island: f64,
+        /// Width of the island's coast.
+        coast: f64,
+        /// Height of terrace steps (0 = none): flat shelves with steep risers, like mesas.
+        #[serde(default)]
+        terraces: f64,
+        /// How steep the terrace risers are (0 = soft, 1 = cliffs).
+        #[serde(default)]
+        terrace_sharpness: f64,
+    },
 }
 
 impl Primitive {
     /// Names by [`Primitive::index`].
-    pub const NAMES: [&'static str; 11] = ["Plane", "Box", "Sphere", "Cylinder", "Torus", "Water", "Capsule", "Cone", "Hexagonal prism", "Triangular prism", "Seabed"];
+    pub const NAMES: [&'static str; 12] = ["Plane", "Box", "Sphere", "Cylinder", "Torus", "Water", "Capsule", "Cone", "Hexagonal prism", "Triangular prism", "Seabed", "Landscape"];
 
     /// The primitives with sensible start values (in menu order).
-    pub fn defaults() -> [Primitive; 11] {
+    pub fn defaults() -> [Primitive; 12] {
         [
             Primitive::Plane,
             Primitive::Box { size: [1.0, 1.0, 1.0], rounding: 0.0 },
@@ -226,6 +266,7 @@ impl Primitive {
             Primitive::TriPrism { side: 0.8, height: 1.0 },
             Primitive::water(),
             Primitive::seabed(),
+            Primitive::landscape(),
         ]
     }
 
@@ -242,6 +283,7 @@ impl Primitive {
             Primitive::HexPrism { .. } => 8,
             Primitive::TriPrism { .. } => 9,
             Primitive::Seabed { .. } => SEABED_KIND,
+            Primitive::Landscape { .. } => LANDSCAPE_KIND,
         }
     }
 
@@ -288,9 +330,14 @@ impl Primitive {
         }
     }
 
-    /// Water and the seabed exist once per scene (the app offers no second one).
+    /// Mountains with good start values (see [`LandscapePreset`]).
+    pub fn landscape() -> Primitive {
+        LandscapePreset::Mountains.primitive()
+    }
+
+    /// Water, the seabed and the landscape exist once per scene (the app offers no second one).
     pub fn single(&self) -> bool {
-        matches!(self, Primitive::Water { .. } | Primitive::Seabed { .. })
+        matches!(self, Primitive::Water { .. } | Primitive::Seabed { .. } | Primitive::Landscape { .. })
     }
 
     /// The medium settings of water (None for other primitives).
@@ -302,20 +349,32 @@ impl Primitive {
     }
 
     /// The parameters in a fixed order (GPU buffer: `prim`, `prim2`, `prim3`).
-    pub fn params(&self) -> [f64; 12] {
-        let p4 = |a: [f64; 4]| [a[0], a[1], a[2], a[3], 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    pub fn params(&self) -> [f64; 16] {
+        let p4 = |a: [f64; 4]| {
+            let mut p = [0.0; 16];
+            p[..4].copy_from_slice(&a);
+            p
+        };
+        let p12 = |a: [f64; 12]| {
+            let mut p = [0.0; 16];
+            p[..12].copy_from_slice(&a);
+            p
+        };
         match *self {
-            Primitive::Plane => [0.0; 12],
+            Primitive::Plane => [0.0; 16],
             Primitive::Box { size, rounding } => p4([size[0], size[1], size[2], rounding]),
             Primitive::Sphere { radius } => p4([radius, 0.0, 0.0, 0.0]),
             Primitive::Cylinder { radius, height, rounding } => p4([radius, height, rounding, 0.0]),
             Primitive::Torus { major, minor } => p4([major, minor, 0.0, 0.0]),
-            Primitive::Water { amplitude, wavelength, phase, angle, choppy, detail, foam, reflect, shore, spray, drop_size, drop_variation, .. } => [amplitude, wavelength, phase, angle, choppy, detail, foam, reflect, shore, spray, drop_size, drop_variation],
+            Primitive::Water { amplitude, wavelength, phase, angle, choppy, detail, foam, reflect, shore, spray, drop_size, drop_variation, .. } => p12([amplitude, wavelength, phase, angle, choppy, detail, foam, reflect, shore, spray, drop_size, drop_variation]),
             Primitive::Capsule { radius, height } => p4([radius, height, 0.0, 0.0]),
             Primitive::Cone { bottom, top, height } => p4([bottom, top, height, 0.0]),
             Primitive::HexPrism { radius, height } => p4([radius, height, 0.0, 0.0]),
             Primitive::TriPrism { side, height } => p4([side, height, 0.0, 0.0]),
-            Primitive::Seabed { hills, hill_size, ripples, ripple_length, angle, rocks, rock_size, pebbles, seaweed, weed_height, sway, phase, .. } => [hills, hill_size, ripples, ripple_length, angle, rocks, rock_size, pebbles, seaweed, weed_height, sway, phase],
+            Primitive::Seabed { hills, hill_size, ripples, ripple_length, angle, rocks, rock_size, pebbles, seaweed, weed_height, sway, phase, .. } => p12([hills, hill_size, ripples, ripple_length, angle, rocks, rock_size, pebbles, seaweed, weed_height, sway, phase]),
+            Primitive::Landscape { height, size, detail, erosion, ridges, warp, seed, sea_level, sand, snow_line, rock_slope, snow, island, coast, terraces, terrace_sharpness } => {
+                [height, size, detail, erosion, ridges, warp, seed, sea_level, sand, snow_line, rock_slope, snow, island, coast, terraces, terrace_sharpness]
+            }
         }
     }
 
@@ -476,7 +535,7 @@ pub fn refract_dir(i: V3, n: V3, eta: f64) -> Option<V3> {
 /// wave lengths) and by `strength`. With `shaft` > 0 the light lands at that depth below the
 /// surface instead of at `q`'s: the pattern stays the same along the light (light shafts).
 #[allow(clippy::too_many_arguments)]
-pub fn water_caustic(a: &[f64; 12], q: V3, l: V3, ior: f64, e: f64, jx: f64, jy: f64, strength: f64, shaft: f64) -> f64 {
+pub fn water_caustic(a: &[f64; 16], q: V3, l: V3, ior: f64, e: f64, jx: f64, jy: f64, strength: f64, shaft: f64) -> f64 {
     if l.z <= 0.0 || strength <= 0.0 {
         return 1.0;
     }
@@ -522,7 +581,7 @@ pub fn water_caustic(a: &[f64; 12], q: V3, l: V3, ior: f64, e: f64, jx: f64, jy:
 }
 
 /// Signed distance of primitive `kind` with parameters `a` at the local point `q`.
-pub fn primitive_distance(kind: u32, a: [f64; 12], q: V3) -> f64 {
+pub fn primitive_distance(kind: u32, a: [f64; 16], q: V3) -> f64 {
     match kind {
         0 => q.z,
         1 => {
@@ -587,17 +646,21 @@ pub fn primitive_distance(kind: u32, a: [f64; 12], q: V3) -> f64 {
             dx.max(dz).min(0.0) + (dx.max(0.0) * dx.max(0.0) + dz.max(0.0) * dz.max(0.0)).sqrt()
         }
         SEABED_KIND => seabed_distance(&a, q),
+        LANDSCAPE_KIND => landscape_distance(&a, q),
         _ => water_distance(&a, q, NO_SHORE),
     }
 }
 
 /// `Primitive::index` of the seabed.
 pub const SEABED_KIND: u32 = 10;
+/// `Primitive::index` of the landscape.
+pub const LANDSCAPE_KIND: u32 = 11;
+pub use crate::landscape::{LandscapePreset, landscape_color, landscape_distance, landscape_gradient, landscape_height};
 
 /// Height of the seabed at (`x`, `y`) (mirrors march.wgsl `seabed_height`): four octaves of
 /// value noise (`a[0]` high, the largest `a[1]` across) and sand ripples (`a[2]` high,
 /// `a[3]` apart, across the direction `a[4]`), whose crests bend with slow noise.
-pub fn seabed_height(a: &[f64; 12], x: f64, y: f64) -> f64 {
+pub fn seabed_height(a: &[f64; 16], x: f64, y: f64) -> f64 {
     let size = a[1].abs().max(1e-6);
     let (mut sum, mut amp, mut f) = (0.0, 1.0, 1.0 / size);
     for o in 0..4 {
@@ -617,7 +680,7 @@ pub fn seabed_height(a: &[f64; 12], x: f64, y: f64) -> f64 {
 /// Steepest slope of the seabed (mirrors march.wgsl `seabed_distance`): per noise octave
 /// 3 √2 × its height × its frequency (value noise with smoothstep), the ripples π × height /
 /// length × (1 + the warp's rate); 1.25 for safety (test `seabed_stays_a_distance_bound`).
-fn seabed_steepness(a: &[f64; 12]) -> f64 {
+fn seabed_steepness(a: &[f64; 16]) -> f64 {
     let hills = a[0].abs() * 3.0 * std::f64::consts::SQRT_2 / 1.875 * 4.0 / a[1].abs().max(1e-6);
     let ripples = a[2].abs() * std::f64::consts::PI / a[3].abs().max(1e-6) * (1.0 + 0.75 * std::f64::consts::SQRT_2);
     (hills + ripples) * 1.25
@@ -626,7 +689,7 @@ fn seabed_steepness(a: &[f64; 12]) -> f64 {
 /// Distance bound of the seabed (negative below its surface). Rocks, pebbles and seaweed
 /// sit in the ground-following frame (x, y, height above the ground): that shear stretches
 /// distances by at most 1 + the steepest slope.
-pub fn seabed_distance(a: &[f64; 12], q: V3) -> f64 {
+pub fn seabed_distance(a: &[f64; 16], q: V3) -> f64 {
     let parts = seabed_feature_top(a);
     let top = a[0].abs() + a[2].abs() + parts;
     let above = q.z - top;
@@ -798,7 +861,7 @@ fn seabed_weed(x: f64, y: f64, z: f64, height: f64, share: f64, sway: f64, phase
 }
 
 /// Height of the tallest seabed part above the ground (rocks, pebbles, seaweed).
-fn seabed_feature_top(a: &[f64; 12]) -> f64 {
+fn seabed_feature_top(a: &[f64; 16]) -> f64 {
     let mut top: f64 = 0.0;
     if a[5] > 0.0 {
         top = top.max(a[6].abs() * (0.7 + ROCK_LUMPS));
@@ -816,7 +879,7 @@ fn seabed_feature_top(a: &[f64; 12]) -> f64 {
 /// `seabed_parts`): distance bounds in the ground-following frame of rocks, pebbles and
 /// seaweed, each with its color value (see [`seabed_color`]). Parts farther than `limit`
 /// are not searched (their bound is then at most `limit`).
-pub fn seabed_parts(a: &[f64; 12], x: f64, y: f64, z: f64, limit: f64) -> [(f64, f64); 3] {
+pub fn seabed_parts(a: &[f64; 16], x: f64, y: f64, z: f64, limit: f64) -> [(f64, f64); 3] {
     let size = a[6].abs();
     let (rd, rh) = seabed_stones(x, y, z, size, a[5].clamp(0.0, 1.0), ROCK_CELL, 1.0, ROCK_LUMPS, 101, limit);
     let (pd, ph) = seabed_stones(x, y, z, size * PEBBLE_SIZE, a[7].clamp(0.0, 1.0), PEBBLE_CELL, 0.6, 0.0, 102, limit.min(rd));
@@ -845,7 +908,7 @@ pub fn seabed_gradient() -> Vec<ColorStop> {
 /// Color value of the seabed's own pattern (`Pattern::Seabed`, march.wgsl `seabed_color`) at
 /// the local point `q`: sand 0..0.45 by height (`size` per range), rocks 0.5..0.75, pebbles
 /// 0.58..0.7, seaweed 0.8 (root) ..1 (tip).
-pub fn seabed_color(a: &[f64; 12], q: V3, size: f64) -> f64 {
+pub fn seabed_color(a: &[f64; 16], q: V3, size: f64) -> f64 {
     let sand = 0.45 * (0.5 + q.z / size.abs().max(1e-9)).clamp(0.0, 1.0);
     let top = seabed_feature_top(a);
     if top <= 0.0 {
@@ -919,7 +982,7 @@ const SPRAY_RANGE: f64 = 0.25;
 /// which sharpens the crests (`choppy`). Over large distances the crests bend (slow domain
 /// warping) and wave groups make the sea calmer and rougher in turns, so a wide view never
 /// repeats.
-fn water_sea01(a: &[f64; 12], x: f64, y: f64) -> f64 {
+fn water_sea01(a: &[f64; 16], x: f64, y: f64) -> f64 {
     let (len, t, wind) = (a[1].max(1e-6), a[2], a[3].to_radians());
     let drag = a[4].max(0.0) * 0.38;
     // Slow bends: the points move by up to 0.8 wave lengths on a scale of 5.
@@ -957,7 +1020,7 @@ fn water_sea01(a: &[f64; 12], x: f64, y: f64) -> f64 {
 
 /// Phase of the shore waves where they reach the coast at (`x`, `y`): they run in by the
 /// speed of their length, their crests bent along the coast by noise.
-fn water_shore_phase(a: &[f64; 12], x: f64, y: f64) -> f64 {
+fn water_shore_phase(a: &[f64; 16], x: f64, y: f64) -> f64 {
     let len = a[1].max(1e-6);
     let bend = water_noise(x / len * 1.3 + 3.7, y / len * 1.3 + 1.9);
     a[2] * (1.0 / SHORE_LEN).sqrt() + bend * std::f64::consts::TAU
@@ -967,7 +1030,7 @@ fn water_shore_phase(a: &[f64; 12], x: f64, y: f64) -> f64 {
 /// (mirrors march.wgsl `water_shore`): their addition to the 0..1 height and how much they
 /// break there (0..1). They grow steeper and higher toward the coast and collapse right at
 /// it.
-fn water_shore(a: &[f64; 12], x: f64, y: f64, s: f64) -> (f64, f64) {
+fn water_shore(a: &[f64; 16], x: f64, y: f64, s: f64) -> (f64, f64) {
     let (len, strength) = (a[1].max(1e-6), a[8].clamp(0.0, 2.0));
     let range = len * SHORE_RANGE;
     if strength <= 0.0 || s >= range {
@@ -987,7 +1050,7 @@ fn water_shore(a: &[f64; 12], x: f64, y: f64, s: f64) -> (f64, f64) {
 /// How strongly spray reaches the local point `q` of a water `s` away from the shore (0..1):
 /// 1 at the coast within the height the drops fly, falling to 0 at the edge of their zone
 /// (the zone of [`water_spray`]).
-pub fn water_spray_zone(a: &[f64; 12], q: V3, s: f64) -> f64 {
+pub fn water_spray_zone(a: &[f64; 16], q: V3, s: f64) -> f64 {
     let (amp, len, amount) = (a[0].abs().max(1e-9), a[1].max(1e-6), a[9].clamp(0.0, 2.0));
     if amount <= 0.0 || a[8] <= 0.0 || s >= NO_SHORE {
         return 0.0;
@@ -1001,7 +1064,7 @@ pub fn water_spray_zone(a: &[f64; 12], q: V3, s: f64) -> f64 {
 
 /// Height of the water at (`x`, `y`) in 0..1, `s` away from the shore (mirrors march.wgsl
 /// `water_wave01`).
-fn water_wave01(a: &[f64; 12], x: f64, y: f64, s: f64) -> f64 {
+fn water_wave01(a: &[f64; 16], x: f64, y: f64, s: f64) -> f64 {
     (water_sea01(a, x, y) + water_shore(a, x, y, s).0).clamp(0.0, 1.0)
 }
 
@@ -1009,7 +1072,7 @@ fn water_wave01(a: &[f64; 12], x: f64, y: f64, s: f64) -> f64 {
 /// wave length, phase (time), wind direction (degrees), choppiness, detail, foam, reflection,
 /// shore waves, spray; `s` the distance to the rest of the scene (`NO_SHORE`: none). -1..1
 /// times the wave height (crests up).
-pub fn water_height(a: &[f64; 12], x: f64, y: f64, s: f64) -> f64 {
+pub fn water_height(a: &[f64; 16], x: f64, y: f64, s: f64) -> f64 {
     (water_wave01(a, x, y, s) * 2.0 - 1.0) * a[0]
 }
 
@@ -1017,7 +1080,7 @@ pub fn water_height(a: &[f64; 12], x: f64, y: f64, s: f64) -> f64 {
 /// 1.3 without choppiness at any detail; with choppiness 1 / 2: 1.4 / 2.2 at 32 waves,
 /// 2.2 / 5.2 at 64. Bound: 1.6 + choppy² × waves / 40 (checked by
 /// `water_slopes_stay_below_the_distance_bound`).
-fn water_steepness(a: &[f64; 12]) -> f64 {
+fn water_steepness(a: &[f64; 16]) -> f64 {
     let c = a[4].max(0.0);
     a[0].abs() * std::f64::consts::TAU / a[1].max(1e-6) * (1.6 + c * c * water_waves(a[5]) as f64 / 40.0)
 }
@@ -1025,20 +1088,20 @@ fn water_steepness(a: &[f64; 12]) -> f64 {
 /// Bound of how fast the shore waves change the height per unit of shore distance or
 /// position: wave height × strength / wave length × 16 (measured: 13.7; checked by
 /// `water_with_a_shore_stays_a_distance_bound`).
-fn water_shore_steepness(a: &[f64; 12]) -> f64 {
+fn water_shore_steepness(a: &[f64; 16]) -> f64 {
     a[0].abs() * a[8].clamp(0.0, 2.0) / a[1].max(1e-6) * 16.0
 }
 
 /// Distance bound of the water surface, `s` away from the rest of the scene: above every
 /// crest the distance to the highest one, near the waves the height difference scaled down by
 /// the steepest slope (steeper near the coast, where the shore waves run), and the spray.
-pub fn water_distance(a: &[f64; 12], q: V3, s: f64) -> f64 {
+pub fn water_distance(a: &[f64; 16], q: V3, s: f64) -> f64 {
     water_body_distance(a, q, s).min(water_spray(a, q, s))
 }
 
 /// [`water_distance`] without the spray: the surface of the water body (seen from inside, the
 /// medium negates it).
-pub fn water_body_distance(a: &[f64; 12], q: V3, s: f64) -> f64 {
+pub fn water_body_distance(a: &[f64; 16], q: V3, s: f64) -> f64 {
     let amp = a[0].abs();
     let above = q.z - amp;
     if above > amp {
@@ -1068,7 +1131,7 @@ pub fn water_body_distance(a: &[f64; 12], q: V3, s: f64) -> f64 {
 /// direction around the wind and a distance (up to `drift`) from slow noise, so neighboring
 /// drops fly together, scaled by the flight time from the shore waves' phase: out during the
 /// flights, back while no drop flies. Returns the offset and the drift velocity (per cycle).
-fn water_spray_drift(a: &[f64; 12], x: f64, y: f64, drift: f64) -> (f64, f64, f64, f64) {
+fn water_spray_drift(a: &[f64; 16], x: f64, y: f64, drift: f64) -> (f64, f64, f64, f64) {
     let len = a[1].max(1e-6);
     let (gx, gy) = (x / (len * 1.5), y / (len * 1.5));
     let ang = a[3].to_radians() + (water_noise(gx + 13.1, gy + 7.7) * 2.0 - 1.0) * 2.5;
@@ -1093,7 +1156,7 @@ fn water_spray_warp(drift: f64, len: f64) -> f64 {
 /// 1 + its rate of change). The cell of the warped point and its eight neighbors are checked;
 /// drops beyond them are at least the distance to that block's edge away (drops keep a margin
 /// inside their cell).
-fn water_spray(a: &[f64; 12], q: V3, s: f64) -> f64 {
+fn water_spray(a: &[f64; 16], q: V3, s: f64) -> f64 {
     let (amp, len, amount) = (a[0].abs().max(1e-9), a[1].max(1e-6), a[9].clamp(0.0, 2.0));
     if amount <= 0.0 || a[8] <= 0.0 {
         return NO_SHORE;
@@ -1182,7 +1245,7 @@ pub(crate) fn water_noise(x: f64, y: f64) -> f64 {
 /// through them) and the foam share. Foam: on the highest crests by `a[6]`, along the coast
 /// and where the shore waves break (by the shore strength), broken up by noise that drifts
 /// with the wind; drops are white water.
-pub fn water_look(a: &[f64; 12], q: V3, s: f64) -> (f64, f64) {
+pub fn water_look(a: &[f64; 16], q: V3, s: f64) -> (f64, f64) {
     let (sea, (lift, breaking)) = (water_sea01(a, q.x, q.y), water_shore(a, q.x, q.y, s));
     let h = (sea + lift).clamp(0.0, 1.0);
     let len = a[1].max(1e-6);
@@ -1399,6 +1462,9 @@ pub enum Pattern {
     /// Seabed: sand, stones and seaweed from their own parts of the gradient
     /// ([`seabed_color`]).
     Seabed,
+    /// Landscape: sand, grass, rock and snow by height and slope from their own parts of the
+    /// gradient ([`crate::landscape::landscape_color`]).
+    Landscape,
 }
 
 impl Pattern {
@@ -1407,6 +1473,8 @@ impl Pattern {
     pub const FOR_MODELS: [Pattern; 5] = [Pattern::Model, Pattern::Solid, Pattern::Checker, Pattern::Height, Pattern::Radial];
     /// The patterns of the seabed.
     pub const FOR_SEABED: [Pattern; 5] = [Pattern::Seabed, Pattern::Solid, Pattern::Checker, Pattern::Height, Pattern::Radial];
+    /// The patterns of the landscape.
+    pub const FOR_LANDSCAPE: [Pattern; 5] = [Pattern::Landscape, Pattern::Solid, Pattern::Checker, Pattern::Height, Pattern::Radial];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -1416,6 +1484,7 @@ impl Pattern {
             Pattern::Radial => "From the center",
             Pattern::Model => "Model colors",
             Pattern::Seabed => "Sand, stones, seaweed",
+            Pattern::Landscape => "Sand, grass, rock, snow",
         }
     }
 
@@ -1577,7 +1646,7 @@ mod tests {
     fn water_slopes_stay_below_the_distance_bound() {
         // The bound divides by the steepest slope: measure the real slopes.
         for (amp, len, choppy, detail) in [(0.05, 0.3, 1.0, 24.0), (0.2, 1.0, 0.0, 8.0), (0.02, 0.5, 2.0, 64.0), (0.1, 2.0, 1.5, 32.0)] {
-            let a = [amp, len, 0.7, 25.0, choppy, detail, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+            let a = [amp, len, 0.7, 25.0, choppy, detail, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
             let steep = water_steepness(&a);
             let e = len * 1e-5;
             let mut worst: f64 = 0.0;
@@ -1599,7 +1668,7 @@ mod tests {
         // The bound divides by the steepest slope: measure the real slopes (and how close the
         // bound comes, so it is not needlessly slow).
         for (hills, size, ripples, len, angle) in [(0.25, 2.5, 0.015, 0.12, 0.0), (1.0, 1.0, 0.0, 0.1, 30.0), (0.0, 1.0, 0.05, 0.05, 70.0), (0.5, 4.0, 0.03, 0.3, -20.0)] {
-            let a = [hills, size, ripples, len, angle, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+            let a = [hills, size, ripples, len, angle, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
             let steep = seabed_steepness(&a);
             let e = 1e-6;
             let mut worst: f64 = 0.0;
@@ -1665,7 +1734,7 @@ mod tests {
         let mut worst_slope: f64 = 0.0;
         let mut worst_warp: f64 = 0.0;
         for (amp, len, strength, spray, t, size, vary) in [(0.08, 1.0, 1.0, 1.0, 0.3, 1.0, 0.5), (0.05, 0.5, 2.0, 2.0, 1.7, 3.0, 1.0), (0.1, 2.0, 2.0, 1.0, 4.1, 0.2, 0.0), (0.03, 0.4, 0.5, 2.0, 2.6, 1.5, 0.8)] {
-            let a = [amp, len, t, 25.0, 1.0, 24.0, 0.3, 1.0, strength, spray, size, vary];
+            let a = [amp, len, t, 25.0, 1.0, 24.0, 0.3, 1.0, strength, spray, size, vary, 0.0, 0.0, 0.0, 0.0];
             let d_at = |q: V3| water_distance(&a, q, shore(q));
             let mut drops = 0;
             for i in 0..6000 {

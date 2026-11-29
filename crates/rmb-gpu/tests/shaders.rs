@@ -1702,3 +1702,49 @@ fn gpu_matches_cpu_with_weather() {
     mist.sky.hour = 6.5;
     render(mist);
 }
+
+/// The landscape: relief, island and colors by height and slope, with the sea level taken from
+/// the water, under the sky.
+#[test]
+fn gpu_matches_cpu_with_landscape() {
+    use rmb_core::compose::{LandscapePreset, ObjectMaterial, Pattern, Primitive, SceneObject, Shape, Transform};
+    let p = |x: f64, y: f64, z: f64| rmb_core::v3(x, y, z);
+    let mut scene = Scene::default();
+    scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
+    scene.background.mode = rmb_core::scene::BackgroundMode::Sky;
+    scene.sky.hour = 15.0;
+    scene.lighting.ambient = 1.0;
+    scene.march.max_distance = 60.0;
+    let land = |preset: LandscapePreset, z: f64| SceneObject {
+        name: "Land".into(),
+        shape: Shape::Primitive(preset.primitive()),
+        transform: Transform { position: p(0.0, 0.0, z), scale: 0.5, rotation: [0.0, 0.0, 25.0], ..Default::default() },
+        material: ObjectMaterial { gradient: preset.gradient(), pattern: Pattern::Landscape, pattern_size: 1.0, repeat: false, own: true, ..Default::default() },
+        ..Default::default()
+    };
+    scene.objects = vec![land(LandscapePreset::Mountains, -1.8), SceneObject { name: "Sea".into(), shape: Shape::Primitive(Primitive::water()), transform: Transform { position: p(0.0, 0.0, -1.5), ..Default::default() }, ..Default::default() }];
+    let prog = Program::for_scene(&scene);
+    // The sea level follows the water: 0.3 above the object, in its units (scale 0.5).
+    let rmb_core::fractal::ObjectShape::Primitive(_, a) = &prog.objects[0].shape else { panic!() };
+    assert!((a[7] - 0.6).abs() < 1e-9, "sea level {}", a[7]);
+    validate(&rmb_gpu::codegen::march_shader(&prog), "landscape");
+    let render = |mut s: Scene| {
+        rmb_core::sky::sync_sun(&mut s);
+        parity(s);
+    };
+    scene.camera.position = p(3.0, -3.0, 0.3);
+    scene.camera.look_at(p(0.0, 0.0, -1.0), p(0.0, 0.0, 1.0));
+    render(scene.clone());
+    // An island in the sea, seen from high above; alien colors without water.
+    scene.objects[0] = land(LandscapePreset::Island, -1.8);
+    scene.camera.position = p(0.5, -4.5, 2.5);
+    scene.camera.look_at(p(0.0, 0.0, -1.2), p(0.0, 0.0, 1.0));
+    render(scene.clone());
+    scene.objects = vec![land(LandscapePreset::Alien, -1.8)];
+    render(scene.clone());
+    // Terraced canyons.
+    scene.objects = vec![land(LandscapePreset::Canyons, -1.8)];
+    scene.camera.position = p(2.0, -2.0, -0.6);
+    scene.camera.look_at(p(0.0, 0.0, -1.3), p(0.0, 0.0, 1.0));
+    render(scene);
+}

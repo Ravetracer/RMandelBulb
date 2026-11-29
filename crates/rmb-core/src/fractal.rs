@@ -195,7 +195,7 @@ pub enum ObjectShape {
     /// A fractal chain; its constants are part of the main program's.
     Fractal(Box<Program>),
     /// `Primitive::index` and parameters.
-    Primitive(u32, [f64; 12]),
+    Primitive(u32, [f64; 16]),
     /// A baked 3D model (None while it bakes or when it does not load: no surface).
     Model(Option<crate::mesh::Model>),
 }
@@ -466,6 +466,19 @@ impl Program {
                     _ => None,
                 },
             });
+        }
+        // The landscape's sea level follows the water: where the water's mean plane crosses
+        // the landscape's up axis.
+        if let Some((c, n, _)) = p.sea_plane() {
+            for o in &mut p.objects {
+                if let ObjectShape::Primitive(crate::compose::LANDSCAPE_KIND, a) = &mut o.shape {
+                    let up = crate::math::v3(o.inv[2][0], o.inv[2][1], o.inv[2][2]);
+                    let along = up.dot(n);
+                    if along.abs() > 1e-6 && o.size.z.abs() > 1e-12 {
+                        a[7] = (c - o.pos).dot(n) / along / o.size.z;
+                    }
+                }
+            }
         }
         // Plants baked onto the hosts (picked up when their bake is ready).
         for host in crate::plant_cover::hosts(scene) {

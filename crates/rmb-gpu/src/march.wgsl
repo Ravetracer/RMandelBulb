@@ -726,7 +726,7 @@ fn obj_local(j: u32, p: vec3<f32>) -> vec3<f32> {
 }
 
 // Mirrors compose::primitive_distance.
-fn prim_de(kind: u32, a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, q: vec3<f32>) -> f32 {
+fn prim_de(kind: u32, a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, q: vec3<f32>) -> f32 {
     if (kind == 0u) {
         return q.z;
     }
@@ -794,6 +794,9 @@ fn prim_de(kind: u32, a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, q: vec3<f32>) 
     if (kind == 10u) {
         return seabed_distance(a, a2, a3, q);
     }
+    if (kind == 11u) {
+        return landscape_distance(a, a2, a3, a4, q);
+    }
     return water_distance(a, a2, vec4<f32>(0.0), q, 1.0e30);
 }
 
@@ -815,6 +818,192 @@ fn seabed_height(a: vec4<f32>, a2: vec4<f32>, x: f32, y: f32) -> f32 {
     let warp = (water_noise(x / (len * 6.0) + 3.1, y / (len * 6.0) + 8.7) * 2.0 - 1.0) * len * 1.5;
     let ripple = 0.5 + 0.5 * sin((u + warp) * 6.283185307179586 / len);
     return a.x * sum / 1.875 + a.z * ripple;
+}
+
+// Mirrors landscape::noise_d: value noise -1..1 (x) with its gradient (y, z).
+fn land_noise(x: f32, y: f32, salt: i32) -> vec3<f32> {
+    let i = floor(vec2<f32>(x, y));
+    let f = vec2<f32>(x, y) - i;
+    let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    let du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+    let ix = i32(i.x);
+    let iy = i32(i.y);
+    let a = hash3(ix, iy, salt);
+    let b = hash3(ix + 1, iy, salt);
+    let c = hash3(ix, iy + 1, salt);
+    let d = hash3(ix + 1, iy + 1, salt);
+    let k1 = b - a;
+    let k2 = c - a;
+    let k4 = a - b - c + d;
+    let n = a + k1 * u.x + k2 * u.y + k4 * u.x * u.y;
+    return vec3<f32>(2.0 * n - 1.0, 2.0 * du.x * (k1 + k4 * u.y), 2.0 * du.y * (k2 + k4 * u.x));
+}
+
+// Mirrors landscape::salt.
+fn land_salt(a2: vec4<f32>) -> i32 {
+    return 31 + i32(round(clamp(a2.z, -1.0e6, 1.0e6))) * 16;
+}
+
+// Mirrors landscape::relief (a: height, size, detail, erosion; a2: ridges, warp, seed, sea).
+// x the sum, y its part from the first three octaves.
+fn land_relief(a: vec4<f32>, a2: vec4<f32>, px: f32, py: f32) -> vec2<f32> {
+    let detail = clamp(a.z, 1.0, 10.0);
+    let erosion = clamp(a.w, 0.0, 1.0) * 0.35;
+    let ridges = clamp(a2.x, 0.0, 1.0);
+    let salt = land_salt(a2);
+    var sum = 0.0;
+    var amp = 1.0;
+    var base = 0.0;
+    var g = vec2<f32>(0.0);
+    var o = vec2<f32>(px, py);
+    var cs = vec2<f32>(1.0, 0.0);
+    for (var k = 0; k < 10; k++) {
+        let w = clamp(detail - f32(k), 0.0, 1.0);
+        if (w <= 0.0) {
+            break;
+        }
+        let off = f32(k) * 17.31;
+        let nd = land_noise(o.x + off, o.y - off, salt);
+        let v = nd.x + ridges * (1.0 - 2.0 * abs(nd.x) - nd.x);
+        g += vec2<f32>(cs.x * nd.y + cs.y * nd.z, -cs.y * nd.y + cs.x * nd.z);
+        sum += w * amp * v / (1.0 + erosion * dot(g, g));
+        if (k < 3) {
+            base = sum;
+        }
+        amp *= 0.5;
+        o = vec2<f32>(2.0 * (0.8 * o.x - 0.6 * o.y), 2.0 * (0.6 * o.x + 0.8 * o.y));
+        cs = vec2<f32>(0.8 * cs.x - 0.6 * cs.y, 0.6 * cs.x + 0.8 * cs.y);
+    }
+    return vec2<f32>(sum, base);
+}
+
+// Mirrors landscape::terrace_rise.
+fn land_rise(a4: vec4<f32>) -> f32 {
+    return 0.6 - 0.52 * clamp(a4.w, 0.0, 1.0);
+}
+
+// Mirrors landscape::landscape_height (a4: island radius, coast, terrace step, sharpness).
+fn landscape_height(a: vec4<f32>, a2: vec4<f32>, a4: vec4<f32>, x: f32, y: f32) -> f32 {
+    let size = max(abs(a.y), 1.0e-6);
+    let height = abs(a.x);
+    var px = x / size;
+    var py = y / size;
+    let warp = clamp(a2.y, 0.0, 1.0);
+    if (warp > 0.0) {
+        let salt = land_salt(a2);
+        let wx = land_noise(px * 0.5 + 5.2, py * 0.5 + 1.3, salt + 5).x;
+        let wy = land_noise(px * 0.5 + 1.7, py * 0.5 + 9.2, salt + 6).x;
+        px += warp * 0.5 * wx;
+        py += warp * 0.5 * wy;
+    }
+    let rb = land_relief(a, a2, px, py);
+    var h = height * (0.5 + 0.5 * rb.x);
+    if (a4.z > 0.0) {
+        let hb = height * (0.5 + 0.5 * rb.y);
+        let step = max(a4.z, 1.0e-6);
+        let rise = land_rise(a4);
+        let x = hb / step;
+        let k = floor(x);
+        let t = clamp((x - k - (1.0 - rise)) / rise, 0.0, 1.0);
+        let stepped = step * (k + t * t * (3.0 - 2.0 * t));
+        h += (stepped - hb) * 0.85;
+    }
+    if (a4.x > 0.0) {
+        let coast = max(abs(a4.y), 1.0e-6);
+        let jag = land_noise(x / (coast * 1.5) + 3.3, y / (coast * 1.5) + 7.1, land_salt(a2) + 9).x;
+        let r = length(vec2<f32>(x, y)) + coast * 0.4 * jag;
+        let t = clamp((r - (a4.x - coast)) / (2.0 * coast), 0.0, 1.0);
+        let m = 1.0 - t * t * (3.0 - 2.0 * t);
+        let fl = a2.w - 0.6 * height;
+        h = fl + (h - fl) * m;
+    }
+    return h;
+}
+
+// Mirrors landscape::bounds: x the steepest slope, y the highest point.
+fn landscape_bounds(a: vec4<f32>, a2: vec4<f32>, a4: vec4<f32>) -> vec2<f32> {
+    let size = max(abs(a.y), 1.0e-6);
+    let height = abs(a.x);
+    let detail = clamp(a.z, 1.0, 10.0);
+    let ridges = clamp(a2.x, 0.0, 1.0);
+    var top = 0.0;
+    var slope = 0.0;
+    var amp = 1.0;
+    var f = 1.0;
+    var base = 0.0;
+    for (var o = 0; o < 10; o++) {
+        let w = clamp(detail - f32(o), 0.0, 1.0);
+        top += w * amp;
+        slope += w * amp * f;
+        if (o < 3) {
+            base = slope;
+        }
+        amp *= 0.5;
+        f *= 2.0;
+    }
+    if (a4.z > 0.0) {
+        slope += base * 0.85 * (1.5 / land_rise(a4) - 1.0);
+    }
+    let ns = 3.75 * 1.4142135623730951;
+    let warp = 1.0 + clamp(a2.y, 0.0, 1.0) * 0.25 * ns * 1.4142135623730951;
+    var steep = height * 0.5 / size * slope * ns * (1.0 + ridges) * warp * 0.35;
+    var high = height * (0.5 + 0.5 * top);
+    if (a4.z > 0.0) {
+        high += a4.z;
+    }
+    if (a4.x > 0.0) {
+        let coast = max(abs(a4.y), 1.0e-6);
+        let fl = a2.w - 0.6 * height;
+        let low = height * (0.5 - 0.5 * top) - max(a4.z, 0.0);
+        let range = max(abs(high - fl), abs(low - fl));
+        let rate = 1.5 / (2.0 * coast) * (1.0 + 0.4 * ns / 1.5);
+        steep += range * rate;
+        high = max(high, fl);
+    }
+    return vec2<f32>(steep, high);
+}
+
+// Mirrors landscape::landscape_distance.
+fn landscape_distance(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, q: vec3<f32>) -> f32 {
+    let b = landscape_bounds(a, a2, a4);
+    let above = q.z - b.y;
+    if (above > max(abs(b.y), 1.0e-6)) {
+        return above;
+    }
+    let d = (q.z - landscape_height(a, a2, a4, q.x, q.y)) / sqrt(1.0 + b.x * b.x);
+    return select(d, max(d, above), above > 0.0);
+}
+
+// Mirrors landscape::landscape_color (a3: sand, snow line, rock slope, snow).
+fn landscape_color(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, q: vec3<f32>, size: f32) -> f32 {
+    let e = max(abs(a.y), 1.0e-6) * 0.01;
+    let h0 = landscape_height(a, a2, a4, q.x, q.y);
+    let hx = landscape_height(a, a2, a4, q.x + e, q.y) - h0;
+    let hy = landscape_height(a, a2, a4, q.x, q.y + e) - h0;
+    let slope = length(vec2<f32>(hx, hy)) / e;
+    let ps = max(abs(size), 1.0e-6);
+    let n1 = 0.5 + 0.5 * land_noise(q.x / ps, q.y / ps, 77).x;
+    let n2 = 0.5 + 0.5 * land_noise(q.x / ps * 4.0 + 11.0, q.y / ps * 4.0, 78).x;
+    let height = max(abs(a.x), 1.0e-6);
+    let z = q.z;
+    let sea = a2.w;
+    let sand = max(a3.x, 0.0);
+    let line = a3.y;
+    let rock = max(abs(a3.z), 1.0e-6);
+    let snow = clamp(a3.w, 0.0, 1.0);
+    if (snow > 0.0 && z > line - (n1 - 0.5) * 0.2 * height && slope < rock * (0.4 + 1.2 * snow) * (0.8 + 0.4 * n2)) {
+        return 0.82 + 0.16 * n2;
+    }
+    if (slope > rock * (0.8 + 0.4 * n1)) {
+        let strata = 0.5 + 0.5 * sin((z / (height * 0.035) + 3.0 * n1) * 6.283185307179586);
+        return 0.55 + 0.2 * (0.35 * strata + 0.65 * n2);
+    }
+    if (z < sea + sand * (0.6 + 0.8 * n1)) {
+        let t = clamp((z - sea + sand) / (2.0 * sand + 1.0e-9), 0.0, 1.0);
+        return 0.02 + 0.16 * (0.7 * t + 0.3 * n2);
+    }
+    let t = clamp((z - sea) / max(line - sea, 1.0e-6), 0.0, 1.0);
+    return 0.25 + 0.25 * (0.55 * t + 0.45 * n1);
 }
 
 // Mirrors compose::ROCK_CELL and the other seabed part constants.
@@ -3456,6 +3645,9 @@ fn color_value(h: Hit, n: vec3<f32>, pos: vec3<f32>) -> f32 {
             }
             if (ms.pattern == 5u && ob.misc.w < 1.5) {
                 return seabed_color(ob.prim, ob.prim2, ob.prim3, obj_local(o.obj - 1u, pos), ms.psize);
+            }
+            if (ms.pattern == 6u && ob.misc.w < 1.5 && ob.frac.x == 11.0) {
+                return landscape_color(ob.prim, ob.prim2, ob.prim3, ob.julia, obj_local(o.obj - 1u, pos), ms.psize);
             }
             return pattern_value(ms.pattern, ms.psize, obj_local(o.obj - 1u, pos));
         }

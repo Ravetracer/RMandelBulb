@@ -42,6 +42,7 @@ The **+** button next to the SCENE title opens a menu:
 | Box, Sphere, Cylinder, Capsule, Cone, Torus, Hexagonal prism, Triangular prism | Basic shapes. |
 | Water | An ocean surface: waves with foam that reflect the sky and the scene, break on the other objects with foam and spray, and move in animations. You can see into it and dive below it. |
 | Seabed | An ocean floor: rolling hills and sand ripples. Added with water in the scene, it goes 1.5 units below the water. |
+| Landscape | Mountains and valleys with sand, grass, rock and snow. Added with water in the scene, it goes a quarter of its height below the water, so the sea fills the lower valleys. Adding it raises **Max steps** to at least 1000 and **Max distance** to at least 200 (ray marching), so distant mountains show. |
 | 3D model… | A model file: OBJ (with its MTL materials), STL, PLY, glTF/GLB or FBX. |
 
 New objects appear in front of the camera (the plane and the water below the scene). The
@@ -267,8 +268,8 @@ The **Underwater** section of the water object holds the settings:
 | Drop focus | 0 = soft, bright blobs (drops on a camera lens are out of focus); 1 = sharp drops with dark rims and highlights, like rain on a window. | 0 |
 
 !!! note
-    A scene has one water and one seabed: once there is one, the add menu offers no
-    second one. (Older scenes with several water objects still load; only the first
+    A scene has one water, one seabed and one landscape: once there is one, the add menu
+    offers no second one. (Older scenes with several water objects still load; only the first
     see-through one is a medium you can dive into, further ones are surfaces.) The depth is measured from the open sea's surface, without
     the shore waves. **Bounces** in the Color tab sets how many reflections and passes
     through the surface a ray follows (default 2).
@@ -282,6 +283,46 @@ The **Underwater** section of the water object holds the settings:
     For a scale to start from: the visibility is the distance at which the red of an
     object is almost gone. A visibility of a few times the fractal's size gives clear
     tropical water; less than its size gives a murky lake.
+
+### Landscape
+
+The **Landscape** object is land around the fractals: mountains and valleys from eroded
+noise, everything below the surface solid, endless in all directions (or an island).
+**Preset** sets the relief and the colors together (the seed stays): *Mountains*, *Rolling
+hills*, *Desert canyons* (terraced cliffs with layered rock), *Island* and *Alien*.
+
+| Setting | What it does |
+|---------|--------------|
+| Height | Height of the highest mountains above the lowest valleys. |
+| Size | How wide the largest mountains and valleys are. |
+| Detail | Layers of finer bumps (3 = smooth shapes, 10 = rough down to small stones). |
+| Erosion | Smooth valley floors, sharp slopes and gullies where the land is steep. |
+| Ridges | Sharp crests instead of round tops. |
+| Warp | Bends the mountains sideways into winding shapes. |
+| Terraces | Height of terrace steps (0 = none): flat shelves with steep risers, like mesas. **Terrace sharpness** makes the risers soft (0) or cliffs (1). |
+| Seed | Another number gives another landscape with the same character. |
+| Sea level | Height of the sea for the colors. With water in the scene, the water's level is used. |
+| Sand | How high the sand reaches above the sea level (beaches; deserts with large values). |
+| Snow line, Snow | Height above which snow lies, and how steep it holds (0 = no snow). |
+| Rock slope | Slope above which bare rock shows instead of grass, sand or snow. |
+| Island radius, Coast width | Island mode: beyond the radius the land sinks below the sea over a jagged coast. 0 = endless land. |
+
+All heights are in the object's own units (the object's scale enlarges everything). New
+landscapes use the color pattern **Sand, grass, rock, snow**, which takes the colors from
+ranges of the object's gradient: sand 0-0.2 (wet to dry), grass 0.25-0.5 (lush low down,
+dry higher up, in patches the size of **Pattern size**), rock 0.55-0.75 (with layers), snow
+0.8-1. Edit those stretches of the gradient to recolor a part. Water breaks on the
+landscape's shore like on any other object, and the weather's snow cover and wet surfaces
+work on it too.
+
+![Desert canyons with terraced cliffs](images/howto-canyons.jpg){: .half}
+
+![An island in the sea](images/howto-island.jpg){: .half}
+
+!!! tip
+    Large landscapes look best with the object scaled up (2-4) and the fractal floating over
+    a valley. Rays that skim the land toward the horizon need many steps: if distant
+    mountains show holes or the sky shines through cliffs, raise **Max steps**.
 
 ### Plants
 

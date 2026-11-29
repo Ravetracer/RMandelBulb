@@ -634,6 +634,24 @@ cargo clippy -j 8 --workspace --all-targets
   uniform `weather[9].w`), with their time, trails and focus; same random numbers.
 - Test `gpu_matches_cpu_with_weather`; `sky_sheet --rows weather`; `sky_demo --rain|--snow`.
 
+## Landscape
+
+- `rmb-core/src/landscape.rs` (`Primitive::Landscape`, `LANDSCAPE_KIND` 11, 16 params: GPU
+  `prim`, `prim2`, `prim3` and `julia` — primitives also carry their kind in `frac.x`):
+  quintic value noise with gradient (`noise_d`), up to 10 octaves turned 37° and doubled,
+  ridges `1 - 2|n|`, erosion = 1 / (1 + k |sum of the smooth noise gradients|²) (the ridged
+  gradient jumps at crests, which made the height jump), warp, terraces on the first
+  `BASE_OCTAVES` octaves only (finer detail on top: halves the slope bound), island = smooth
+  blend to a floor below the sea over a noise-jagged coast. `bounds` (steepest slope,
+  highest point) is computed per call (cheap); `SLOPE_SHARE` scales the worst-case octave
+  sum to the measured maximum (test `landscape_stays_a_distance_bound`, ratio 0.58).
+- `Program::for_scene` replaces the sea level (`a[7]`) by the first water's mean plane in
+  the landscape's frame. `Pattern::Landscape` (index 6, `landscape_color`): slope from
+  forward differences over 1 % of the size; ranges sand/grass/rock/snow of the gradient.
+- Grazing rays toward the horizon need many steps; the app raises `max_steps` to 1000 and
+  `max_distance` to 200 when a landscape is added. Test `gpu_matches_cpu_with_landscape`;
+  example `landscape_demo` (manual pictures through `make_manual_examples.py landscapes`).
+
 ## Sea to the horizon
 
 - `Program::sea_plane` (first water object: position, up axis, number). `Shader::sea_hit` /

@@ -1442,6 +1442,9 @@ impl<'a> Shader<'a> {
                 crate::fractal::ObjectShape::Primitive(_, a) if mat.pattern == crate::compose::Pattern::Seabed.index() => {
                     return crate::compose::seabed_color(a, ob.local(hit.pos), mat.pattern_size);
                 }
+                crate::fractal::ObjectShape::Primitive(crate::compose::LANDSCAPE_KIND, a) if mat.pattern == crate::compose::Pattern::Landscape.index() => {
+                    return crate::compose::landscape_color(a, ob.local(hit.pos), mat.pattern_size);
+                }
                 crate::fractal::ObjectShape::Primitive(..) | crate::fractal::ObjectShape::Model(_) => {
                     let q = ob.local(hit.pos);
                     return crate::compose::pattern_value(mat.pattern, mat.pattern_size, q);

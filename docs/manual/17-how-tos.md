@@ -306,6 +306,24 @@ Example scenes: `rain-sea.rmb`, `snowfall.rmb`.
 
 ![A snowfall: snow on the tops and ledges](images/howto-snowfall.jpg){: .half}
 
+## A fractal over a mountain lake
+
+Example scenes: `mountain-lake.rmb`, `island.rmb`, `canyons.rmb`.
+
+1. In **Effects › Background**, choose **Sky**; turn on **Clouds** with the preset
+   *Cumulus* and set the ambient **Amount** (Light tab) to 1.
+2. Add a sea: **+** next to the SCENE title › *Water*, below the fractal.
+3. Add the land: **+** › *Landscape*. It goes a quarter of its height below the water, so
+   the sea fills the lower valleys as lakes; the sand follows the shore by itself.
+4. Set the landscape's **Scale** (Placement) to 2 and move it sideways until the fractal
+   floats over a valley; another **Seed** gives other mountains.
+5. Raise the camera a little above the land and look down at the fractal; lower the
+   **Snow line** for more snow, raise **Rock slope** for more grass.
+6. For an island, choose the preset *Island*: the land sinks into the sea beyond the
+   **Island radius**. For red cliffs, *Desert canyons* (remove the water first).
+
+![The Mandelbulb over a mountain lake](images/howto-mountain-lake.jpg)
+
 ## Grow your own plant with an L-system
 
 1. Select the seabed (add one with **+ › Seabed** if the scene has none) and open its

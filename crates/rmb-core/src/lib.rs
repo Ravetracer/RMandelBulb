@@ -14,6 +14,7 @@ pub mod formula;
 pub mod fractal;
 pub mod gradient;
 pub mod io;
+pub mod landscape;
 pub mod maps;
 pub mod mesh;
 pub mod mesh_export;

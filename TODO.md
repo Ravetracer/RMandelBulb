@@ -205,8 +205,9 @@ per scene.
       reflection light, the sun as the main light), optional instead of the added lights
 - [x] Weather: rain (streaks, splashes on the water and the ground, wet surfaces, drops on
       the lens), snow (flakes, snow cover), mist, hail; amounts and colors configurable
-- [ ] Landscape object: mountains and valleys (eroded-looking noise), materials by height
-      and slope (rock, grass, sand, snow), meeting the water at the shore
+- [x] Landscape object: mountains and valleys (eroded-looking noise), materials by height
+      and slope (rock, grass, sand, snow), meeting the water at the shore; island mode,
+      terraces
 - [ ] Vegetation on land: bushes, trees, grass and other plants grown by L-systems (as
       the underwater plants), placed by height, slope and patches
 

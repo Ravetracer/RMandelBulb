@@ -108,10 +108,11 @@ impl FormulasPanel {
                             let tip = match p {
                                 Primitive::Plane => "A ground: everything below it is solid",
                                 Primitive::Seabed { .. } => "An ocean floor: rolling hills and sand ripples; with water in the scene it goes below the water",
+                                Primitive::Landscape { .. } => "Mountains and valleys with sand, grass, rock and snow by height and slope; with water in the scene the sea fills the valleys and the sand follows the shore. Island mode sinks it below the sea at a radius. Adding it raises Max steps to at least 1000 and Max distance to at least 200 (Render settings), so distant mountains show",
                                 Primitive::Water { .. } => "An ocean surface: choppy waves with foam, reflecting the sky and the scene; waves break on the other objects with foam and spray; the waves move in animations. See-through: the camera can dive, light bends and fades in the water (Underwater section)",
                                 _ => "A basic shape",
                             };
-                            // One water and one seabed per scene.
+                            // One water, one seabed and one landscape per scene.
                             let taken = p.single() && scene.objects.iter().any(|o| matches!(&o.shape, Shape::Primitive(q) if q.index() == p.index()));
                             let r = ui.add_enabled(!taken, egui::Button::new(p.name())).on_hover_text(tip).on_disabled_hover_text(format!("The scene has its {} already: a scene has only one", p.name().to_lowercase()));
                             if r.clicked() {
@@ -130,6 +131,18 @@ impl FormulasPanel {
                                 && let Some(w) = scene.objects.iter().find(|w| matches!(w.shape, Shape::Primitive(Primitive::Water { .. })))
                             {
                                 o.transform.position = w.transform.position - rmb_core::v3(0.0, 0.0, 1.5);
+                            }
+                            // A landscape: a quarter of its height below the water, so the sea
+                            // fills the lower valleys.
+                            if let Shape::Primitive(Primitive::Landscape { height, .. }) = o.shape
+                                && let Some(w) = scene.objects.iter().find(|w| matches!(w.shape, Shape::Primitive(Primitive::Water { .. })))
+                            {
+                                o.transform.position = w.transform.position - rmb_core::v3(0.0, 0.0, 0.25 * height * o.transform.scale);
+                            }
+                            // Rays skimming a landscape toward the horizon need many steps.
+                            if matches!(o.shape, Shape::Primitive(Primitive::Landscape { .. })) {
+                                scene.march.max_steps = scene.march.max_steps.max(1000);
+                                scene.march.max_distance = scene.march.max_distance.max(200.0);
                             }
                             scene.objects.push(o);
                             *selected = Some(scene.objects.len() - 1);
@@ -274,6 +287,26 @@ impl FormulasPanel {
         match &mut o.shape {
             Shape::Primitive(p) => {
                 if widgets::section(ui, p.name(), false).open {
+                    if let Primitive::Landscape { seed, .. } = p {
+                        let seed = *seed;
+                        widgets::grid(ui, "land-preset", |ui| {
+                            widgets::label(ui, "Preset", "Start settings for the relief and the colors (keeps the seed)");
+                            ui.menu_button("Choose…", |ui| {
+                                for pr in rmb_core::compose::LandscapePreset::ALL {
+                                    if ui.button(pr.label()).on_hover_text(pr.hover()).clicked() {
+                                        *p = pr.primitive();
+                                        if let Primitive::Landscape { seed: s, .. } = p {
+                                            *s = seed;
+                                        }
+                                        o.material.gradient = pr.gradient();
+                                        o.material.pattern = Pattern::Landscape;
+                                        ui.close();
+                                    }
+                                }
+                            });
+                            ui.end_row();
+                        });
+                    }
                     primitive_params(ui, p);
                 }
                 if let Primitive::Water { medium, .. } = p
@@ -302,6 +335,7 @@ impl FormulasPanel {
         let patterns: &[Pattern] = match o.shape {
             Shape::Fractal(_) => &[],
             Shape::Primitive(Primitive::Seabed { .. }) => &Pattern::FOR_SEABED,
+            Shape::Primitive(Primitive::Landscape { .. }) => &Pattern::FOR_LANDSCAPE,
             Shape::Primitive(_) => &Pattern::ALL,
             Shape::Model(_) => &Pattern::FOR_MODELS,
         };
@@ -615,6 +649,12 @@ fn primitive_object(p: Primitive, at: rmb_core::V3) -> SceneObject {
             material.pattern_size = 0.6;
             material.gradient = rmb_core::compose::seabed_gradient();
         }
+        Primitive::Landscape { .. } => {
+            pos = rmb_core::v3(0.0, 0.0, -1.5);
+            material.pattern = Pattern::Landscape;
+            material.pattern_size = 1.0;
+            material.gradient = rmb_core::compose::landscape_gradient();
+        }
         Primitive::Water { .. } => {
             pos = rmb_core::v3(0.0, 0.0, -1.0);
             material.gradient = vec![rmb_core::scene::ColorStop::new(0.0, [0.0, 0.04, 0.09]), rmb_core::scene::ColorStop::new(1.0, [0.02, 0.1, 0.16])];
@@ -677,6 +717,29 @@ fn primitive_params(ui: &mut Ui, p: &mut Primitive) {
             widgets::slider(ui, "Sway", "How far the seaweed leans and sways in the current (0 = still, 1 = strongly)", sway, 0.0..=1.0, 0.5);
             widgets::slider_log(ui, "Sway speed", "How fast the seaweed sways in animations", sway_speed, 0.0..=20.0, 1.0);
             widgets::slider(ui, "Sway time", "The moment of the swaying: another value shows the seaweed in another position in a still image (animations advance it)", phase, -1000.0..=1000.0, 0.0);
+        }
+        Primitive::Landscape { height, size, detail, erosion, ridges, warp, seed, sea_level, sand, snow_line, rock_slope, snow, island, coast, terraces, terrace_sharpness } => {
+            widgets::slider_log(ui, "Height", "Height of the highest mountains above the lowest valleys (before the object's scale)", height, 0.0..=100.0, 2.2);
+            widgets::slider_log(ui, "Size", "How wide the largest mountains and valleys are", size, 0.01..=1000.0, 5.0);
+            widgets::slider(ui, "Detail", "Layers of finer and finer bumps (3 = smooth shapes, 10 = rough down to small stones). More cost a little speed", detail, 3.0..=10.0, 8.0);
+            widgets::slider(ui, "Erosion", "Eroded look: smooth valley floors, sharp slopes and gullies where the land is steep (0 = plain noise)", erosion, 0.0..=1.0, 0.7);
+            widgets::slider(ui, "Ridges", "Sharp crests instead of round tops (0 = round hills, 1 = knife-edge ridges)", ridges, 0.0..=1.0, 0.35);
+            widgets::slider(ui, "Warp", "Bends the mountains sideways into winding, flowing shapes", warp, 0.0..=1.0, 0.3);
+            widgets::slider_log(ui, "Terraces", "Height of terrace steps (0 = none): flat shelves with steep risers, like mesas and canyon walls", terraces, 0.0..=100.0, 0.0);
+            if *terraces > 0.0 {
+                widgets::slider(ui, "Terrace sharpness", "How steep the risers between the shelves are (0 = soft steps, 1 = cliffs)", terrace_sharpness, 0.0..=1.0, 0.7);
+            }
+            widgets::slider(ui, "Seed", "Another number gives another landscape with the same character", seed, 0.0..=100.0, 0.0);
+            *seed = seed.round();
+            widgets::slider(ui, "Sea level", "Height of the sea for the colors: sand along it, the sea floor below it. With water in the scene the water's level is used instead", sea_level, -100.0..=100.0, 0.2);
+            widgets::slider_log(ui, "Sand", "How high the sand reaches above the sea level (beaches; deserts with large values)", sand, 0.0..=100.0, 0.05);
+            widgets::slider(ui, "Snow line", "Height above which snow lies on flat enough ground (raise it above the peaks for none)", snow_line, -100.0..=100.0, 1.35);
+            widgets::slider(ui, "Snow", "How steep the snow holds: 0 = no snow, 1 = up to steep slopes", snow, 0.0..=1.0, 0.5);
+            widgets::slider(ui, "Rock slope", "Slope (height per distance) above which bare rock shows instead of grass, sand or snow; lower values give more rock", rock_slope, 0.05..=3.0, 0.55);
+            widgets::slider_log(ui, "Island radius", "Island mode: beyond this distance from the object's center the land sinks below the sea level, so the landscape becomes an island (0 = endless land)", island, 0.0..=1000.0, 0.0);
+            if *island > 0.0 {
+                widgets::slider_log(ui, "Coast width", "Width of the island's coast where the land sinks into the sea (jagged by noise)", coast, 0.01..=100.0, 1.5);
+            }
         }
         Primitive::TriPrism { side, height } => {
             widgets::slider_log(ui, "Side", "Side length of the triangle", side, 0.001..=100.0, 0.8);

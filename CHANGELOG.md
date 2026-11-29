@@ -12,6 +12,12 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- Landscape object (+ › Landscape): endless mountains and valleys from eroded noise, with
+  ridges, warp and terraces; colored by height and slope (sand at the sea, grass, rock with
+  layers, snow above a snow line) through the new pattern "Sand, grass, rock, snow"; the
+  sea level follows the scene's water; island mode sinks the land into the sea beyond a
+  radius. Presets Mountains, Rolling hills, Desert canyons, Island, Alien.
+
 ## [1.3.0] - 2026-11-28
 
 - Weather (Effects › Background › Sky › Weather): rain (streaks, rings on the water,

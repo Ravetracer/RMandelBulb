@@ -940,7 +940,7 @@ impl PlantField {
     /// (a tight bound matters: soft shadows and occlusion read it as the distance to the
     /// nearest surface).
     /// `min_size`: level of detail, the thinnest branch drawn (local units; 0 all).
-    pub fn nearest(&self, a: &[f64; 12], q: V3, phase: f64, limit: f64, min_size: f64) -> Option<PlantHit> {
+    pub fn nearest(&self, a: &[f64; 16], q: V3, phase: f64, limit: f64, min_size: f64) -> Option<PlantHit> {
         let mut best = PlantHit { d: limit, species: 0, leaf: false, height: 0.0 };
         let ground_top = a[0].abs() + a[2].abs();
         for (k, s) in self.species.iter().enumerate() {

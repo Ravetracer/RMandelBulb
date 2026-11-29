@@ -636,10 +636,13 @@ fn objects_gpu(scene: &Scene, prog: &Program, lut: &mut Vec<[f32; 4]>) -> Vec<Ob
                 g.comb = [f.combine_mode.index() as f32, p2.map_or(0.0, |p| p.max_iterations as f32), p2.map_or(0.0, |p| p.repeat_from as f32), f.combine_smooth as f32];
                 g.comb2 = [p2.map_or(1.0, |p| p.de_scale as f32), f.mix_pow as f32, w1 as f32, w2 as f32];
             }
-            ObjectShape::Primitive(_, a) => {
+            ObjectShape::Primitive(kind, a) => {
                 g.prim = [a[0], a[1], a[2], a[3]].map(|v| v as f32);
                 g.prim2 = [a[4], a[5], a[6], a[7]].map(|v| v as f32);
                 g.prim3 = [a[8], a[9], a[10], a[11]].map(|v| v as f32);
+                // Primitives use the fractal fields for their kind and four more parameters.
+                g.frac[0] = *kind as f32;
+                g.julia = [a[12], a[13], a[14], a[15]].map(|v| v as f32);
                 g.misc[3] = 1.0;
             }
             ObjectShape::Model(_) => g.misc[3] = 2.0,
