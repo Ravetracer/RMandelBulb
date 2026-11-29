@@ -12,6 +12,8 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-11-29
+
 - Fixed: the manual in the help window crashed the app on chapters with characters such as
   `×` or `→` right after formatted text (first in "Scene composition").
 
