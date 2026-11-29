@@ -72,6 +72,11 @@ impl Timeline {
 
     pub fn show(&mut self, ui: &mut Ui, doc: &mut Document, view: &mut Viewport) -> Option<TimelineAction> {
         let mut action = None;
+        // The camera was moved on a shown frame: the document holds that frame now (to key it).
+        if view.took_frame {
+            view.took_frame = false;
+            self.stop_preview();
+        }
         let anim = doc.scene.animation.clone().unwrap_or_default();
         let fps = anim.fps.clamp(1.0, 240.0);
         let (count, key_frames, path, plan_err) = match self.plan(&anim) {
@@ -94,7 +99,10 @@ impl Timeline {
         } else {
             self.last_tick = None;
         }
-        self.frame = self.frame.min(count.saturating_sub(1));
+        // Frames after the end are allowed while not playing (keying there extends the animation).
+        if self.playing {
+            self.frame = self.frame.min(count.saturating_sub(1));
+        }
         let recording = view.recording.is_some();
 
         // ---- transport row
@@ -121,6 +129,26 @@ impl Timeline {
             if self.previewing && ui.button(format!("{}  Edit", ph::PENCIL_SIMPLE)).on_hover_text("Back to the scene (the view shows an animation frame now)").clicked() {
                 self.stop_preview();
             }
+            ui.add_enabled_ui(!recording, |ui| {
+                let r = ui
+                    .add(egui::DragValue::new(&mut self.frame).range(0..=1_000_000).prefix("at "))
+                    .on_hover_text("The current frame: drag or type. Frames after the end are allowed: a key there extends the animation (the view shows the last frame)");
+                if r.changed() {
+                    self.previewing = true;
+                    self.playing = false;
+                }
+                let typing = ui.ctx().egui_wants_keyboard_input();
+                let k_pressed = !typing && ui.input(|i| i.key_pressed(egui::Key::K) && !i.modifiers.any());
+                if ui
+                    .button(format!("{}  Key", ph::DIAMOND))
+                    .on_hover_text("Stores the view and settings as a keyframe at the current frame (K): updates the keyframe there or inserts a new one. Scrub to a frame, move the camera (that frame is taken over), press K; then the next frame, move, K")
+                    .clicked()
+                    || k_pressed
+                {
+                    let msg = self.key_at_frame(doc, &key_frames);
+                    action = Some(TimelineAction::Message(msg));
+                }
+            });
             ui.separator();
             let rec_text = if recording { RichText::new(format!("{}  Stop recording", ph::STOP)).color(Color32::from_rgb(255, 110, 100)) } else { RichText::new(format!("{}  Record flight", ph::RECORD)) };
             if ui
@@ -172,7 +200,7 @@ impl Timeline {
             painter.add(egui::Shape::convex_polygon(vec![c + vec2(0.0, -r), c + vec2(r, 0.0), c + vec2(0.0, r), c + vec2(-r, 0.0)], fill, egui::Stroke::new(1.0, Color32::BLACK)));
         }
         if count > 0 {
-            let x = x_of(self.frame);
+            let x = x_of(self.frame.min(count - 1));
             painter.line_segment([pos2(x, rect.top()), pos2(x, rect.bottom())], egui::Stroke::new(2.0, if self.previewing { Color32::WHITE } else { theme::TEXT_MUTED }));
         }
         if count > 1
@@ -461,6 +489,57 @@ impl Timeline {
             self.stop_preview();
             msg = Some(TimelineAction::Message("Flight and keyframes deleted".into()));
         }
+        msg
+    }
+
+    /// Stores the document's scene as a keyframe at the current frame: updates the keyframe
+    /// there, or inserts one between its neighbors (with "Per keyframe" timing exactly at that
+    /// frame: the previous keyframe's frame count is split), or appends one after the end.
+    /// Returns the status message.
+    fn key_at_frame(&mut self, doc: &mut Document, key_frames: &[usize]) -> String {
+        let f = self.frame;
+        let snap = snapshot(&doc.scene);
+        let mut a = doc.scene.animation.clone().unwrap_or_default();
+        let fps = a.fps.clamp(1.0, 240.0);
+        let two_s = (fps * 2.0).round().max(1.0) as u32;
+        let msg = if a.keyframes.is_empty() {
+            a.keyframes.push(Keyframe { scene: snap, frames: two_s, ..Default::default() });
+            self.selected = Some(0);
+            self.frame = 0;
+            "First keyframe at frame 0: go to another frame, move the camera and key again".to_string()
+        } else if key_frames.len() != a.keyframes.len() {
+            return "The keyframes cannot be timed (see the message above); nothing keyed".into();
+        } else if let Some(k) = key_frames.iter().position(|&kf| kf == f) {
+            a.keyframes[k].scene = snap;
+            self.selected = Some(k);
+            format!("Keyframe #{} updated (frame {f})", k + 1)
+        } else {
+            let n = key_frames.iter().position(|&kf| kf > f).unwrap_or(key_frames.len());
+            let p = n.saturating_sub(1);
+            let fp = key_frames[p].min(f);
+            let mut new = Keyframe { scene: snap, easing: a.keyframes[p].easing, ..Default::default() };
+            if n < key_frames.len() {
+                let fnx = key_frames[n];
+                new.frames = (fnx - f).max(1) as u32;
+                new.time_s = match (a.keyframes[p].time_s, a.keyframes[n].time_s) {
+                    (Some(t0), Some(t1)) if fnx > fp => Some(t0 + (t1 - t0) * (f - fp) as f64 / (fnx - fp) as f64),
+                    _ => None,
+                };
+            } else {
+                new.frames = two_s;
+                new.time_s = a.keyframes[p].time_s.map(|t| t + (f - fp) as f64 / fps);
+            }
+            a.keyframes[p].frames = (f - fp).max(1) as u32;
+            a.keyframes.insert(n, new);
+            self.selected = Some(n);
+            if a.timing == Timing::Keyframes {
+                format!("Keyframe #{} at frame {f}", n + 1)
+            } else {
+                format!("Keyframe #{} inserted near frame {f} (timing \"{}\" places keyframes by the path; \"Per keyframe\" keeps exact frames)", n + 1, a.timing.label())
+            }
+        };
+        doc.scene.animation = Some(a);
+        self.stop_preview();
         msg
     }
 

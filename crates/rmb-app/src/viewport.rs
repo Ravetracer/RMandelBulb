@@ -82,7 +82,7 @@ pub struct Viewport {
     pub hover: Option<(f64, f64)>,
     /// Do not render (an export uses the GPU).
     pub paused: bool,
-    /// An animation frame shown instead of the scene (navigation is off), and whether it is
+    /// An animation frame shown instead of the scene (moving the camera takes it over), and whether it is
     /// rendered fast (playback).
     pub preview: Option<(Scene, bool, String)>,
     /// Camera path drawn over the image.
@@ -91,6 +91,10 @@ pub struct Viewport {
     pub export_box: Option<(V3, V3)>,
     /// Flight being recorded.
     pub recording: Option<Recording>,
+    /// Set when the camera was moved while the view showed a (paused) animation frame: the
+    /// document took over that frame's scene, the timeline leaves its preview (and keeps the
+    /// frame for keying).
+    pub took_frame: bool,
     /// Draw the lights with their gizmos.
     pub show_lights: bool,
     /// What the handles of the selected object do.
@@ -170,6 +174,7 @@ impl Viewport {
             overlay: None,
             export_box: None,
             recording: None,
+            took_frame: false,
             show_lights: true,
             gizmo_mode: Default::default(),
             show_guides: true,
@@ -250,7 +255,8 @@ impl Viewport {
         let full = ((rect.width() * ppp * prefs.preview_percent as f32 / 100.0).round().max(16.0) as u32, (rect.height() * ppp * prefs.preview_percent as f32 / 100.0).round().max(16.0) as u32);
 
         let previewing = self.preview.is_some();
-        if previewing && self.mouse_look {
+        let playing = self.preview.as_ref().is_some_and(|p| p.1);
+        if playing && self.mouse_look {
             self.mouse_look = false;
         }
         self.apply_grab(ui.ctx());
@@ -324,8 +330,25 @@ impl Viewport {
         } else {
             self.gizmo = None;
         }
-        if previewing || self.gizmo.is_some() {
+        if playing || self.gizmo.is_some() {
             self.hover = resp.hover_pos().map(|p| Self::screen(rect, p));
+        } else if let Some(cam) = self.preview.as_ref().map(|p| p.0.camera.clone()) {
+            // A paused animation frame: navigating starts from its camera and takes the frame
+            // over into the document (to key it in the timeline).
+            let saved = std::mem::replace(&mut doc.scene.camera, cam.clone());
+            self.navigate(ui, &resp, rect, doc, prefs);
+            if doc.scene.camera != cam {
+                let moved = doc.scene.camera.clone();
+                let anim = doc.scene.animation.take();
+                if let Some((frame_scene, _, _)) = self.preview.take() {
+                    doc.scene = frame_scene;
+                }
+                doc.scene.animation = anim;
+                doc.scene.camera = moved;
+                self.took_frame = true;
+            } else {
+                doc.scene.camera = saved;
+            }
         } else {
             self.navigate(ui, &resp, rect, doc, prefs);
         }
@@ -820,8 +843,9 @@ impl Viewport {
         if let Some(rec) = &self.recording {
             y += pill(format!("●  Recording flight  {:.1} s  ·  stop in the timeline", rec.start.elapsed().as_secs_f64()), Color32::from_rgb(255, 90, 80), y);
         }
-        if let Some((_, _, label)) = &self.preview {
-            y += pill(format!("{}  {label}  ·  navigation is off; press Edit in the timeline or click a keyframe", crate::icons::CAMERA), theme::ACCENT, y);
+        if let Some((_, playing, label)) = &self.preview {
+            let what = if *playing { "playing" } else { "move the camera to take this frame over, then K keys it" };
+            y += pill(format!("{}  {label}  ·  {what}", crate::icons::CAMERA), theme::ACCENT, y);
         }
         if self.mouse_look {
             y += pill(format!("{}  Mouse look: move the mouse to steer  ·  Space or Esc releases the mouse", crate::icons::FLY), theme::ACCENT, y);

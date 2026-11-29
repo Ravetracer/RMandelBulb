@@ -17,14 +17,18 @@ The top row holds the transport controls:
   view at fast preview quality.
 - The frame counter: current frame and time, and the total.
 - **Edit**: shown while the view shows an animation frame. It returns to editing the scene.
+- **at** (frame field): the current frame; drag or type it. Frames after the end are allowed:
+  a key there extends the animation.
+- **Key** (shortcut **K**): stores the view and settings as a keyframe at the current frame
+  (see "Keying frames" below).
 - **Record flight** / **Stop recording** (see below).
 - **Export animation…** opens the export window on the animation part (chapter "Render and
   export").
 
 Below is the **scrubber**. The diamonds are the keyframes, the ticks mark the seconds.
 
-- Click or drag on the scrubber to look at a frame. While a frame is shown, navigation in the
-  view is off; the view says so.
+- Click or drag on the scrubber to look at a frame. Moving the camera there takes that frame's
+  scene over into the editor, ready to key.
 - Click a diamond to load that keyframe for editing.
 
 While the timeline is open, the camera path of the animation is drawn over the view, with the
@@ -49,6 +53,20 @@ The usual way to work:
 1. Set up the first view and click **Add**.
 2. Move the camera, change colors or any other setting, and click **Add** again.
 3. To change a keyframe later, click its diamond, edit the scene, and click **Update**.
+
+### Keying frames
+
+Like in other 3D programs, keyframes can be set at frames:
+
+1. Set up the first view and press **K** (or click **Key**): the first keyframe at frame 0.
+2. Type a later frame into **at** (e.g. 120), move the camera, change settings, press **K**.
+3. Scrub to any frame, move the camera: the view takes over that frame's camera and scene.
+   Press **K**: a keyframe at an existing diamond is updated, otherwise a new one is inserted
+   there.
+
+With *Per keyframe* timing a new keyframe lands exactly on its frame (the frames to the next
+keyframe are split). *As flown* and *Steady* timing place keyframes by the path, so it lands
+near that frame.
 
 !!! note
     Editing always happens on the scene itself. Clicking a diamond loads that keyframe's scene;
