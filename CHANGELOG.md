@@ -12,6 +12,8 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-11-29
+
 - Animation: keyframes at frames like in other 3D programs: scrub to a frame (or type one,
   also after the end), move the camera (the view takes that frame over) and press K or
   **Key**: the keyframe there is updated or a new one inserted.
