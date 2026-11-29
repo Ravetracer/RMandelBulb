@@ -43,7 +43,8 @@ pub fn run_job(job: &QueueJob, ctx: Option<GpuContext>, ffmpeg: &Path, cancel: &
                     rmb_core::io::image::save_render(&job.output, img, &scene, kind)?
                 }
                 (None, _) => {
-                    let mut r = rmb_core::render::cpu::CpuRenderer::new(scene.clone(), w, h);
+                    let ss = scene.post.output_scale();
+                    let mut r = rmb_core::render::cpu::CpuRenderer::new(scene.clone(), w * ss, h * ss);
                     for i in 0..samples {
                         if cancel.load(Ordering::Relaxed) {
                             return Err("cancelled".into());
@@ -51,7 +52,8 @@ pub fn run_job(job: &QueueJob, ctx: Option<GpuContext>, ffmpeg: &Path, cancel: &
                         r.render_pass();
                         progress((i + 1) as f32 / samples as f32);
                     }
-                    rmb_core::io::image::save_render(&job.output, r.hdr_image(), &scene, kind)?
+                    let img = if ss > 1 { r.hdr_image().finish_supersampled(&scene.post) } else { r.hdr_image() };
+                    rmb_core::io::image::save_render(&job.output, img, &scene, kind)?
                 }
             };
             let note = if scene.post.denoise { format!(", {}", outcome.describe()) } else { String::new() };

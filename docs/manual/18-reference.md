@@ -106,7 +106,7 @@ Linux and macOS), the `oidn/` folder of the source tree, and the system library 
 ## FAQ
 
 **My image is noisy. What helps?**
-Raise the samples, and switch on **Denoise** (Effects › Image). For still images 16–32 samples
+Raise the samples, and check that the **Denoiser** (Effects › Image) is on. For still images 16–32 samples
 with the denoiser usually beat 64 without. Noise comes from ray traced occlusion, soft shadows,
 area and line lights, depth of field, gloss, glass, light scattering, emissive light and path
 tracing; each needs more samples. For a quick preview, **Ambient occlusion › Fast** has no noise.
@@ -147,7 +147,7 @@ render and export windows are not available. Render with `rmb-cli render --cpu` 
 status bar shows which graphics card is used.
 
 **The denoiser is not available.**
-The hover text of **Effects › Image › Denoise** and of **Denoised** in the top bar says why. The
+The hover text of **Effects › Image › Denoiser** and of **Denoised** in the top bar says why. The
 library must be next to the program or found through `RMB_OIDN_DIR`.
 
 **My animation flickers.**

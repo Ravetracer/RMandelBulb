@@ -187,4 +187,4 @@ that light. While you move the view, the preview is shaded classically.
 
 !!! tip
     Path traced images need many more samples than classic ones to get clean. Switch on
-    **Denoise** (Effects › Image) for the final render.
+    the **Denoiser** (Effects › Image) for the final render.

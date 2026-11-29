@@ -25,7 +25,7 @@ The ↻ button resets all Image settings to the defaults.
 | **Tint** | White balance: toward magenta (above 0) or green. | −1–1, default 0 |
 | **Shadow tint** | Split toning: the dark parts take the **Shadow color** by this much; brightness stays. | 0–1, default 0 |
 | **Highlight tint** | Split toning: the bright parts take the **Highlight color** by this much. | 0–1, default 0 |
-| **Denoise** | Runs the AI denoiser on saved images (below). | off |
+| **Denoiser** | The AI denoiser for saved images and movies, with its settings (below). | OIDN |
 | **Display space** | Lights the colors as shown instead of in linear light (below). | off |
 
 ### Bloom
@@ -57,17 +57,27 @@ the color pickers appear when the amount is above 0.
 
 ## Denoise
 
-**Denoise** runs Intel Open Image Denoise, an AI denoiser, on saved images: exports, renders
-from the render window and the command line. It removes the grain of ray traced occlusion, soft
-shadows, depth of field and path tracing, so far fewer samples are needed. Besides the image it
-uses the surface color and normal of the first hit, so edges and textures stay sharp.
+The **Denoiser** runs Intel Open Image Denoise, an AI denoiser, on saved images and movies:
+exports, renders from the render window, the render queue and the command line. It removes the
+grain of ray traced occlusion, soft shadows, depth of field and path tracing, so far fewer
+samples are needed. Besides the image it uses the surface color and normal of the first hit,
+so edges and textures stay sharp. New scenes have it on.
 
-- **Denoise amount**: 1 keeps only the denoised image; less mixes the original back in, which
-  keeps some grain and fine detail.
-- The hover text of the check box shows where the denoiser library was found, or why it is not
+| Setting | What it does | Default |
+|---|---|---|
+| **Denoiser** | *Off*, *OIDN* (the best device found: a supported GPU, else the CPU), *OIDN on the CPU* or *OIDN on NVIDIA GPU* (falls back to the CPU without one). | OIDN |
+| **Amount** | 1 keeps only the denoised image; less mixes the original back in, which keeps some grain and fine detail. | 1 |
+| **Keep detail** | Keeps the original image where the surface has fine detail (the normals and surface colors change from pixel to pixel), which the denoiser takes for noise and smooths. Works best with enough samples. 0 = off. | 0 |
+| **Sharpen** | Sharpens the denoised image (contrast adaptive sharpening: little effect on edges that are sharp already, few halos). 0 = off. | 0 |
+| **Quality** | OIDN's quality mode: *High* (best, slowest), *Balanced*, *Fast*. | High |
+| **Supersample ×2** | Saved images and movies render at twice the width and height, are denoised there and scaled down: clearly sharper detail (the surface detail follows the finer pixels too), about four times the render time and memory. The view and the render window keep their size; network renders ignore it. | off |
+
+- The same settings appear in the export window (**Denoiser** section); they are stored in the
+  scene.
+- The hover text of **Denoiser** shows where the denoiser library was found, or why it is not
   available.
-- **Denoised** in the top bar shows the preview through the denoiser as well. It updates at 1,
-  4, 16, 64, … samples. Saving denoises only when the **Denoise** check box here is on.
+- **Denoised** in the top bar shows the preview through the denoiser with these settings (also
+  when the Denoiser is *Off*, then on the best device). It updates at 1, 4, 16, 64, … samples.
 
 See chapter "Render and export" for recommended sample counts.
 
@@ -85,7 +95,8 @@ colors and harder light. Scenes imported from Mandelbulb3D usually use it.
 
 The finished image goes through these steps, in this order:
 
-1. **Denoise** (when on), mixed with the original by the amount.
+1. **Denoise** (when on): sharpened, mixed with the original by the amount and the kept
+   detail; with supersampling at twice the size, then scaled down.
 2. **Lens flares** of the lights (chapter "Lighting") are added.
 3. **Bloom** and **Streaks**.
 4. **Chromatic aberration**.

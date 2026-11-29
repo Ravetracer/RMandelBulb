@@ -60,6 +60,11 @@ impl DeviceType {
 
 const FORMAT_FLOAT3: i32 = 3;
 
+/// `OIDNQuality`
+pub const QUALITY_FAST: i32 = 4;
+pub const QUALITY_BALANCED: i32 = 5;
+pub const QUALITY_HIGH: i32 = 6;
+
 struct Api {
     new_device: unsafe extern "C" fn(i32) -> Device,
     commit_device: unsafe extern "C" fn(Device),
@@ -73,6 +78,7 @@ struct Api {
     release_filter: unsafe extern "C" fn(Filter),
     set_filter_image: unsafe extern "C" fn(Filter, *const c_char, Buffer, i32, usize, usize, usize, usize, usize),
     set_filter_bool: unsafe extern "C" fn(Filter, *const c_char, bool),
+    set_filter_int: unsafe extern "C" fn(Filter, *const c_char, i32),
     commit_filter: unsafe extern "C" fn(Filter),
     execute_filter: unsafe extern "C" fn(Filter),
 }
@@ -175,6 +181,7 @@ impl Oidn {
             release_filter: sym!("oidnReleaseFilter"),
             set_filter_image: sym!("oidnSetFilterImage"),
             set_filter_bool: sym!("oidnSetFilterBool"),
+            set_filter_int: sym!("oidnSetFilterInt"),
             commit_filter: sym!("oidnCommitFilter"),
             execute_filter: sym!("oidnExecuteFilter"),
         };
@@ -217,6 +224,7 @@ impl Oidn {
     }
 
     /// Runs one `RT` filter on `device`: the named float3 `inputs`, the result into `output`.
+    #[allow(clippy::too_many_arguments)]
     fn run_filter(
         &self,
         device: Device,
@@ -225,6 +233,7 @@ impl Oidn {
         width: usize,
         height: usize,
         flags: &[(&str, bool)],
+        quality: i32,
     ) -> Result<(), String> {
         let bytes = std::mem::size_of_val(output);
         let api = &self.api;
@@ -253,6 +262,9 @@ impl Oidn {
                 for (name, v) in flags {
                     (api.set_filter_bool)(filter, c(name).as_ptr(), *v);
                 }
+                if quality != 0 {
+                    (api.set_filter_int)(filter, c("quality").as_ptr(), quality);
+                }
                 (api.commit_filter)(filter);
                 if let Some(e) = self.error(device) {
                     return Err(e);
@@ -277,8 +289,9 @@ impl Oidn {
     /// Denoises `color` (RGB, `width` × `height`, top to bottom) in place with the `RT`
     /// filter. `hdr`: linear values ≥ 0, otherwise 0..1 (`srgb`: sRGB/gamma encoded).
     /// `albedo` (RGB 0..1) and `normal` (needs `albedo`) help to keep edges and textures; they
-    /// are denoised first (OIDN's recommendation for noisy helper images). Returns the device
-    /// type used.
+    /// are denoised first (OIDN's recommendation for noisy helper images). `quality`: OIDN's
+    /// quality mode (0 default, [`QUALITY_FAST`], [`QUALITY_BALANCED`], [`QUALITY_HIGH`]).
+    /// Returns the device type used.
     #[allow(clippy::too_many_arguments)]
     pub fn denoise(
         &mut self,
@@ -290,6 +303,7 @@ impl Oidn {
         prefer: DeviceType,
         albedo: Option<&[f32]>,
         normal: Option<&[f32]>,
+        quality: i32,
     ) -> Result<DeviceType, String> {
         if color.len() != width * height * 3 {
             return Err("image size mismatch".into());
@@ -301,11 +315,11 @@ impl Oidn {
         };
         let mut clean_albedo = albedo.map(|_| vec![0f32; color.len()]);
         if let (Some(a), Some(out)) = (albedo, clean_albedo.as_mut()) {
-            self.run_filter(device, &[("albedo", a)], out, width, height, &[])?;
+            self.run_filter(device, &[("albedo", a)], out, width, height, &[], quality)?;
         }
         let mut clean_normal = normal.filter(|_| albedo.is_some()).map(|_| vec![0f32; color.len()]);
         if let (Some(n), Some(out)) = (normal, clean_normal.as_mut()) {
-            self.run_filter(device, &[("normal", n)], out, width, height, &[])?;
+            self.run_filter(device, &[("normal", n)], out, width, height, &[], quality)?;
         }
         let input = color.to_vec();
         let mut inputs: Vec<(&str, &[f32])> = vec![("color", &input)];
@@ -316,7 +330,7 @@ impl Oidn {
             inputs.push(("normal", n));
         }
         let flags = [("hdr", hdr), ("srgb", srgb && !hdr), ("cleanAux", clean_albedo.is_some())];
-        self.run_filter(device, &inputs, color, width, height, &flags)?;
+        self.run_filter(device, &inputs, color, width, height, &flags, quality)?;
         Ok(self.device_type(device))
     }
 
@@ -351,9 +365,10 @@ pub fn denoise(
     prefer: DeviceType,
     albedo: Option<&[f32]>,
     normal: Option<&[f32]>,
+    quality: i32,
 ) -> Result<DeviceType, String> {
     match &mut *global().lock().unwrap_or_else(|e| e.into_inner()) {
-        Ok(o) => o.denoise(color, width, height, hdr, srgb, prefer, albedo, normal),
+        Ok(o) => o.denoise(color, width, height, hdr, srgb, prefer, albedo, normal, quality),
         Err(e) => Err(e.clone()),
     }
 }
@@ -399,7 +414,7 @@ mod tests {
         let (clean, noisy) = noisy(w, h);
         for prefer in [DeviceType::Cpu, DeviceType::Default, DeviceType::Cuda] {
             let mut img = noisy.clone();
-            match denoise(&mut img, w, h, false, false, prefer, None, None) {
+            match denoise(&mut img, w, h, false, false, prefer, None, None, 0) {
                 Ok(used) => {
                     let (before, after) = (rms(&noisy, &clean), rms(&img, &clean));
                     eprintln!("{prefer:?} -> {used:?}: rms {before:.3} -> {after:.3}");

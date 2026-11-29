@@ -218,7 +218,8 @@ mod tests {
 
     #[test]
     fn exr_has_linear_color_and_passes_and_png16_keeps_the_scene() {
-        let scene = Scene::default();
+        let mut scene = Scene::default();
+        scene.post.denoise = false;
         let mut r = crate::render::cpu::CpuRenderer::new(scene.clone(), 48, 32);
         r.render_pass();
         r.render_pass();

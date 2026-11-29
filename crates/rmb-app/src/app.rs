@@ -901,7 +901,7 @@ impl eframe::App for App {
                 self.notify(msg);
             }
         }
-        if let Some(msg) = self.export.show(&ctx, &self.doc.scene, self.view.gpu_context(), self.prefs.ffmpeg.as_deref()) {
+        if let Some(msg) = self.export.show(&ctx, &mut self.doc.scene, self.view.gpu_context(), self.prefs.ffmpeg.as_deref()) {
             if msg.starts_with("Export failed") {
                 self.notify_err(msg);
             } else {

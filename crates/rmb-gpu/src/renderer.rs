@@ -2007,7 +2007,7 @@ impl GpuRenderer {
         let n = (t.width * t.height) as usize;
         let accum = read_buffer_f32(&self.ctx, &t.accum, n * 4)?;
         let aux = read_buffer_f32(&self.ctx, &t.aux, n * 8)?;
-        let mut img = HdrImage { width: t.width, height: t.height, color: Vec::with_capacity(n * 3), albedo: Vec::with_capacity(n * 3), normal: Vec::with_capacity(n * 3), alpha: Vec::with_capacity(n), depth: Vec::with_capacity(n) };
+        let mut img = HdrImage { width: t.width, height: t.height, color: Vec::with_capacity(n * 3), albedo: Vec::with_capacity(n * 3), normal: Vec::with_capacity(n * 3), alpha: Vec::with_capacity(n), depth: Vec::with_capacity(n), denoised: None };
         for i in 0..n {
             let a = &accum[i * 4..i * 4 + 4];
             let k = 1.0 / a[3].max(1.0);
@@ -2108,9 +2108,13 @@ pub fn render_blocking(ctx: GpuContext, scene: &Scene, width: u32, height: u32, 
 
 /// [`render_blocking`] that returns the averaged image with the denoiser's helper images
 /// (finish it with [`HdrImage::finish`]).
+/// With the scene's supersampling the image renders at twice the size and comes back denoised
+/// and scaled down.
 pub fn render_blocking_hdr(ctx: GpuContext, scene: &Scene, width: u32, height: u32, samples: u32, progress: impl FnMut(f32) -> bool) -> Result<HdrImage, String> {
-    let mut r = render_to(ctx, scene, width, height, samples, progress)?;
-    r.read_hdr().ok_or_else(|| "reading the image back failed".to_string())
+    let s = scene.post.output_scale();
+    let mut r = render_to(ctx, scene, width * s, height * s, samples, progress)?;
+    let img = r.read_hdr().ok_or_else(|| "reading the image back failed".to_string())?;
+    Ok(if s > 1 { img.finish_supersampled(&scene.post) } else { img })
 }
 
 /// Renders the frames `frames` of an animation at `width` × `height` with `samples` passes each
@@ -2279,12 +2283,15 @@ impl FrameRenderer {
     /// with the frame's scene (16-bit PNG and EXR sequences).
     pub fn render_frame(&mut self, f: usize, frame_scene: &impl Fn(f64) -> Scene, cancel: &std::sync::atomic::AtomicBool, progress: &mut dyn FnMut(f32), hdr: bool) -> Result<rmb_core::video::Frame, String> {
         use std::sync::atomic::Ordering;
-        let (width, height, samples, shutter) = (self.width, self.height, self.samples, self.shutter);
+        let (samples, shutter) = (self.samples, self.shutter);
         if cancel.load(Ordering::Relaxed) {
             return Err("cancelled".into());
         }
         // The frame's own scene: models, post processing and flares.
         let scene = frame_scene(f as f64);
+        // Supersampling: twice the size, denoised and scaled down below.
+        let ss = scene.post.output_scale();
+        let (width, height) = (self.width * ss, self.height * ss);
         rmb_core::compose::load_models(&scene);
         let image = match self.gpu.as_mut() {
             Some(r) => {
@@ -2325,6 +2332,7 @@ impl FrameRenderer {
                 r.hdr_image()
             }
         };
+        let image = if ss > 1 { image.finish_supersampled(&scene.post) } else { image };
         if hdr {
             return Ok(rmb_core::video::Frame::Hdr(Box::new(image), Box::new(scene)));
         }
@@ -2403,8 +2411,10 @@ fn render_to(ctx: GpuContext, scene: &Scene, width: u32, height: u32, samples: u
 pub fn render_tiled_hdr(ctx: GpuContext, scene: &Scene, width: u32, height: u32, samples: u32, tile: u32, passes: bool, mut progress: impl FnMut(f32) -> bool) -> Result<(HdrImage, rmb_core::render::denoise::Outcome), String> {
     use rmb_core::render::denoise::{Outcome, TILE_MARGIN, TileLayout};
     rmb_core::compose::load_models(scene);
-    let denoise = scene.post.denoise && scene.post.denoise_blend > 0.0;
-    let layout = TileLayout::new(width, height, tile, if denoise { TILE_MARGIN } else { 0 });
+    let denoise = scene.post.denoises();
+    // Supersampling: the tiles of an image twice the size, scaled down at the end.
+    let s = scene.post.output_scale();
+    let layout = TileLayout::new(width * s, height * s, tile, if denoise { TILE_MARGIN } else { 0 });
     let mut img = HdrImage::blank(layout.width, layout.height, passes);
     let mut r = TileRenderer::new(ctx, scene, &layout)?;
     let mut outcome = if denoise { None } else { Some(Outcome::Off) };
@@ -2421,7 +2431,7 @@ pub fn render_tiled_hdr(ctx: GpuContext, scene: &Scene, width: u32, height: u32,
             return Err("cancelled".into());
         }
         if denoise {
-            let res = part.denoise(scene.post.denoise_blend);
+            let res = part.denoise(&scene.post);
             // The first tile's device; any failure wins.
             outcome = match (outcome.take(), res) {
                 (_, Err(e)) => Some(Outcome::Failed(e)),
@@ -2432,7 +2442,12 @@ pub fn render_tiled_hdr(ctx: GpuContext, scene: &Scene, width: u32, height: u32,
         }
         img.paste_tile(&part, t);
     }
-    Ok((img, outcome.unwrap_or(Outcome::Off)))
+    let outcome = outcome.unwrap_or(Outcome::Off);
+    if s > 1 {
+        img = img.downscale2();
+    }
+    img.denoised = Some(outcome.clone());
+    Ok((img, outcome))
 }
 
 /// Renders the regions of a [`TileLayout`] one at a time with one shader (tiled renders,

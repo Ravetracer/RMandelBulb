@@ -13,6 +13,9 @@ use egui::RichText;
 use rmb_core::Scene;
 use rmb_core::render::denoise::HdrImage;
 use rmb_core::scene::Post;
+
+/// The denoise settings a denoised image was made with.
+type DenoiseKey = (u64, rmb_core::scene::DenoiseDevice, rmb_core::scene::DenoiseQuality, u64, u64);
 use rmb_gpu::GpuContext;
 
 use crate::{icons, theme, widgets};
@@ -40,7 +43,7 @@ struct Developed {
     height: u32,
     post: Post,
     generation: u64,
-    denoised: Option<(f64, Arc<HdrImage>)>,
+    denoised: Option<(DenoiseKey, Arc<HdrImage>)>,
     note: String,
 }
 
@@ -55,7 +58,7 @@ pub struct RenderView {
     raw: Option<(Arc<HdrImage>, Scene, u32)>,
     generation: u64,
     /// Denoised version of the raw image (blend), when made.
-    denoised: Option<(f64, Arc<HdrImage>)>,
+    denoised: Option<(DenoiseKey, Arc<HdrImage>)>,
     /// Background development of the raw image.
     developing: Option<mpsc::Receiver<Developed>>,
     shown: Option<Developed>,
@@ -188,19 +191,19 @@ impl RenderView {
             let post = &scene.post;
             let mut note = format!("{samples} samples");
             let mut denoised = None;
-            let base: Arc<HdrImage> = if post.denoise && post.denoise_blend > 0.0 && final_image {
-                match cached.filter(|(b, _)| *b == post.denoise_blend) {
+            let base: Arc<HdrImage> = if post.denoises() && final_image {
+                match cached.filter(|(b, _)| *b == post.denoise_key()) {
                     Some((b, d)) => {
                         denoised = Some((b, d.clone()));
                         d
                     }
                     None => {
                         let mut d = (*raw).clone();
-                        match d.denoise(post.denoise_blend) {
+                        match d.denoise(post) {
                             Ok(dev) => {
                                 note.push_str(&format!(", denoised on the {}", dev.label()));
                                 let d = Arc::new(d);
-                                denoised = Some((post.denoise_blend, d.clone()));
+                                denoised = Some((post.denoise_key(), d.clone()));
                                 d
                             }
                             Err(e) => {

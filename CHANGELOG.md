@@ -12,6 +12,16 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- Animation: keyframes at frames like in other 3D programs: scrub to a frame (or type one,
+  also after the end), move the camera (the view takes that frame over) and press K or
+  **Key**: the keyframe there is updated or a new one inserted.
+- Denoiser settings like RWildFire's, shared by saved images, movies, the render window and the
+  "Denoised" preview: device (OIDN, CPU, NVIDIA GPU), amount, keep detail, sharpen, OIDN
+  quality and supersampling ×2 for saved images and movies. They also appear in the export
+  window, and new scenes have the denoiser on.
+- Clouds no longer repeat one pattern over the sky at small sizes: their places come from noise
+  that does not tile.
+
 ## [1.5.2] - 2026-11-29
 
 - Timeline: "Delete flight and keyframes" removes the recorded flight and all keyframes to

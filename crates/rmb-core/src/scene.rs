@@ -717,6 +717,68 @@ impl Light {
     }
 }
 
+/// Where the AI denoiser runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum DenoiseDevice {
+    /// The best device OIDN finds (a supported GPU, else the CPU).
+    #[default]
+    Auto,
+    Cpu,
+    /// CUDA (NVIDIA GPU); falls back to the CPU without one.
+    NvidiaGpu,
+}
+
+impl DenoiseDevice {
+    pub const ALL: [DenoiseDevice; 3] = [DenoiseDevice::Auto, DenoiseDevice::Cpu, DenoiseDevice::NvidiaGpu];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            DenoiseDevice::Auto => "OIDN",
+            DenoiseDevice::Cpu => "OIDN on the CPU",
+            DenoiseDevice::NvidiaGpu => "OIDN on NVIDIA GPU",
+        }
+    }
+}
+
+/// OIDN's quality mode (filter parameter `quality`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum DenoiseQuality {
+    #[default]
+    High,
+    Balanced,
+    Fast,
+}
+
+impl DenoiseQuality {
+    pub const ALL: [DenoiseQuality; 3] = [DenoiseQuality::High, DenoiseQuality::Balanced, DenoiseQuality::Fast];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            DenoiseQuality::High => "High",
+            DenoiseQuality::Balanced => "Balanced",
+            DenoiseQuality::Fast => "Fast",
+        }
+    }
+}
+
+impl Post {
+    /// The settings that change what the denoiser makes (to reuse a denoised image while
+    /// they stay).
+    pub fn denoise_key(&self) -> (u64, DenoiseDevice, DenoiseQuality, u64, u64) {
+        (self.denoise_blend.to_bits(), self.denoise_device, self.denoise_quality, self.denoise_detail.to_bits(), self.denoise_sharpen.to_bits())
+    }
+
+    /// Whether finished output images are denoised.
+    pub fn denoises(&self) -> bool {
+        self.denoise && self.denoise_blend > 0.0
+    }
+
+    /// Size factor of output renders (2 with supersampling).
+    pub fn output_scale(&self) -> u32 {
+        if self.denoises() && self.denoise_supersample { 2 } else { 1 }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum AoMode {
     Off,
@@ -1587,10 +1649,24 @@ pub struct Post {
     /// Shade with the colors as shown (gamma encoded) instead of linear light, like
     /// Mandelbulb3D. The output gamma then is relative to 2.2.
     pub display_space: bool,
-    /// Run the AI denoiser (Intel Open Image Denoise) on finished images.
+    /// Run the AI denoiser (Intel Open Image Denoise) on finished images (saved images,
+    /// movies, the render window; the view's "Denoised" preview uses the settings below even
+    /// with this off).
     pub denoise: bool,
     /// Share of the denoised image (1 = only denoised, 0 = original).
     pub denoise_blend: f64,
+    /// Where the denoiser runs.
+    pub denoise_device: DenoiseDevice,
+    /// OIDN's quality mode.
+    pub denoise_quality: DenoiseQuality,
+    /// Keeps the original image at fine surface detail (edges in the normals and surface
+    /// colors), where the denoiser smooths too much (0 = off .. 1).
+    pub denoise_detail: f64,
+    /// Contrast adaptive sharpening of the denoised image (0 = off .. 1).
+    pub denoise_sharpen: f64,
+    /// Saved images and movies render at twice the width and height, are denoised there and
+    /// scaled down (sharper detail, about four times the render time).
+    pub denoise_supersample: bool,
     /// Bloom: strength of the glow around bright parts (0 = off), the brightness above which
     /// it starts (after exposure, 1 = white) and its size (0 small .. 1 wide).
     pub bloom: f64,
@@ -1630,8 +1706,13 @@ impl Default for Post {
             tone_map: true,
             vignette: 0.15,
             display_space: false,
-            denoise: false,
+            denoise: true,
             denoise_blend: 1.0,
+            denoise_device: DenoiseDevice::Auto,
+            denoise_quality: DenoiseQuality::High,
+            denoise_detail: 0.0,
+            denoise_sharpen: 0.0,
+            denoise_supersample: false,
             bloom: 0.0,
             bloom_threshold: 1.0,
             bloom_size: 0.6,

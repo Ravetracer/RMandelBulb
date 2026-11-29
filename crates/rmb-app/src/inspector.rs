@@ -1180,14 +1180,7 @@ fn effects(ui: &mut Ui, scene: &mut Scene) {
             if p.highlight_amount > 0.0 {
                 widgets::color(ui, "Highlight color", "Color of the bright parts", &mut p.highlight_color);
             }
-            let note = match rmb_core::render::denoise::available() {
-                Ok(p) => format!("Intel Open Image Denoise on saved images (and the \"Denoised\" preview). Library: {}", p.display()),
-                Err(e) => format!("Intel Open Image Denoise on saved images. Not available: {e}. Run python3 tools/fetch_oidn.py or set RMB_OIDN_DIR."),
-            };
-            widgets::checkbox(ui, "Denoise", &note, &mut p.denoise);
-            if p.denoise {
-                widgets::slider(ui, "Denoise amount", "1: only the denoised image; less mixes the original back in (keeps grain and fine detail)", &mut p.denoise_blend, 0.0..=1.0, dp.denoise_blend);
-            }
+            denoise_settings(ui, "post", p);
             widgets::checkbox(
                 ui,
                 "Display space",
@@ -1242,4 +1235,55 @@ fn ghost_list(ui: &mut Ui, f: &mut rmb_core::flare::LensFlare) {
     if let Some(i) = remove {
         f.ghost_list.remove(i);
     }
+}
+
+/// The AI denoiser's settings (rows of a grid). One set for saved images, movies, the render
+/// window and the view's "Denoised" preview.
+pub fn denoise_settings(ui: &mut Ui, id: &str, p: &mut rmb_core::scene::Post) {
+    use rmb_core::scene::{DenoiseDevice, DenoiseQuality};
+    let dp = rmb_core::scene::Post::default();
+    let note = match rmb_core::render::denoise::available() {
+        Ok(l) => format!("Intel Open Image Denoise on saved images, movies and the render window; the view's \"Denoised\" button uses the same settings. Library: {}", l.display()),
+        Err(e) => format!("Intel Open Image Denoise. Not available: {e}. Run python3 tools/fetch_oidn.py or set RMB_OIDN_DIR."),
+    };
+    widgets::label(ui, "Denoiser", &note);
+    let current = if p.denoise { p.denoise_device.label() } else { "Off" };
+    egui::ComboBox::from_id_salt(format!("{id}-denoiser")).selected_text(current).show_ui(ui, |ui| {
+        if ui.selectable_label(!p.denoise, "Off").clicked() {
+            p.denoise = false;
+        }
+        for d in DenoiseDevice::ALL {
+            if ui.selectable_label(p.denoise && p.denoise_device == d, d.label()).clicked() {
+                p.denoise = true;
+                p.denoise_device = d;
+            }
+        }
+    });
+    ui.end_row();
+    if !p.denoise {
+        return;
+    }
+    widgets::slider(ui, "Amount", "1: only the denoised image; less mixes the original back in (keeps grain and fine detail)", &mut p.denoise_blend, 0.0..=1.0, dp.denoise_blend);
+    widgets::slider(
+        ui,
+        "Keep detail",
+        "Keeps the original image where the surface has fine detail (the normals and surface colors change from pixel to pixel), which the denoiser takes for noise and smooths. Needs enough samples there. 0 = off",
+        &mut p.denoise_detail,
+        0.0..=1.0,
+        dp.denoise_detail,
+    );
+    widgets::slider(ui, "Sharpen", "Sharpens the denoised image (contrast adaptive sharpening: little effect on edges that are sharp already, few halos). 0 = off", &mut p.denoise_sharpen, 0.0..=1.0, dp.denoise_sharpen);
+    widgets::label(ui, "Quality", "OIDN's quality: High is the best and slowest, Fast suits quick previews");
+    egui::ComboBox::from_id_salt(format!("{id}-dn-quality")).selected_text(p.denoise_quality.label()).show_ui(ui, |ui| {
+        for q in DenoiseQuality::ALL {
+            ui.selectable_value(&mut p.denoise_quality, q, q.label());
+        }
+    });
+    ui.end_row();
+    widgets::checkbox(
+        ui,
+        "Supersample ×2",
+        "Saved images and movies render at twice the width and height, are denoised there and scaled down: clearly sharper detail, about four times the render time and memory. The view and the render window keep their size; network renders ignore it",
+        &mut p.denoise_supersample,
+    );
 }

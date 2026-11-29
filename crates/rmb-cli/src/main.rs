@@ -504,13 +504,14 @@ fn render(args: &[String]) -> Result<(), String> {
         if let Some(t) = o.threads {
             let _ = rayon::ThreadPoolBuilder::new().num_threads(t).build_global();
         }
-        let mut r = rmb_core::render::cpu::CpuRenderer::new(scene.clone(), w, h);
+        let ss = scene.post.output_scale();
+        let mut r = rmb_core::render::cpu::CpuRenderer::new(scene.clone(), w * ss, h * ss);
         for i in 0..o.samples.max(1) {
             r.render_pass();
             eprint!("\rsample {}/{}", i + 1, o.samples);
         }
         eprintln!();
-        r.hdr_image()
+        if ss > 1 { r.hdr_image().finish_supersampled(&scene.post) } else { r.hdr_image() }
     } else {
         let ctx = rmb_gpu::GpuContext::new_headless()?;
         eprintln!("GPU: {}", ctx.adapter_name);

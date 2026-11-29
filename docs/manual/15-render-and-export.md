@@ -16,7 +16,7 @@ different point inside each pixel (anti-aliasing), different occlusion and shado
 points on area lights and on the lens. The image is the average of all samples, so noise fades as
 the count grows.
 
-How many you need depends on the scene. With **Denoise** on (Effects › Image):
+How many you need depends on the scene. With the **Denoiser** on (Effects › Image, or the **Denoiser** section of the export window):
 
 - **Still images**: 16–32 samples with the denoiser look cleaner than 64 without it, in a
   quarter to half of the time.
@@ -80,14 +80,14 @@ export window. When the scene has keyframes, two buttons at the top choose betwe
 | **Render and save** | Renders in the background and saves. A progress bar shows the remaining time; **Cancel** stops it. |
 
 PNG images are saved with the scene stored inside. Opening such a PNG in RMandelbulb3D (or
-dropping it onto the window) restores the scene. When **Denoise** is on, the status message says
+dropping it onto the window) restores the scene. When the **Denoiser** is on, the status message says
 whether and where the image was denoised.
 
 | Format | Content |
 |--------|---------|
 | PNG 8-bit | The image as shown, with lens flares, bloom and all **Image** settings. |
 | PNG 16-bit | The same with 16 bits per channel: no banding in dark gradients and fog when you edit the image further. |
-| EXR (linear, passes) | OpenEXR, 32-bit float, lossless compression: the linear light *before* the **Image** settings (denoised when **Denoise** is on; no lens flares, bloom, exposure, tone mapping or color grading), for compositing and grading in other programs. Scenes in display space (Mandelbulb3D imports) are converted to linear light. |
+| EXR (linear, passes) | OpenEXR, 32-bit float, lossless compression: the linear light *before* the **Image** settings (denoised when the **Denoiser** is on; no lens flares, bloom, exposure, tone mapping or color grading), for compositing and grading in other programs. Scenes in display space (Mandelbulb3D imports) are converted to linear light. |
 
 **Tiles.** The graphics card keeps about 52 bytes per pixel while rendering, so very large
 images (prints, 8K and more) do not fit at once. With tiles, the export renders one part after

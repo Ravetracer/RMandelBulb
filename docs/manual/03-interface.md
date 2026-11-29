@@ -24,8 +24,9 @@ From left to right:
 - **Orbit** and **Fly**: the navigation mode of the view (chapter 4). <kbd>Tab</kbd> switches
   between them while the view has the keyboard focus.
 - **Denoised** shows the preview through the AI denoiser. The denoised image updates at 1, 4,
-  16, 64, … samples. It only changes the preview; saved images are denoised when **Effects ›
-  Image › Denoise** is on. The button is disabled without the GPU renderer; its hover text says
+  16, 64, … samples, with the settings of **Effects › Image › Denoiser**. It only changes the
+  preview; saved images and movies are denoised as the **Denoiser** there says (on for new
+  scenes; also in the export window). The button is disabled without the GPU renderer; its hover text says
   why when the denoiser library is missing.
 - **Grid** shows the ground grid (the plane z = 0) with the x (red), y (green) and z (blue)
   axes, and an axis cross in the corner of the view. Click an end of the axis cross to look

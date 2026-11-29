@@ -124,7 +124,7 @@ impl Export {
     }
 
     /// Shows the window; returns a status message when an export finished.
-    pub fn show(&mut self, ctx: &egui::Context, scene: &Scene, gpu: Option<GpuContext>, ffmpeg: Option<&Path>) -> Option<String> {
+    pub fn show(&mut self, ctx: &egui::Context, scene: &mut Scene, gpu: Option<GpuContext>, ffmpeg: Option<&Path>) -> Option<String> {
         let mut finished = None;
         if let Some(job) = &self.job {
             match job.rx.try_recv() {
@@ -192,6 +192,13 @@ impl Export {
                 (Mode::Animation, Some(a)) => self.animation_settings(ui, a, &program),
                 _ => self.image_settings(ui),
             }
+            ui.add_space(6.0);
+            ui.add_enabled_ui(self.job.is_none(), |ui| {
+                egui::CollapsingHeader::new("Denoiser").id_salt("export-denoiser").default_open(true).show(ui, |ui| {
+                    widgets::grid(ui, "export-dn", |ui| crate::inspector::denoise_settings(ui, "export", &mut scene.post));
+                    ui.label(RichText::new("The same settings as Effects › Image (stored in the scene).").size(theme::fs(11.0)).color(theme::TEXT_MUTED));
+                });
+            });
             ui.add_space(8.0);
             if let Some(job) = &self.job {
                 let p = f32::from_bits(job.progress.load(Ordering::Relaxed));

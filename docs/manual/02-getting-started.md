@@ -115,7 +115,7 @@ depth; chapter 10 covers lights.
 ## Test render
 
 Press <kbd>F12</kbd> or click **Render** in the top bar. The render window renders the scene
-with everything a saved image gets: the denoiser (when **Effects › Image › Denoise** is on),
+with everything a saved image gets: the denoiser (as **Effects › Image › Denoiser** says),
 lens flares, bloom and streaks. Choose a **Size** (25, 50 or 100 % of the image size) and a
 number of **Samples**, then click **Render**. Changes to the post processing (**Effects ›
 Image**) show in the render window at once, without rendering again. **Save PNG…** saves the

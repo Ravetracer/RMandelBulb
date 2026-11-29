@@ -233,7 +233,7 @@ pub fn decode_hdr(bytes: &[u8]) -> Result<HdrImage, String> {
 struct TiledStill {
     layout: rmb_core::render::denoise::TileLayout,
     img: HdrImage,
-    denoise: Option<f64>,
+    denoise: Option<rmb_core::scene::Post>,
     outcome: Option<rmb_core::render::denoise::Outcome>,
 }
 
@@ -245,8 +245,8 @@ impl TiledStill {
         if (part.width, part.height) != (self.layout.rw, self.layout.rh) {
             return Err("a tile of the wrong size arrived".into());
         }
-        if let Some(blend) = self.denoise {
-            let res = part.denoise(blend);
+        if let Some(post) = &self.denoise {
+            let res = part.denoise(post);
             self.outcome = match (self.outcome.take(), res) {
                 (_, Err(e)) => Some(Outcome::Failed(e)),
                 (Some(Outcome::Failed(e)), _) => Some(Outcome::Failed(e)),
@@ -300,6 +300,7 @@ impl StillSum {
             normal: self.normal.iter().map(|v| (v * k) as f32).collect(),
             alpha: self.hits.iter().map(|v| (v * k) as f32).collect(),
             depth: self.depth.iter().zip(&self.hits).map(|(d, h)| if *h > 0.0 { (d / h) as f32 } else { f32::INFINITY }).collect(),
+            denoised: None,
         }
     }
 }
@@ -387,7 +388,7 @@ pub fn run_job(req: JobRequest, targets: Vec<Target>, status: Arc<Mutex<Status>>
         still: (matches!(req.kind, JobKind::Still) && layout.is_none()).then(|| Mutex::new(StillSum::new(req.width, req.height))),
         tiled: layout.map(|(_, _, layout)| {
             let exr = matches!(req.output, Output::Still { kind: rmb_core::io::image::ImageKind::Exr, .. });
-            let denoise = (req.scene.post.denoise && req.scene.post.denoise_blend > 0.0).then_some(req.scene.post.denoise_blend);
+            let denoise = req.scene.post.denoises().then(|| req.scene.post.clone());
             Mutex::new(TiledStill { img: HdrImage::blank(layout.width, layout.height, exr), layout, denoise, outcome: None })
         }),
         cancel: cancel.clone(),
@@ -770,7 +771,7 @@ mod tests {
 
     #[test]
     fn sample_ranges_add_up_to_the_mean() {
-        let img = |v: f32| HdrImage { width: 1, height: 1, color: vec![v; 3], albedo: vec![v; 3], normal: vec![0.0, 0.0, 1.0], alpha: vec![1.0], depth: vec![2.0] };
+        let img = |v: f32| HdrImage { width: 1, height: 1, color: vec![v; 3], albedo: vec![v; 3], normal: vec![0.0, 0.0, 1.0], alpha: vec![1.0], depth: vec![2.0], denoised: None };
         let mut s = StillSum::new(1, 1);
         s.add(&encode_hdr(&img(1.0)), 1).unwrap();
         s.add(&encode_hdr(&img(4.0)), 3).unwrap();
