@@ -188,6 +188,9 @@
         shadow rays are ~45 % each of a plant scene's time.
   - [ ] Possible: cheaper plants in AO and soft shadows (coarser stand-in shapes for
         secondary rays)
+        Tried 2026-11-29: far forms for plants beyond 2 plant heights from the ray's start —
+        no measurable gain (shadow/AO rays spend their plant time near their start). Next
+        idea: measure the split first (AO off / shadows off / no plants)
 
 ## World: sky, weather, landscape (owner's wish 2026-11-27)
 
