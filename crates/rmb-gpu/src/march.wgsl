@@ -3197,6 +3197,14 @@ fn cloud_height(p: vec3<f32>) -> f32 {
 }
 
 // Mirrors clouds::density (`p` relative to the origin, u.cloud[9]).
+// Mirrors clouds::cover_map: x the coverage map, yz the shift of the shape tile.
+fn cloud_cover_map(ux: f32, uy: f32) -> vec3<f32> {
+    let regional = water_noise(ux + 3.1, uy + 7.7);
+    let place = water_noise(ux * 4.0 + 11.3, uy * 4.0 + 2.9) * 0.65 + water_noise(ux * 10.0 + 5.5, uy * 10.0 + 19.1) * 0.35;
+    let cn = clamp(0.5 + (regional * 0.45 + place * 0.55 - 0.5) * 2.2, 0.0, 1.0);
+    return vec3<f32>(cn, water_noise(ux * 1.7 + 31.0, uy * 1.7 + 3.0) * 10.0, water_noise(ux * 1.7 + 8.0, uy * 1.7 + 41.0) * 10.0);
+}
+
 fn cloud_density(vb: u32, pl: vec3<f32>, fine: bool) -> f32 {
     let p = pl + u.cloud[9].xyz;
     let base = u.cloud[0].x;
@@ -3209,7 +3217,8 @@ fn cloud_density(vb: u32, pl: vec3<f32>, fine: bool) -> f32 {
     }
     let q = vec3<f32>(p.x - u.cloud[2].x, p.y - u.cloud[2].y, hz);
     let cs = u.cloud[1].y;
-    let cn = cloud_noise(vb, vec3<f32>(q.x * cs, q.y * cs, 7.5)).x;
+    let cm = cloud_cover_map(q.x * cs / 64.0, q.y * cs / 64.0);
+    let cn = cm.x;
     let kind = u.cloud[3].x;
     let anvil = max(kind - 1.0, 0.0) * smoothstep(0.65, 0.95, h) * 0.3;
     let vary = 0.6 * min(2.0 * (1.0 - coverage), 1.0);
@@ -3217,7 +3226,7 @@ fn cloud_density(vb: u32, pl: vec3<f32>, fine: bool) -> f32 {
     if (cov <= 0.0) {
         return 0.0;
     }
-    let shape = cloud_noise(vb, q * u.cloud[1].x).x;
+    let shape = cloud_noise(vb, q * u.cloud[1].x + vec3<f32>(cm.yz, 0.0)).x;
     let lo = 1.0 - cov;
     var d = max((shape * cloud_profile(h, kind) - lo) / max(1.0 - lo, 1.0e-6), 0.0) * cov;
     if (d <= 0.0) {

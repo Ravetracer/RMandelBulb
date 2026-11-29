@@ -93,7 +93,7 @@ size, wind and reach stay.
 | **Density** | How dense and opaque the clouds are. |
 | **Type** | 0 stratus (a thin flat layer), 1 cumulus (puffy heaps), 2 cumulonimbus (towering storm clouds that spread at the top). |
 | **Height**, **Thickness** | Height of the cloud base above the world's zero level and the thickness of the layer, in world units. Towering types need a thick layer. |
-| **Size** | Typical size of a single cloud (world units). |
+| **Size** | Typical size of a single cloud (world units). Small sizes give many small clouds placed at random over the sky. |
 | **Detail** | How much the edges are torn into wisps (at the bottom) and billows (at the top). |
 | **Darkness** | Darker clouds that scatter less light: rain and storm clouds. |
 | **Tint** | Color of the clouds' own reflection; white for Earth, any color for other planets. |

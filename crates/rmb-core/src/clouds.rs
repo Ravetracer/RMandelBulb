@@ -335,6 +335,19 @@ fn profile(h: f64, kind: f64) -> f64 {
     if kind < 1.0 { stratus + (cumulus - stratus) * kind } else { cumulus + (nimbus - cumulus) * (kind - 1.0) }
 }
 
+/// The coverage map at `u` (units of 12 cloud sizes, march.wgsl `cloud_cover_map`): regional
+/// variation plus random places of single clouds (about 3 and 1.2 cloud sizes), from value
+/// noise on an endless hash lattice (no tiling), 0..1; and the shift of the shape tile
+/// (texels).
+fn cover_map(ux: f64, uy: f64) -> (f64, [f64; 2]) {
+    let vn = crate::compose::water_noise;
+    let regional = vn(ux + 3.1, uy + 7.7);
+    let place = vn(ux * 4.0 + 11.3, uy * 4.0 + 2.9) * 0.65 + vn(ux * 10.0 + 5.5, uy * 10.0 + 19.1) * 0.35;
+    let cn = (0.5 + (regional * 0.45 + place * 0.55 - 0.5) * 2.2).clamp(0.0, 1.0);
+    let shift = [vn(ux * 1.7 + 31.0, uy * 1.7 + 3.0) * 10.0, vn(ux * 1.7 + 8.0, uy * 1.7 + 41.0) * 10.0];
+    (cn, shift)
+}
+
 /// Cloud density (0..) at the world point `p`; `fine` adds the detail erosion (view rays),
 /// without it the cheaper shape only (light and shadow rays).
 /// Height above the curved ground of the world point `p`.
@@ -350,8 +363,9 @@ pub fn density(cf: &CloudFrame, p: V3, fine: bool) -> f64 {
         return 0.0;
     }
     let q = v3(p.x - cf.wind[0], p.y - cf.wind[1], hz);
-    // Where clouds may form: the coverage, varied by a large-scale map.
-    let cn = noise(v3(q.x * cf.cover_scale, q.y * cf.cover_scale, 7.5))[0];
+    // Where clouds may form: the coverage, varied by a map that does not repeat (the noise
+    // volume tiles, which small clouds showed as one pattern stamped all over the sky).
+    let (cn, shift) = cover_map(q.x * cf.cover_scale / NOISE_N as f64, q.y * cf.cover_scale / NOISE_N as f64);
     // Anvils: towering clouds spread at their top.
     let anvil = (cf.kind - 1.0).max(0.0) * smoothstep(0.65, 0.95, h) * 0.3;
     // The regional variation fades out toward full coverage (no holes in overcast).
@@ -360,7 +374,8 @@ pub fn density(cf: &CloudFrame, p: V3, fine: bool) -> f64 {
     if cov <= 0.0 {
         return 0.0;
     }
-    let shape = noise(q * cf.shape_scale)[0];
+    // The shape tile, shifted a little by slow noise so its repeats differ.
+    let shape = noise(q * cf.shape_scale + v3(shift[0], shift[1], 0.0))[0];
     let lo = 1.0 - cov;
     let mut d = ((shape * profile(h, cf.kind) - lo) / (1.0 - lo).max(1e-6)).max(0.0) * cov;
     if d <= 0.0 {
@@ -623,10 +638,12 @@ mod tests {
         let cf = frame(0.6);
         let mut inside = 0;
         for i in 0..400 {
-            let (x, y) = ((i % 20) as f64 * 1.7, (i / 20) as f64 * 1.3);
-            assert_eq!(density(&cf, v3(x, y, cf.base - 0.01), true), 0.0);
-            assert_eq!(density(&cf, v3(x, y, cf.top + 0.01), true), 0.0);
-            if density(&cf, v3(x, y, cf.base + 0.3 * (cf.top - cf.base)), true) > 0.0 {
+            let (x, y) = ((i % 20) as f64 * 8.5, (i / 20) as f64 * 6.5);
+            // Heights above the curved ground.
+            let z = |h: f64| h - (x * x + y * y) * cf.curve;
+            assert_eq!(density(&cf, v3(x, y, z(cf.base - 0.01)), true), 0.0);
+            assert_eq!(density(&cf, v3(x, y, z(cf.top + 0.01)), true), 0.0);
+            if density(&cf, v3(x, y, z(cf.base + 0.3 * (cf.top - cf.base))), true) > 0.0 {
                 inside += 1;
             }
         }
@@ -636,7 +653,12 @@ mod tests {
         // More coverage, more clouds.
         let count = |c: f64| {
             let cf = frame(c);
-            (0..400).filter(|i| density(&cf, v3((i % 20) as f64 * 1.7, (i / 20) as f64 * 1.3, cf.base + 0.3 * (cf.top - cf.base)), true) > 0.0).count()
+            (0..400)
+                .filter(|i| {
+                    let (x, y) = ((i % 20) as f64 * 8.5, (i / 20) as f64 * 6.5);
+                    density(&cf, v3(x, y, cf.base + 0.3 * (cf.top - cf.base) - (x * x + y * y) * cf.curve), true) > 0.0
+                })
+                .count()
         };
         assert!(count(0.9) > count(0.6) && count(0.6) > count(0.3), "{} {} {}", count(0.9), count(0.6), count(0.3));
     }
