@@ -2,8 +2,9 @@
 
 //! Writes landscape example scenes into a folder (`landscape_demo dir`): the bulb over a
 //! mountain lake (`mountains.rmb`), an island in the sea (`island.rmb`), desert canyons
-//! (`canyons.rmb`), rolling hills (`hills.rmb`) and an alien world (`alien.rmb`), each under
-//! the sky.
+//! (`canyons.rmb`), rolling hills (`hills.rmb`), an alien world (`alien.rmb`), each under
+//! the sky, and a forest on the hills (`forest.rmb`: pines, broadleaf trees, bushes,
+//! flowers).
 use rmb_core::compose::{LandscapePreset, ObjectMaterial, Pattern, Primitive, SceneObject, Shape, Transform};
 use rmb_core::scene::{BackgroundMode, ColorStop};
 use rmb_core::{Scene, v3};
@@ -109,4 +110,15 @@ fn main() {
     s.objects = vec![land(LandscapePreset::Alien, -2.4, 2.0)];
     place(&mut s, 4.2, -4.0, 1.2, v3(0.0, 0.0, -0.5));
     save(&mut s, "alien.rmb");
+
+    // A forest on the hills: pines higher up, broadleaf trees and bushes lower down, flowers
+    // in the meadows.
+    let mut s = base(15.0);
+    let mut hills = land(LandscapePreset::Hills, -1.6, 2.0);
+    hills.plants = ["Pine", "Broadleaf tree", "Bush", "Flowers"].iter().filter_map(|n| rmb_core::plants::PlantSpecies::preset(n)).collect();
+    hills.plants[0].min_height = 0.25;
+    hills.plants[1].max_height = 0.3;
+    s.objects = vec![hills];
+    place(&mut s, 2.6, -2.4, 0.25, v3(0.0, 0.0, -1.0));
+    save(&mut s, "forest.rmb");
 }

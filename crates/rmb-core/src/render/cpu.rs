@@ -1434,10 +1434,16 @@ impl<'a> Shader<'a> {
                     // The nearest plant, if it is nearer than the ground.
                     let q = ob.local(hit.pos);
                     let ground = crate::compose::primitive_distance(*kind, *a, q);
-                    if let Some(h) = ob.plants.as_ref().and_then(|f| f.nearest(a, q, a[11], ground, self.prog.plant_min_size(hit.pos, ob.scale))) {
+                    if let Some(h) = ob.plants.as_ref().and_then(|f| f.nearest(a, q, f.phase, ground, self.prog.plant_min_size(hit.pos, ob.scale))) {
                         return h.color_value(o.object as usize - 1);
                     }
-                    return if mat.pattern == crate::compose::Pattern::Seabed.index() { crate::compose::seabed_color(a, q, mat.pattern_size) } else { crate::compose::pattern_value(mat.pattern, mat.pattern_size, q) };
+                    return if mat.pattern == crate::compose::Pattern::Seabed.index() {
+                        crate::compose::seabed_color(a, q, mat.pattern_size)
+                    } else if *kind == crate::compose::LANDSCAPE_KIND && mat.pattern == crate::compose::Pattern::Landscape.index() {
+                        crate::compose::landscape_color(a, q, mat.pattern_size)
+                    } else {
+                        crate::compose::pattern_value(mat.pattern, mat.pattern_size, q)
+                    };
                 }
                 crate::fractal::ObjectShape::Primitive(_, a) if mat.pattern == crate::compose::Pattern::Seabed.index() => {
                     return crate::compose::seabed_color(a, ob.local(hit.pos), mat.pattern_size);

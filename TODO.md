@@ -208,8 +208,11 @@ per scene.
 - [x] Landscape object: mountains and valleys (eroded-looking noise), materials by height
       and slope (rock, grass, sand, snow), meeting the water at the shore; island mode,
       terraces
-- [ ] Vegetation on land: bushes, trees, grass and other plants grown by L-systems (as
-      the underwater plants), placed by height, slope and patches
+- [x] Vegetation on land: bushes, trees, grass and other plants grown by L-systems (as
+      the underwater plants), placed by height, slope and patches (zones of the landscape's
+      colors too)
+  - [ ] Possible: faster land plants (each kind costs about as much as the bare scene;
+        the root height and zone test run per cell and distance estimate)
 
 ## Gaps to Mandelbulb3D and Mandelbulber 2 (analysis 2026-11-24)
 

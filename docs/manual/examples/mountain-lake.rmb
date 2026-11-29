@@ -623,7 +623,9 @@
             "island": 0.0,
             "coast": 1.5,
             "terraces": 0.0,
-            "terrace_sharpness": 0.7
+            "terrace_sharpness": 0.7,
+            "sway_speed": 1.0,
+            "phase": 0.0
           }
         }
       },

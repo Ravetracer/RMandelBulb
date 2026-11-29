@@ -648,6 +648,15 @@ cargo clippy -j 8 --workspace --all-targets
 - `Program::for_scene` replaces the sea level (`a[7]`) by the first water's mean plane in
   the landscape's frame. `Pattern::Landscape` (index 6, `landscape_color`): slope from
   forward differences over 1 % of the size; ranges sand/grass/rock/snow of the gradient.
+- Plants (`PlantField::on` with the kind, the zone pattern size = own material's pattern
+  size or 1, the phase from `Landscape::phase`; GPU phase in `comb.x`, zone size `mat2.z`,
+  `plant_de` takes the kind and all four parameter blocks): the root's ground is
+  `landscape_height`; a root grows when its height above the sea is in the species'
+  range and `landscape_zone` (the color rules: zone, slope) allows it (skipped when all
+  zones and any slope; species block words 26..29). Culling on hills: `top_at(r)` = height
+  under the point + steepest slope × r instead of the highest peak (233 → 110 s on the
+  forest demo; each kind still costs about as much as the bare scene). Land presets are
+  listed first (`PlantSpecies::land_preset_names`); plant cover excludes landscapes.
 - Grazing rays toward the horizon need many steps; the app raises `max_steps` to 1000 and
   `max_distance` to 200 when a landscape is added. Test `gpu_matches_cpu_with_landscape`;
   example `landscape_demo` (manual pictures through `make_manual_examples.py landscapes`).

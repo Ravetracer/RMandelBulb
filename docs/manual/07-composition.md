@@ -319,6 +319,30 @@ work on it too.
 
 ![An island in the sea](images/howto-island.jpg){: .half}
 
+#### Plants on the land
+
+The landscape's **Plants** section grows L-system plants on the land, endlessly in every
+direction, like the seabed's (see Plants below for the L-system itself). **Add plant** lists
+the land presets first: *Pine* (a conifer with whorls of drooping branches), *Broadleaf
+tree* (a round crown), *Bush*, *Grass tuft*, *Flowers*, and the two parametric trees. Up to
+four kinds grow at once. Besides density, clumping, spacing, height and sway, each kind
+picks where it grows:
+
+| Setting | What it does |
+|---------|--------------|
+| Grows on | The zones of the landscape's colors: Grass (default), Sand, Rock, Snow. The zones follow the same rules as the colors, so trees never stand on bare rock or snow unless allowed. |
+| Lowest height, Highest height | Plants only above or below a height above the sea level (a tree line). |
+| Steepest slope | Plants only where the land is at most this steep (degrees; 90 = anywhere). |
+
+**Sway speed** and **Sway time** above the list time the swaying in the wind.
+
+![Pines, bushes and flowers on the hills](images/howto-forest.jpg)
+
+!!! note
+    Plants on land are the most expensive part of a landscape: every kind costs about as
+    much again as the bare land around a fractal. Use few kinds, wider spacings for distant
+    views, and **Plant detail** (ray marching) to leave out twigs below a size in pixels.
+
 !!! tip
     Large landscapes look best with the object scaled up (2-4) and the fractal floating over
     a valley. Rays that skim the land toward the horizon need many steps: if distant

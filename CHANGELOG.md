@@ -17,6 +17,10 @@ and the release workflow uses it as the release notes.
   layers, snow above a snow line) through the new pattern "Sand, grass, rock, snow"; the
   sea level follows the scene's water; island mode sinks the land into the sea beyond a
   radius. Presets Mountains, Rolling hills, Desert canyons, Island, Alien.
+- Plants on the landscape (its Plants section): endless L-system vegetation placed by the
+  landscape's zones (grass, sand, rock, snow), a height range above the sea and the
+  steepest slope, swaying in the wind; new presets Pine, Broadleaf tree, Bush, Grass tuft,
+  Flowers.
 
 ## [1.3.0] - 2026-11-28
 

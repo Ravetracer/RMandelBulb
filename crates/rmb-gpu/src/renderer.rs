@@ -395,6 +395,10 @@ fn species_block(out: &mut Vec<u32>, b: usize, s: &rmb_core::plants::PlacedSpeci
     }
     out[b + 24] = f(t.norm);
     out[b + 25] = f(reach);
+    out[b + 26] = s.zones;
+    out[b + 27] = f(s.min_height);
+    out[b + 28] = f(s.max_height);
+    out[b + 29] = f(s.max_slope);
 }
 
 /// The baked plants (march.wgsl `cover_union`): word 31 of the first header points to a
@@ -643,6 +647,8 @@ fn objects_gpu(scene: &Scene, prog: &Program, lut: &mut Vec<[f32; 4]>) -> Vec<Ob
                 // Primitives use the fractal fields for their kind and four more parameters.
                 g.frac[0] = *kind as f32;
                 g.julia = [a[12], a[13], a[14], a[15]].map(|v| v as f32);
+                // Plants: the swaying's moment.
+                g.comb[0] = o.plants.as_ref().map_or(0.0, |f| f.phase as f32);
                 g.misc[3] = 1.0;
             }
             ObjectShape::Model(_) => g.misc[3] = 2.0,

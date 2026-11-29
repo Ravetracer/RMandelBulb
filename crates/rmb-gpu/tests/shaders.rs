@@ -1746,5 +1746,26 @@ fn gpu_matches_cpu_with_landscape() {
     scene.objects = vec![land(LandscapePreset::Canyons, -1.8)];
     scene.camera.position = p(2.0, -2.0, -0.6);
     scene.camera.look_at(p(0.0, 0.0, -1.3), p(0.0, 0.0, 1.0));
+    render(scene.clone());
+    // Plants on the hills: pines above a height, bushes on grass up to a slope, flowers
+    // anywhere (no zone test), swaying.
+    let mut hills = land(LandscapePreset::Hills, -1.8);
+    hills.plants = ["Pine", "Bush", "Flowers"].iter().filter_map(|n| rmb_core::plants::PlantSpecies::preset(n)).collect();
+    for k in &mut hills.plants {
+        k.height *= 4.0;
+        k.spacing *= 4.0;
+    }
+    hills.plants[0].min_height = 0.1;
+    hills.plants[2].zones = rmb_core::plants::ALL_ZONES;
+    hills.plants[2].max_slope = 90.0;
+    if let Shape::Primitive(Primitive::Landscape { phase, .. }) = &mut hills.shape {
+        *phase = 0.8;
+    }
+    scene.objects = vec![hills];
+    let prog = Program::for_scene(&scene);
+    assert!(prog.objects[0].plants.is_some());
+    validate(&rmb_gpu::codegen::march_shader(&prog), "landscape plants");
+    scene.camera.position = p(1.2, -1.2, -1.0);
+    scene.camera.look_at(p(0.0, 0.0, -1.5), p(0.0, 0.0, 1.0));
     render(scene);
 }

@@ -315,7 +315,16 @@ impl FormulasPanel {
                     water_medium_params(ui, medium);
                 }
                 if matches!(p, Primitive::Seabed { .. }) && widgets::section(ui, "Plants", false).open {
-                    crate::plants_editor::plants_editor(ui, &mut o.plants, false);
+                    crate::plants_editor::plants_editor(ui, &mut o.plants, crate::plants_editor::Place::Seabed);
+                }
+                if let Primitive::Landscape { sway_speed, phase, .. } = p
+                    && widgets::section(ui, "Plants", false).open
+                {
+                    widgets::grid(ui, "land-sway", |ui| {
+                        widgets::slider_log(ui, "Sway speed", "How fast the plants sway in the wind in animations", sway_speed, 0.0..=20.0, 1.0);
+                        widgets::slider(ui, "Sway time", "The moment of the swaying: another value shows the plants in another position in a still image (animations advance it)", phase, -1000.0..=1000.0, 0.0);
+                    });
+                    crate::plants_editor::plants_editor(ui, &mut o.plants, crate::plants_editor::Place::Land);
                 }
             }
             Shape::Fractal(f) => {
@@ -718,7 +727,7 @@ fn primitive_params(ui: &mut Ui, p: &mut Primitive) {
             widgets::slider_log(ui, "Sway speed", "How fast the seaweed sways in animations", sway_speed, 0.0..=20.0, 1.0);
             widgets::slider(ui, "Sway time", "The moment of the swaying: another value shows the seaweed in another position in a still image (animations advance it)", phase, -1000.0..=1000.0, 0.0);
         }
-        Primitive::Landscape { height, size, detail, erosion, ridges, warp, seed, sea_level, sand, snow_line, rock_slope, snow, island, coast, terraces, terrace_sharpness } => {
+        Primitive::Landscape { height, size, detail, erosion, ridges, warp, seed, sea_level, sand, snow_line, rock_slope, snow, island, coast, terraces, terrace_sharpness, .. } => {
             widgets::slider_log(ui, "Height", "Height of the highest mountains above the lowest valleys (before the object's scale)", height, 0.0..=100.0, 2.2);
             widgets::slider_log(ui, "Size", "How wide the largest mountains and valleys are", size, 0.01..=1000.0, 5.0);
             widgets::slider(ui, "Detail", "Layers of finer and finer bumps (3 = smooth shapes, 10 = rough down to small stones). More cost a little speed", detail, 3.0..=10.0, 8.0);

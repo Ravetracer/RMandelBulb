@@ -241,7 +241,7 @@ def landscapes():
     demo = ROOT / "target" / "release" / "examples" / "landscape_demo"
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([str(demo), tmp], check=True, capture_output=True)
-        for src, name in (("mountains", "mountain-lake"), ("island", "island"), ("canyons", "canyons")):
+        for src, name in (("mountains", "mountain-lake"), ("island", "island"), ("canyons", "canyons"), ("forest", "forest")):
             out = EXAMPLES / f"{name}.rmb"
             out.write_text((Path(tmp) / f"{src}.rmb").read_text())
             render(out, f"howto-{name}.jpg", 480, 270)

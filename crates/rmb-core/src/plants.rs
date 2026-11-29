@@ -98,10 +98,23 @@ pub struct PlantSpecies {
     /// they grow on (degrees from up; 180 = anywhere).
     pub upright: f64,
     pub max_slope: f64,
+    /// On a landscape: the zones of its colors it grows on (bits `1 << landscape::ZONE_*`)
+    /// and the heights above the sea level between which it grows (the slope limit is
+    /// `max_slope`).
+    pub zones: u32,
+    pub min_height: f64,
+    pub max_height: f64,
     /// Colors of the branches and of the leaves, at the root and at the top.
     pub branch_colors: [[f32; 3]; 2],
     pub leaf_colors: [[f32; 3]; 2],
 }
+
+/// Default zones of plants on a landscape: grass only.
+pub const GRASS_ZONES: u32 = 1 << crate::landscape::ZONE_GRASS;
+/// All four zones of a landscape.
+pub const ALL_ZONES: u32 = 15;
+/// Height limits that do not limit.
+pub const NO_HEIGHT_LIMIT: f64 = 1.0e6;
 
 impl Default for PlantSpecies {
     fn default() -> Self {
@@ -128,6 +141,9 @@ impl Default for PlantSpecies {
             sway: 0.5,
             upright: 0.6,
             max_slope: 180.0,
+            zones: GRASS_ZONES,
+            min_height: -NO_HEIGHT_LIMIT,
+            max_height: NO_HEIGHT_LIMIT,
             branch_colors: [[0.2, 0.25, 0.1], [0.3, 0.4, 0.15]],
             leaf_colors: [[0.2, 0.35, 0.1], [0.45, 0.55, 0.2]],
         })
@@ -217,6 +233,75 @@ const PRESETS: &[PresetRow] = &[
         [0.6, 0.8, 0.4, 0.3, 0.15],
         [[0.28, 0.2, 0.13], [0.4, 0.3, 0.2], [0.2, 0.4, 0.1], [0.45, 0.6, 0.15]],
     ),
+    // Land plants (parametric). A conifer: a stem adds a whorl of five drooping branches per
+    // generation, so the lower branches are older and longer; needles along the branches.
+    (
+        "Pine",
+        "!(0.03)F(0.25)A(1)",
+        &[
+            ("A(l) : l > 0.2", "!(0.025*l)F(0.12)[&(105)B(0.5*l)]/(72)[&(105)B(0.5*l)]/(72)[&(105)B(0.5*l)]/(72)[&(105)B(0.5*l)]/(72)[&(105)B(0.5*l)]/(41)A(l*0.9)", 1.0),
+            ("A(l) : l <= 0.2", "!(0.004)F(0.12)L(0.08)", 1.0),
+            ("B(l) : l > 0.06", "!(0.016*l)F(l*0.4)[-(50)L(0.06)][+(50)L(0.06)]B(l*0.75)", 1.0),
+            ("B(l) : l <= 0.06", "L(0.06)", 1.0),
+        ],
+        18,
+        [0.0, 6.0, 1.0, 0.03, 1.0, 1.0, 0.15, -0.03, 0.0],
+        [0.06, 0.05, 0.7, 0.5, 0.08],
+        [[0.25, 0.17, 0.1], [0.35, 0.25, 0.15], [0.07, 0.2, 0.08], [0.12, 0.3, 0.12]],
+    ),
+    // A trunk that forks into two or three branches (or grows on) per generation into a round
+    // crown, leaves in threes at the tips.
+    (
+        "Broadleaf tree",
+        "!(0.06)F(0.6)/(30)A(0.35, 0.045)",
+        &[
+            ("A(l, w) : l >= 0.05", "!(w)F(l)[&(35)A(l*0.78, w*0.72)]/(137)[&(30)A(l*0.75, w*0.72)]", 0.5),
+            ("A(l, w) : l >= 0.05", "!(w)F(l)[&(38)A(l*0.78, w*0.72)]/(120)[&(32)A(l*0.76, w*0.72)]/(120)[&(36)A(l*0.72, w*0.72)]", 0.25),
+            ("A(l, w) : l >= 0.05", "!(w)F(l)/(90)A(l*0.85, w*0.8)", 0.25),
+            ("A(l, w) : l < 0.05", "[&(30)L(0.09)]/(120)[&(30)L(0.09)]/(120)[&(30)L(0.09)]", 1.0),
+        ],
+        10,
+        [0.0, 12.0, 1.0, 0.06, 1.0, 1.0, 0.55, 0.06, 0.0],
+        [0.07, 0.06, 0.6, 0.6, 0.08],
+        [[0.3, 0.22, 0.15], [0.4, 0.32, 0.22], [0.12, 0.3, 0.06], [0.3, 0.48, 0.1]],
+    ),
+    // Five stems from the ground, branching densely, leaves at the tips.
+    (
+        "Bush",
+        "[&(20)A(0.3)]/(72)[&(35)A(0.28)]/(72)[&(25)A(0.32)]/(72)[&(40)A(0.26)]/(72)[&(30)A(0.3)]",
+        &[
+            ("A(l) : l >= 0.07", "!(l*0.06)F(l)[+(35)A(l*0.72)][-(35)L(0.12)]/(90)A(l*0.8)", 0.6),
+            ("A(l) : l >= 0.07", "!(l*0.06)F(l)[&(35)A(l*0.72)]/(137)[^(30)A(l*0.7)]", 0.4),
+            ("A(l) : l < 0.07", "L(0.12)[+(40)L(0.1)][-(40)L(0.1)]", 1.0),
+        ],
+        7,
+        [0.0, 10.0, 1.0, 0.03, 1.0, 1.0, 0.5, 0.02, 0.0],
+        [0.025, 0.03, 0.5, 0.7, 0.12],
+        [[0.25, 0.2, 0.12], [0.3, 0.28, 0.15], [0.1, 0.25, 0.06], [0.22, 0.4, 0.1]],
+    ),
+    // Thin blades bending outward.
+    (
+        "Grass tuft",
+        "[&(8)B]/(40)[&(22)B]/(60)[&(14)B]/(70)[&(30)B]/(50)[&(18)B]/(80)[&(26)B]/(55)[&(12)B]/(45)[&(34)B]/(60)[&(20)B]",
+        &[("B", "!(0.012)F(0.3)&(10)!(0.009)F(0.28)&(14)!(0.006)F(0.24)&(20)!(0.003)F(0.18)", 1.0)],
+        1,
+        [0.0, 8.0, 1.0, 0.012, 1.0, 1.0, 0.2, 0.0, 0.0],
+        [0.012, 0.012, 0.8, 0.6, 0.4],
+        [[0.18, 0.32, 0.08], [0.45, 0.55, 0.2], [0.18, 0.32, 0.08], [0.45, 0.55, 0.2]],
+    ),
+    // Three stems with a cup of five petals each (petal colors from the base to the tip).
+    (
+        "Flowers",
+        "[&(6)S(0.9)]/(120)[&(14)S(0.7)]/(120)[&(10)S(0.8)]",
+        &[
+            ("S(h)", "!(0.012)F(h*0.4)/(137)F(h*0.35)/(137)F(h*0.25)P", 1.0),
+            ("P", "[&(55)L(0.14)]/(72)[&(55)L(0.14)]/(72)[&(55)L(0.14)]/(72)[&(55)L(0.14)]/(72)[&(55)L(0.14)]", 1.0),
+        ],
+        2,
+        [0.0, 8.0, 1.0, 0.012, 1.0, 1.0, 0.45, 0.0, 0.0],
+        [0.015, 0.025, 0.5, 0.8, 0.3],
+        [[0.15, 0.3, 0.08], [0.25, 0.45, 0.12], [0.95, 0.85, 0.25], [0.95, 0.3, 0.5]],
+    ),
 ];
 
 /// A preset rule from its head ("A", "A(l,w)" or "A(l,w) : condition").
@@ -234,9 +319,15 @@ impl PlantSpecies {
         PRESETS.iter().map(|p| p.0).collect()
     }
 
+    /// Names of the presets meant for land (landscapes list them first).
+    pub fn land_preset_names() -> Vec<&'static str> {
+        vec!["Pine", "Broadleaf tree", "Bush", "Grass tuft", "Flowers", "Monopodial tree", "Ternary tree"]
+    }
+
     /// A preset plant by name.
     pub fn preset(name: &str) -> Option<PlantSpecies> {
         let (n, axiom, rules, iterations, g, p, c) = PRESETS.iter().find(|p| p.0 == name)?;
+        let land = Self::land_preset_names();
         Some(PlantSpecies {
             name: n.to_string(),
             enabled: true,
@@ -258,7 +349,10 @@ impl PlantSpecies {
             clumping: p[3],
             sway: p[4],
             upright: 0.6,
-            max_slope: 180.0,
+            max_slope: if land.contains(&name) { LAND_SLOPE } else { 180.0 },
+            zones: GRASS_ZONES,
+            min_height: -NO_HEIGHT_LIMIT,
+            max_height: NO_HEIGHT_LIMIT,
             size_variation: 0.4,
             branch_colors: [c[0], c[1]],
             leaf_colors: [c[2], c[3]],
@@ -311,6 +405,8 @@ pub const MAX_SEGMENTS: usize = 4000;
 const LEAF_SIZE: usize = 4;
 /// Most plant species per seabed (march.wgsl `PLANT_SPECIES`).
 pub const MAX_SPECIES: usize = 4;
+/// Steepest ground (degrees) of the land presets.
+const LAND_SLOPE: f64 = 40.0;
 
 /// Small deterministic random numbers (PCG) for the rules and the angle variation.
 struct Rng(u64);
@@ -850,6 +946,12 @@ pub struct PlacedSpecies {
     pub variation: f64,
     pub sway: f64,
     pub salt: i32,
+    /// Landscapes only: zone bits, height range above the sea, steepest slope (height per
+    /// distance).
+    pub zones: u32,
+    pub min_height: f64,
+    pub max_height: f64,
+    pub max_slope: f64,
     pub branch_colors: [[f32; 3]; 2],
     pub leaf_colors: [[f32; 3]; 2],
 }
@@ -868,6 +970,10 @@ impl PlacedSpecies {
             variation: s.size_variation.clamp(0.0, 0.95),
             sway,
             salt: 200 + index as i32,
+            zones: s.zones,
+            min_height: s.min_height,
+            max_height: s.max_height,
+            max_slope: if s.max_slope >= 89.0 { 1.0e9 } else { s.max_slope.max(0.0).to_radians().tan() },
             branch_colors: s.branch_colors,
             leaf_colors: s.leaf_colors,
             template,
@@ -875,10 +981,16 @@ impl PlacedSpecies {
     }
 }
 
-/// The plants of one seabed object.
+/// The plants of one seabed or landscape object.
 #[derive(Clone, Debug, Default)]
 pub struct PlantField {
     pub species: Vec<PlacedSpecies>,
+    /// The ground's primitive kind (`compose::SEABED_KIND` or `LANDSCAPE_KIND`).
+    pub kind: u32,
+    /// Landscapes: the pattern size of their zones (as their colors).
+    pub zone_size: f64,
+    /// The swaying's moment.
+    pub phase: f64,
 }
 
 /// Where the nearest plant is: its distance, which species, whether a leaf, and how high up
@@ -917,10 +1029,16 @@ pub fn decode_color(v: f64) -> (usize, usize, bool, f64) {
 }
 
 impl PlantField {
-    /// The enabled species of a seabed (at most `MAX_SPECIES`).
+    /// The enabled species on a seabed (at most `MAX_SPECIES`).
     pub fn new(species: &[PlantSpecies]) -> Option<PlantField> {
+        Self::on(species, crate::compose::SEABED_KIND, 1.0, 0.0)
+    }
+
+    /// The enabled species on the ground of primitive `kind` (seabed or landscape), with the
+    /// landscape's zone pattern size and the sway phase.
+    pub fn on(species: &[PlantSpecies], kind: u32, zone_size: f64, phase: f64) -> Option<PlantField> {
         let list: Vec<PlacedSpecies> = species.iter().filter(|s| s.enabled && s.density > 0.0 && s.height > 0.0).take(MAX_SPECIES).enumerate().map(|(i, s)| PlacedSpecies::new(s, i)).collect();
-        let field = PlantField { species: list };
+        let field = PlantField { species: list, kind, zone_size, phase };
         field.species.iter().any(|s| !s.template.segs.is_empty()).then_some(field)
     }
 
@@ -942,7 +1060,13 @@ impl PlantField {
     /// `min_size`: level of detail, the thinnest branch drawn (local units; 0 all).
     pub fn nearest(&self, a: &[f64; 16], q: V3, phase: f64, limit: f64, min_size: f64) -> Option<PlantHit> {
         let mut best = PlantHit { d: limit, species: 0, leaf: false, height: 0.0 };
-        let ground_top = a[0].abs() + a[2].abs();
+        let land = self.kind == crate::compose::LANDSCAPE_KIND;
+        let (steep, land_top) = if land { crate::landscape::bounds(a) } else { (0.0, 0.0) };
+        let ground_top = if land { land_top } else { a[0].abs() + a[2].abs() };
+        // On land the highest ground within `r` sideways: the height below the point plus the
+        // steepest slope times `r` (the highest peak alone never culls anything on hills).
+        let hq = if land { crate::landscape::landscape_height(a, q.x, q.y) } else { 0.0 };
+        let top_at = |r: f64| if land { ground_top.min(hq + steep * r) } else { ground_top };
         for (k, s) in self.species.iter().enumerate() {
             let t = &s.template;
             if t.segs.is_empty() {
@@ -962,15 +1086,20 @@ impl PlantField {
             if far < best.d {
                 best = PlantHit { d: far, species: k, leaf: false, height: 0.0 };
             }
-            // Farthest sideways reach of the largest plant, and how far above all plants.
+            // Above every plant of the 5 x 5 cells (their roots are within 3.6 cells).
+            if q.z - top_at(3.6 * c) - s.height * t.top >= best.d {
+                continue;
+            }
+            // Farthest sideways reach of the largest plant.
             let reach_max = s.height * (t.radius + PLANT_SWAY * s.sway * t.top * t.top);
-            let up = q.z - ground_top - s.height * t.top;
             for &(di, dj) in &CELL_ORDER {
                 let (i, j) = (ci + di, cj + dj);
                 // Roots stay in the middle half of their cell: skip cells too far to beat the
                 // best before any hashing (nearest cells first, so the best shrinks early).
-                let gx = ((q.x - (i as f64 + 0.5) * c).abs() - 0.25 * c).max(0.0);
-                let gy = ((q.y - (j as f64 + 0.5) * c).abs() - 0.25 * c).max(0.0);
+                let (ox, oy) = ((q.x - (i as f64 + 0.5) * c).abs(), (q.y - (j as f64 + 0.5) * c).abs());
+                let gx = (ox - 0.25 * c).max(0.0);
+                let gy = (oy - 0.25 * c).max(0.0);
+                let up = q.z - top_at(((ox + 0.25 * c).powi(2) + (oy + 0.25 * c).powi(2)).sqrt()) - s.height * t.top;
                 if ((gx * gx + gy * gy).sqrt() - reach_max).max(up) >= best.d {
                     continue;
                 }
@@ -985,10 +1114,27 @@ impl PlantField {
                 let (dx, dy) = (q.x - rx, q.y - ry);
                 // Too far sideways to beat the best.
                 let reach = size * (t.radius + PLANT_SWAY * s.sway * t.top * t.top);
-                if ((dx * dx + dy * dy).sqrt() - reach).max(q.z - ground_top - size * t.top) >= best.d {
+                let side = (dx * dx + dy * dy).sqrt();
+                if (side - reach).max(q.z - top_at(side) - size * t.top) >= best.d {
                     continue;
                 }
-                let gz = crate::compose::seabed_height(a, rx, ry);
+                let gz = if land {
+                    // On land: within the height range, on its zones, not too steep.
+                    let gz = crate::landscape::landscape_height(a, rx, ry);
+                    if gz - a[7] < s.min_height || gz - a[7] > s.max_height {
+                        continue;
+                    }
+                    // All zones and any slope: no need to look.
+                    if s.zones & ALL_ZONES != ALL_ZONES || s.max_slope < 1.0e8 {
+                        let (zone, _, slope) = crate::landscape::landscape_zone(a, v3(rx, ry, gz), gz, self.zone_size);
+                        if s.zones & (1 << zone) == 0 || slope > s.max_slope {
+                            continue;
+                        }
+                    }
+                    gz
+                } else {
+                    crate::compose::seabed_height(a, rx, ry)
+                };
                 let (sn, cs) = (h(4) * std::f64::consts::TAU).sin_cos();
                 let mut p = v3((dx * cs + dy * sn) / size, (dy * cs - dx * sn) / size, (q.z - gz) / size);
                 let z = p.z.clamp(0.0, t.top);

@@ -186,12 +186,23 @@ pub fn landscape_distance(a: &[f64; 16], q: V3) -> f64 {
     if above > 0.0 { d.max(above) } else { d }
 }
 
+/// Zones of the landscape's colors (bits of `PlantSpecies::zones`).
+pub const ZONE_SAND: u32 = 0;
+pub const ZONE_GRASS: u32 = 1;
+pub const ZONE_ROCK: u32 = 2;
+pub const ZONE_SNOW: u32 = 3;
+
 /// Color value of the landscape's own pattern (`Pattern::Landscape`, march.wgsl
 /// `landscape_color`) at the local point `q` (`size`: the pattern size, width of the color
 /// patches): sand 0..0.2, grass 0.25..0.5, rock 0.55..0.75, snow 0.8..1.
 pub fn landscape_color(a: &[f64; 16], q: V3, size: f64) -> f64 {
+    landscape_zone(a, q, landscape_height(a, q.x, q.y), size).1
+}
+
+/// The zone (`ZONE_*`), color value and large-scale slope of the landscape at the local point
+/// `q` whose ground height is `h0` (march.wgsl `landscape_zone`).
+pub fn landscape_zone(a: &[f64; 16], q: V3, h0: f64, size: f64) -> (u32, f64, f64) {
     let e = a[1].abs().max(1e-6) * SLOPE_STEP;
-    let h0 = landscape_height(a, q.x, q.y);
     let hx = landscape_height(a, q.x + e, q.y) - h0;
     let hy = landscape_height(a, q.x, q.y + e) - h0;
     let slope = (hx * hx + hy * hy).sqrt() / e;
@@ -201,18 +212,18 @@ pub fn landscape_color(a: &[f64; 16], q: V3, size: f64) -> f64 {
     let height = a[0].abs().max(1e-6);
     let (z, sea, sand, line, rock, snow) = (q.z, a[7], a[8].max(0.0), a[9], a[10].abs().max(1e-6), a[11].clamp(0.0, 1.0));
     if snow > 0.0 && z > line - (n1 - 0.5) * 0.2 * height && slope < rock * (0.4 + 1.2 * snow) * (0.8 + 0.4 * n2) {
-        return 0.82 + 0.16 * n2;
+        return (ZONE_SNOW, 0.82 + 0.16 * n2, slope);
     }
     if slope > rock * (0.8 + 0.4 * n1) {
         let strata = 0.5 + 0.5 * ((z / (height * 0.035) + 3.0 * n1) * std::f64::consts::TAU).sin();
-        return 0.55 + 0.2 * (0.35 * strata + 0.65 * n2);
+        return (ZONE_ROCK, 0.55 + 0.2 * (0.35 * strata + 0.65 * n2), slope);
     }
     if z < sea + sand * (0.6 + 0.8 * n1) {
         let t = ((z - sea + sand) / (2.0 * sand + 1e-9)).clamp(0.0, 1.0);
-        return 0.02 + 0.16 * (0.7 * t + 0.3 * n2);
+        return (ZONE_SAND, 0.02 + 0.16 * (0.7 * t + 0.3 * n2), slope);
     }
     let t = ((z - sea) / (line - sea).max(1e-6)).clamp(0.0, 1.0);
-    0.25 + 0.25 * (0.55 * t + 0.45 * n1)
+    (ZONE_GRASS, 0.25 + 0.25 * (0.55 * t + 0.45 * n1), slope)
 }
 
 fn stops(list: &[(f64, [f32; 3])]) -> Vec<ColorStop> {
@@ -276,6 +287,8 @@ impl LandscapePreset {
             coast: 1.5,
             terraces,
             terrace_sharpness: 0.7,
+            sway_speed: 1.0,
+            phase: 0.0,
         };
         match self {
             LandscapePreset::Mountains => p(2.2, 5.0, 8.0, 0.7, 0.35, 0.3, 0.2, 0.05, 1.7, 0.55, 0.5, 0.0, 0.0),

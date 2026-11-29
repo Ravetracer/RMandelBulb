@@ -324,6 +324,19 @@ Example scenes: `mountain-lake.rmb`, `island.rmb`, `canyons.rmb`.
 
 ![The Mandelbulb over a mountain lake](images/howto-mountain-lake.jpg)
 
+## A forest on the hills
+
+Example scene: `forest.rmb`.
+
+1. Start like the mountain lake above, but choose the landscape preset *Rolling hills*
+   and leave out the water.
+2. Open the landscape's **Plants** section and add *Pine*, *Broadleaf tree*, *Bush* and
+   *Flowers*.
+3. Let the pines grow only up high: open *Pine* and turn on **Lowest height** (0.25). Keep
+   the broadleaf trees low: **Highest height** 0.3.
+4. Bring the camera down close above the trees; the flowers and bushes fill the meadows
+   between them, the steep and rocky spots stay bare.
+
 ## Grow your own plant with an L-system
 
 1. Select the seabed (add one with **+ › Seabed** if the scene has none) and open its

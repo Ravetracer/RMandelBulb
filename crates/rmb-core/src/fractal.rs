@@ -462,7 +462,11 @@ impl Program {
                 repeat: o.repeat.map(|c| c.max(0.0)),
                 repeat_limit: o.repeat_limit,
                 plants: match &o.shape {
-                    Shape::Primitive(crate::compose::Primitive::Seabed { .. }) => crate::plants::PlantField::new(&o.plants).map(Arc::new),
+                    Shape::Primitive(crate::compose::Primitive::Seabed { phase, .. }) => crate::plants::PlantField::on(&o.plants, crate::compose::SEABED_KIND, 1.0, *phase).map(Arc::new),
+                    Shape::Primitive(crate::compose::Primitive::Landscape { phase, .. }) => {
+                        let size = if o.material.own { o.material.pattern_size } else { 1.0 };
+                        crate::plants::PlantField::on(&o.plants, crate::compose::LANDSCAPE_KIND, size, *phase).map(Arc::new)
+                    }
                     _ => None,
                 },
             });
@@ -1060,7 +1064,7 @@ impl Evaluator<'_> {
                 }
                 ObjectShape::Primitive(kind, a) => {
                     let mut d = crate::compose::primitive_distance(*kind, *a, q);
-                    if let Some(h) = ob.plants.as_ref().and_then(|f| f.nearest(a, q, a[11], d, prog.plant_min_size(p, ob.scale))) {
+                    if let Some(h) = ob.plants.as_ref().and_then(|f| f.nearest(a, q, f.phase, d, prog.plant_min_size(p, ob.scale))) {
                         d = h.d;
                     }
                     (d * ob.scale, Orbit { dr: 1.0, escaped: true, ..Orbit::default() })

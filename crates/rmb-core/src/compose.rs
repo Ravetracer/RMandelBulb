@@ -245,6 +245,11 @@ pub enum Primitive {
         /// How steep the terrace risers are (0 = soft, 1 = cliffs).
         #[serde(default)]
         terrace_sharpness: f64,
+        /// Plants: swaying per second in animations, and the moment of the swaying.
+        #[serde(default = "seabed_sway_speed")]
+        sway_speed: f64,
+        #[serde(default)]
+        phase: f64,
     },
 }
 
@@ -372,7 +377,7 @@ impl Primitive {
             Primitive::HexPrism { radius, height } => p4([radius, height, 0.0, 0.0]),
             Primitive::TriPrism { side, height } => p4([side, height, 0.0, 0.0]),
             Primitive::Seabed { hills, hill_size, ripples, ripple_length, angle, rocks, rock_size, pebbles, seaweed, weed_height, sway, phase, .. } => p12([hills, hill_size, ripples, ripple_length, angle, rocks, rock_size, pebbles, seaweed, weed_height, sway, phase]),
-            Primitive::Landscape { height, size, detail, erosion, ridges, warp, seed, sea_level, sand, snow_line, rock_slope, snow, island, coast, terraces, terrace_sharpness } => {
+            Primitive::Landscape { height, size, detail, erosion, ridges, warp, seed, sea_level, sand, snow_line, rock_slope, snow, island, coast, terraces, terrace_sharpness, .. } => {
                 [height, size, detail, erosion, ridges, warp, seed, sea_level, sand, snow_line, rock_slope, snow, island, coast, terraces, terrace_sharpness]
             }
         }

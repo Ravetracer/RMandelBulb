@@ -976,8 +976,13 @@ fn landscape_distance(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>,
 
 // Mirrors landscape::landscape_color (a3: sand, snow line, rock slope, snow).
 fn landscape_color(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, q: vec3<f32>, size: f32) -> f32 {
+    return landscape_zone(a, a2, a3, a4, q, landscape_height(a, a2, a4, q.x, q.y), size).y;
+}
+
+// Mirrors landscape::landscape_zone: x the zone (0 sand, 1 grass, 2 rock, 3 snow), y the color
+// value, z the large-scale slope; h0 the ground height at q.
+fn landscape_zone(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, q: vec3<f32>, h0: f32, size: f32) -> vec3<f32> {
     let e = max(abs(a.y), 1.0e-6) * 0.01;
-    let h0 = landscape_height(a, a2, a4, q.x, q.y);
     let hx = landscape_height(a, a2, a4, q.x + e, q.y) - h0;
     let hy = landscape_height(a, a2, a4, q.x, q.y + e) - h0;
     let slope = length(vec2<f32>(hx, hy)) / e;
@@ -992,18 +997,18 @@ fn landscape_color(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, q:
     let rock = max(abs(a3.z), 1.0e-6);
     let snow = clamp(a3.w, 0.0, 1.0);
     if (snow > 0.0 && z > line - (n1 - 0.5) * 0.2 * height && slope < rock * (0.4 + 1.2 * snow) * (0.8 + 0.4 * n2)) {
-        return 0.82 + 0.16 * n2;
+        return vec3<f32>(3.0, 0.82 + 0.16 * n2, slope);
     }
     if (slope > rock * (0.8 + 0.4 * n1)) {
         let strata = 0.5 + 0.5 * sin((z / (height * 0.035) + 3.0 * n1) * 6.283185307179586);
-        return 0.55 + 0.2 * (0.35 * strata + 0.65 * n2);
+        return vec3<f32>(2.0, 0.55 + 0.2 * (0.35 * strata + 0.65 * n2), slope);
     }
     if (z < sea + sand * (0.6 + 0.8 * n1)) {
         let t = clamp((z - sea + sand) / (2.0 * sand + 1.0e-9), 0.0, 1.0);
-        return 0.02 + 0.16 * (0.7 * t + 0.3 * n2);
+        return vec3<f32>(0.0, 0.02 + 0.16 * (0.7 * t + 0.3 * n2), slope);
     }
     let t = clamp((z - sea) / max(line - sea, 1.0e-6), 0.0, 1.0);
-    return 0.25 + 0.25 * (0.55 * t + 0.45 * n1);
+    return vec3<f32>(1.0, 0.25 + 0.25 * (0.55 * t + 0.45 * n1), slope);
 }
 
 // Mirrors compose::ROCK_CELL and the other seabed part constants.
@@ -1193,7 +1198,8 @@ fn seabed_color(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, q: vec3<f32>, size: 
 // vols[j * MODEL_HEADER] and the offset of their blocks at + 1. A block (PLANT_BLOCK words):
 // cell, share, clumping, height, variation, sway, salt (i32), radius, top, nodes, node count,
 // segments, branch colors (root, top), leaf colors (root, top), the largest divisor of the
-// segments' bounds (PlantTemplate::norm). A segment: a, leaf (1),
+// segments' bounds (PlantTemplate::norm), reach (plant cover), and for landscapes zone bits
+// (u32), lowest and highest height above the sea, steepest slope (26..29). A segment: a, leaf (1),
 // b, ra, side, rb (12 words); nodes as the models' (8 words).
 const PLANT_COLOR: f32 = 100000.0;
 // Mirrors plants::PLANT_HEIGHT_MAX (f32 steps are 1/128 near PLANT_COLOR).
@@ -1321,11 +1327,27 @@ fn plant_lod(p: vec3<f32>, sc: f32) -> f32 {
 
 // Mirrors PlantField::nearest: x the distance bound (limit when nothing is nearer), y the
 // species, z 1 for a leaf, w the height up the plant (0..1).
-fn plant_de(j: u32, a: vec4<f32>, a2: vec4<f32>, q: vec3<f32>, phase: f32, limit: f32, min_size: f32) -> vec4<f32> {
+// Mirrors PlantField::nearest on a seabed (kind 10) or a landscape (kind 11; a3, a4 its
+// further parameters, zsize the pattern size of its zones).
+fn plant_de(j: u32, kind: u32, a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, zsize: f32, q: vec3<f32>, phase: f32, limit: f32, min_size: f32) -> vec4<f32> {
     var best = vec4<f32>(limit, 0.0, 0.0, 0.0);
     let n = vols[j * MODEL_HEADER];
     let blocks = vols[j * MODEL_HEADER + 1u];
-    let ground_top = abs(a.x) + abs(a.z);
+    let land = kind == 11u;
+    var ground_top = abs(a.x) + abs(a.z);
+    // Mirrors PlantField::nearest's top_at: on land the highest ground within r sideways is
+    // at most the height below the point plus the steepest slope times r.
+    var steep = 1.0e30;
+    var hq = 0.0;
+    if (land) {
+        let b = landscape_bounds(a, a2, a4);
+        ground_top = b.y;
+        steep = b.x;
+        hq = landscape_height(a, a2, a4, q.x, q.y);
+    } else {
+        hq = ground_top;
+        steep = 0.0;
+    }
     for (var k = 0u; k < n; k++) {
         let s = blocks + k * PLANT_BLOCK;
         let c = vol_f(s);
@@ -1354,12 +1376,18 @@ fn plant_de(j: u32, a: vec4<f32>, a2: vec4<f32>, q: vec3<f32>, phase: f32, limit
         if (far < best.x) {
             best = vec4<f32>(far, f32(k), 0.0, 0.0);
         }
+        if (q.z - min(ground_top, hq + steep * 3.6 * c) - height * top >= best.x) {
+            continue;
+        }
         let reach_max = height * (radius + PLANT_SWAY * sway * top * top);
         for (var m = 0; m < 25; m++) {
             let i = ci + CELL_ORDER[m].x;
             let jj = cj + CELL_ORDER[m].y;
             // Mirrors PlantField::nearest: cells too far first, then the share, then the patches.
-            if (max(cell_gap(q.x, q.y, i, jj, c, 0.25, reach_max), above) >= best.x) {
+            let ox = abs(q.x - (f32(i) + 0.5) * c) + 0.25 * c;
+            let oy = abs(q.y - (f32(jj) + 0.5) * c) + 0.25 * c;
+            let up = q.z - min(ground_top, hq + steep * sqrt(ox * ox + oy * oy)) - height * top;
+            if (max(cell_gap(q.x, q.y, i, jj, c, 0.25, reach_max), up) >= best.x) {
                 continue;
             }
             let h0 = hash3(i, jj, salt);
@@ -1378,10 +1406,27 @@ fn plant_de(j: u32, a: vec4<f32>, a2: vec4<f32>, q: vec3<f32>, phase: f32, limit
             let dx = q.x - rx;
             let dy = q.y - ry;
             let reach = size * (radius + PLANT_SWAY * sway * top * top);
-            if (max(length(vec2<f32>(dx, dy)) - reach, q.z - ground_top - size * top) >= best.x) {
+            let side = length(vec2<f32>(dx, dy));
+            if (max(side - reach, q.z - min(ground_top, hq + steep * side) - size * top) >= best.x) {
                 continue;
             }
-            let gz = seabed_height(a, a2, rx, ry);
+            var gz = 0.0;
+            if (land) {
+                // On land: within the height range, on its zones, not too steep.
+                gz = landscape_height(a, a2, a4, rx, ry);
+                if (gz - a2.w < vol_f(s + 27u) || gz - a2.w > vol_f(s + 28u)) {
+                    continue;
+                }
+                let zones = vols[s + 26u];
+                if ((zones & 15u) != 15u || vol_f(s + 29u) < 1.0e8) {
+                    let zn = landscape_zone(a, a2, a3, a4, vec3<f32>(rx, ry, gz), gz, zsize);
+                    if ((zones & (1u << u32(zn.x))) == 0u || zn.z > vol_f(s + 29u)) {
+                        continue;
+                    }
+                }
+            } else {
+                gz = seabed_height(a, a2, rx, ry);
+            }
             let ang = hash3(i + 613 * 4, jj, salt) * 6.283185307179586;
             let sn = sin(ang);
             let cs = cos(ang);
@@ -3637,8 +3682,9 @@ fn color_value(h: Hit, n: vec3<f32>, pos: vec3<f32>) -> f32 {
             // Shader::color_value).
             if (PLANTS && ob.misc.w < 1.5 && vols[(o.obj - 1u) * MODEL_HEADER] > 0u) {
                 let q = obj_local(o.obj - 1u, pos);
-                let ground = seabed_distance(ob.prim, ob.prim2, ob.prim3, q);
-                let ph = plant_de(o.obj - 1u, ob.prim, ob.prim2, q, ob.prim3.w, ground, plant_lod(pos, ob.inv0.w));
+                let kind = u32(ob.frac.x);
+                let ground = prim_de(kind, ob.prim, ob.prim2, ob.prim3, ob.julia, q);
+                let ph = plant_de(o.obj - 1u, kind, ob.prim, ob.prim2, ob.prim3, ob.julia, ob.mat2.z, q, ob.comb.x, ground, plant_lod(pos, ob.inv0.w));
                 if (ph.x < ground) {
                     return PLANT_COLOR + 2.0 * f32((o.obj - 1u) * PLANT_SPECIES + u32(ph.y)) + ph.z + min(ph.w, PLANT_HEIGHT_MAX);
                 }
