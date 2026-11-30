@@ -12,6 +12,8 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-11-30
+
 - Animation: while paused, the panels show and edit the current frame (the blended keyframe
   values at the playhead); changes show in the view at once. A changed frame offers **Key**,
   **Apply to all keys** (writes the changed settings, not the camera, into every keyframe,
