@@ -12,6 +12,8 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-11-30
+
 - Water: shore spray reworked. Instead of white balls, the waves now throw up see-through
   plumes of white water that fan out in jets, lean with the wind and thin out, with fine
   glinting drops around them. Bursts change place from wave to wave; the spray glows when the
