@@ -38,7 +38,9 @@ fn texel_dir(x: usize, y: usize, w: usize, h: usize) -> V3 {
 
 /// Whether the scene takes its ambient light from the sky's environment.
 pub fn active(scene: &crate::Scene) -> bool {
-    scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.sun_light && scene.sky.environment
+    scene.background.mode == crate::scene::BackgroundMode::Sky
+        && scene.sky.sun_light
+        && scene.sky.environment
 }
 
 /// The environment of the scene's sky (cached for the last sky and cloud frame values; the
@@ -76,7 +78,8 @@ pub fn bake(f: &SkyFrame, cf: Option<&CloudFrame>) -> SkyEnv {
             let air = crate::sky::air(f, d);
             let c = match cf {
                 Some(cf) => {
-                    let (keep, add) = crate::clouds::march(cf, V3::ZERO - cf.origin, d, f64::MAX, 0.5, air, &[]);
+                    let (keep, add) =
+                        crate::clouds::march(cf, V3::ZERO - cf.origin, d, f64::MAX, 0.5, air, &[]);
                     [0, 1, 2].map(|k| air[k] * keep + add[k])
                 }
                 None => air,
@@ -88,7 +91,9 @@ pub fn bake(f: &SkyFrame, cf: Option<&CloudFrame>) -> SkyEnv {
     let dirs: Vec<(V3, f64)> = (0..ENV_W * ENV_H)
         .map(|i| {
             let d = texel_dir(i % ENV_W, i / ENV_W, ENV_W, ENV_H);
-            let solid = (std::f64::consts::TAU / ENV_W as f64) * (std::f64::consts::PI / ENV_H as f64) * (1.0 - d.z * d.z).sqrt();
+            let solid = (std::f64::consts::TAU / ENV_W as f64)
+                * (std::f64::consts::PI / ENV_H as f64)
+                * (1.0 - d.z * d.z).sqrt();
             (d, solid)
         })
         .collect();
@@ -111,7 +116,10 @@ pub fn bake(f: &SkyFrame, cf: Option<&CloudFrame>) -> SkyEnv {
             sum.map(|s| (s / weight.max(1e-12)) as f32)
         })
         .collect();
-    SkyEnv { radiance, irradiance }
+    SkyEnv {
+        radiance,
+        irradiance,
+    }
 }
 
 /// Bilinear lookup of a `w` × `h` map in direction `d` (wraps around, clamps at the poles).
@@ -154,7 +162,9 @@ mod tests {
     fn a_uniform_sky_gives_its_own_radiance() {
         // Irradiance of a constant map equals the constant.
         let flat = vec![[0.5f32, 0.25, 1.0]; ENV_W * ENV_H];
-        let dirs: Vec<V3> = (0..ENV_W * ENV_H).map(|i| texel_dir(i % ENV_W, i / ENV_W, ENV_W, ENV_H)).collect();
+        let dirs: Vec<V3> = (0..ENV_W * ENV_H)
+            .map(|i| texel_dir(i % ENV_W, i / ENV_W, ENV_W, ENV_H))
+            .collect();
         let n = v3(0.3, -0.2, 0.9).normalize();
         let (mut s, mut w) = (0.0, 0.0);
         for d in &dirs {
@@ -168,7 +178,12 @@ mod tests {
 
     #[test]
     fn a_sunset_lights_more_from_the_sun_and_the_sky_from_above() {
-        let sky = Sky { hour: 19.0, latitude: 45.0, day: 172.0, ..Sky::default() };
+        let sky = Sky {
+            hour: 19.0,
+            latitude: 45.0,
+            day: 172.0,
+            ..Sky::default()
+        };
         let f = SkyFrame::new(&sky);
         let env = bake(&f, None);
         let toward = v3(f.sun.x, f.sun.y, 0.2).normalize();
@@ -176,9 +191,15 @@ mod tests {
         let lum = |c: [f64; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
         assert!(lum(irradiance(&env, toward)) > lum(irradiance(&env, away)) * 1.2);
         // By day: an upward face sees more sky than a downward one sees ground... and bluer.
-        let day = Sky { hour: 11.0, ..Sky::default() };
+        let day = Sky {
+            hour: 11.0,
+            ..Sky::default()
+        };
         let env = bake(&SkyFrame::new(&day), None);
-        let (up, down) = (irradiance(&env, v3(0.0, 0.0, 1.0)), irradiance(&env, v3(0.0, 0.0, -1.0)));
+        let (up, down) = (
+            irradiance(&env, v3(0.0, 0.0, 1.0)),
+            irradiance(&env, v3(0.0, 0.0, -1.0)),
+        );
         assert!(up[2] / up[0] > down[2] / down[0], "{up:?} {down:?}");
         // The radiance map matches the sky away from the sun disk.
         let d = v3(0.2, 0.5, 0.6).normalize();

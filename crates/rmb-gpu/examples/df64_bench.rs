@@ -33,8 +33,17 @@ fn main() {
     }
     let ctx = rmb_gpu::GpuContext::new_headless().expect("gpu");
     let device = &ctx.device;
-    let one = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&[1.0f32, 0.0, 0.0, 0.0]), usage: wgpu::BufferUsages::UNIFORM });
-    let out = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: threads as u64 * 8, usage: wgpu::BufferUsages::STORAGE, mapped_at_creation: false });
+    let one = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: None,
+        contents: bytemuck::cast_slice(&[1.0f32, 0.0, 0.0, 0.0]),
+        usage: wgpu::BufferUsages::UNIFORM,
+    });
+    let out = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: threads as u64 * 8,
+        usage: wgpu::BufferUsages::STORAGE,
+        mapped_at_creation: false,
+    });
     println!("{threads} threads x {rounds} rounds");
     let mut base = 0.0;
     for (label, op) in OPS {
@@ -43,14 +52,30 @@ fn main() {
              @compute @workgroup_size(64)\nfn main(@builtin(global_invocation_id) g: vec3<u32>) {{\n    dd_one = one.x;\n    let i = g.x;\n    var x = dd_add(dd_f(0.3 + f32(i % 4096u) * 1.0e-4), dd(0.0, 1.0e-9));\n    let b = dd_add(dd_f(1.1), dd(0.0, 3.0e-9));\n    var acc = dd_f(0.0);\n    for (var r = 0u; r < {rounds}u; r++) {{\n        let y = {op};\n        acc = dd_add(acc, y);\n        x = dd_add(dd_mulf(dd_sub(y, dd_f(floor(y.x))), 0.8), dd_f(0.2 + f32(r % 7u) * 0.01));\n    }}\n    outp[i] = acc;\n}}\n",
             rmb_gpu::codegen::DF64
         );
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(src.into()) });
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: None, layout: None, module: &module, entry_point: Some("main"), compilation_options: Default::default(), cache: None });
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some(label),
+            source: wgpu::ShaderSource::Wgsl(src.into()),
+        });
+        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: None,
+            layout: None,
+            module: &module,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &pipeline.get_bind_group_layout(0),
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: one.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: out.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: one.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: out.as_entire_binding(),
+                },
             ],
         });
         let run = || {

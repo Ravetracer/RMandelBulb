@@ -76,26 +76,45 @@ pub struct Driver {
 
 impl Default for Driver {
     fn default() -> Self {
-        Driver { enabled: true, path: String::new(), expression: "value".into() }
+        Driver {
+            enabled: true,
+            path: String::new(),
+            expression: "value".into(),
+        }
     }
 }
 
 impl Animation {
     /// Whether a driver reads the sound levels (`audio`, `bass`, `mid`, `treble`).
     pub fn drivers_use_audio(&self) -> bool {
-        self.drivers.iter().any(|d| d.enabled && ["audio", "bass", "mid", "treble"].iter().any(|v| uses_name(&d.expression, v)))
+        self.drivers.iter().any(|d| {
+            d.enabled
+                && ["audio", "bass", "mid", "treble"]
+                    .iter()
+                    .any(|v| uses_name(&d.expression, v))
+        })
     }
 
     /// Analyses the sound track for the drivers when they need it and the stored levels are
     /// missing or belong to another file (`base`: folder of the scene file). Returns whether it
     /// analysed.
-    pub fn ensure_audio_levels(&mut self, base: Option<&std::path::Path>, ffmpeg: &std::path::Path) -> Result<bool, String> {
+    pub fn ensure_audio_levels(
+        &mut self,
+        base: Option<&std::path::Path>,
+        ffmpeg: &std::path::Path,
+    ) -> Result<bool, String> {
         if !self.drivers_use_audio() {
             return Ok(false);
         }
-        let track = self.audio_track(0, base).ok_or("the drivers use the sound, but the animation has no sound file")?;
+        let track = self
+            .audio_track(0, base)
+            .ok_or("the drivers use the sound, but the animation has no sound file")?;
         let source = track.path.to_string_lossy().into_owned();
-        if self.audio_levels.as_ref().is_some_and(|l| l.source == source) {
+        if self
+            .audio_levels
+            .as_ref()
+            .is_some_and(|l| l.source == source)
+        {
             return Ok(false);
         }
         self.audio_levels = Some(crate::audio::analyse(&track.path, ffmpeg)?);
@@ -107,7 +126,9 @@ impl Animation {
 fn uses_name(expr: &str, name: &str) -> bool {
     let b = expr.as_bytes();
     let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_' || c == b'@' || c == b'.';
-    expr.match_indices(name).any(|(i, _)| (i == 0 || !word(b[i - 1])) && b.get(i + name.len()).is_none_or(|c| !word(*c)))
+    expr.match_indices(name).any(|(i, _)| {
+        (i == 0 || !word(b[i - 1])) && b.get(i + name.len()).is_none_or(|c| !word(*c))
+    })
 }
 
 /// Variables of a driver expression at one moment of the animation.
@@ -209,7 +230,13 @@ pub fn scene_changes(old: &Scene, new: &Scene, skip: &[&str]) -> Vec<SceneChange
             _ => {}
         }
     }
-    let strip = |s: &Scene| serde_json::to_value(Scene { animation: None, ..s.clone() }).unwrap_or(Value::Null);
+    let strip = |s: &Scene| {
+        serde_json::to_value(Scene {
+            animation: None,
+            ..s.clone()
+        })
+        .unwrap_or(Value::Null)
+    };
     let (a, b) = (strip(old), strip(new));
     let mut out = Vec::new();
     walk(&a, &b, &mut Vec::new(), &mut out);
@@ -220,14 +247,22 @@ pub fn scene_changes(old: &Scene, new: &Scene, skip: &[&str]) -> Vec<SceneChange
 /// Writes `changes` into `scene`. Returns how many could not be applied (the scene has no
 /// such place, e.g. fewer objects) or left the scene unreadable.
 pub fn apply_scene_changes(scene: &mut Scene, changes: &[SceneChange]) -> usize {
-    let Ok(mut v) = serde_json::to_value(Scene { animation: None, ..scene.clone() }) else { return changes.len() };
+    let Ok(mut v) = serde_json::to_value(Scene {
+        animation: None,
+        ..scene.clone()
+    }) else {
+        return changes.len();
+    };
     let mut failed = 0;
     for (path, value) in changes {
         let Some((last, parents)) = path.split_last() else {
             failed += 1;
             continue;
         };
-        let pointer: String = parents.iter().map(|p| format!("/{}", p.replace('~', "~0").replace('/', "~1"))).collect();
+        let pointer: String = parents
+            .iter()
+            .map(|p| format!("/{}", p.replace('~', "~0").replace('/', "~1")))
+            .collect();
         let Some(cur) = v.pointer_mut(&pointer) else {
             failed += 1;
             continue;
@@ -241,13 +276,15 @@ pub fn apply_scene_changes(scene: &mut Scene, changes: &[SceneChange]) -> usize 
                 m.remove(last);
                 true
             }
-            (Value::Array(a), Some(x)) => match last.parse::<usize>().ok().and_then(|i| a.get_mut(i)) {
-                Some(slot) => {
-                    *slot = x.clone();
-                    true
+            (Value::Array(a), Some(x)) => {
+                match last.parse::<usize>().ok().and_then(|i| a.get_mut(i)) {
+                    Some(slot) => {
+                        *slot = x.clone();
+                        true
+                    }
+                    None => false,
                 }
-                None => false,
-            },
+            }
             _ => false,
         };
         if !ok {
@@ -284,7 +321,11 @@ fn param_default(v: &Value, path: &str) -> Option<f64> {
         None => return None,
     };
     let f = crate::formula::find(&formula)?;
-    f.def.params.iter().find(|p| p.ident == ident).map(|p| p.default)
+    f.def
+        .params
+        .iter()
+        .find(|p| p.ident == ident)
+        .map(|p| p.default)
 }
 
 /// A driver with its parsed expression.
@@ -298,9 +339,15 @@ pub struct CompiledDriver {
 pub fn compile_drivers(drivers: &[Driver]) -> (Vec<CompiledDriver>, Vec<String>) {
     let mut out = Vec::new();
     let mut errors = Vec::new();
-    for d in drivers.iter().filter(|d| d.enabled && !d.path.trim().is_empty()) {
+    for d in drivers
+        .iter()
+        .filter(|d| d.enabled && !d.path.trim().is_empty())
+    {
         match crate::expr::Expr::parse(&d.expression) {
-            Ok(expr) => out.push(CompiledDriver { path: d.path.trim().to_string(), expr }),
+            Ok(expr) => out.push(CompiledDriver {
+                path: d.path.trim().to_string(),
+                expr,
+            }),
             Err(e) => errors.push(format!("{}: {e}", d.path)),
         }
     }
@@ -312,7 +359,11 @@ pub fn compile_drivers(drivers: &[Driver]) -> (Vec<CompiledDriver>, Vec<String>)
 /// `still_drivers` off, so it is never driven twice. Also the sky's sun written into light 1
 /// (`sky::sync_sun`) when that changes it. `None` when nothing applies.
 pub fn still_scene(scene: &Scene) -> Option<Scene> {
-    let Some(a) = scene.animation.as_ref().filter(|a| a.still_drivers && a.drivers.iter().any(|d| d.enabled)) else {
+    let Some(a) = scene
+        .animation
+        .as_ref()
+        .filter(|a| a.still_drivers && a.drivers.iter().any(|d| d.enabled))
+    else {
         if scene.background.mode != crate::scene::BackgroundMode::Sky || !scene.sky.sun_light {
             return None;
         }
@@ -320,12 +371,25 @@ pub fn still_scene(scene: &Scene) -> Option<Scene> {
         return crate::sky::sync_sun(&mut s).then_some(s);
     };
     let drivers = compile_drivers(&a.drivers).0;
-    let audio = a.audio_levels.as_ref().map_or([0.0; 4], |l| l.at(a.audio_offset_s.max(0.0)));
+    let audio = a
+        .audio_levels
+        .as_ref()
+        .map_or([0.0; 4], |l| l.at(a.audio_offset_s.max(0.0)));
     let mut s = scene.clone();
     if let Some(an) = s.animation.as_mut() {
         an.still_drivers = false;
     }
-    apply_drivers(&mut s, &drivers, DriverTime { frame: 0.0, frames: 1, fps: a.fps, key: 0.0, audio });
+    apply_drivers(
+        &mut s,
+        &drivers,
+        DriverTime {
+            frame: 0.0,
+            frames: 1,
+            fps: a.fps,
+            key: 0.0,
+            audio,
+        },
+    );
     crate::sky::sync_sun(&mut s);
     Some(s)
 }
@@ -336,7 +400,9 @@ pub fn apply_drivers(scene: &mut Scene, drivers: &[CompiledDriver], tm: DriverTi
     if drivers.is_empty() {
         return Vec::new();
     }
-    let Ok(mut v) = serde_json::to_value(&*scene) else { return vec!["the scene could not be read".into()] };
+    let Ok(mut v) = serde_json::to_value(&*scene) else {
+        return vec!["the scene could not be read".into()];
+    };
     let mut errors = Vec::new();
     let fps = tm.fps.max(1e-9);
     for d in drivers {
@@ -345,7 +411,11 @@ pub fn apply_drivers(scene: &mut Scene, drivers: &[CompiledDriver], tm: DriverTi
             "t" => Some(tm.frame / fps),
             "frame" => Some(tm.frame),
             "frames" => Some(tm.frames as f64),
-            "u" => Some(if tm.frames > 1 { tm.frame / (tm.frames - 1) as f64 } else { 0.0 }),
+            "u" => Some(if tm.frames > 1 {
+                tm.frame / (tm.frames - 1) as f64
+            } else {
+                0.0
+            }),
             "key" => Some(tm.key),
             "fps" => Some(fps),
             "audio" => Some(tm.audio[0]),
@@ -382,7 +452,9 @@ pub fn apply_drivers(scene: &mut Scene, drivers: &[CompiledDriver], tm: DriverTi
 pub fn drivable_values(scene: &Scene) -> Vec<(String, f64)> {
     let mut s = scene.clone();
     s.animation = None;
-    let Ok(v) = serde_json::to_value(&s) else { return Vec::new() };
+    let Ok(v) = serde_json::to_value(&s) else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     fn walk(v: &Value, path: &str, out: &mut Vec<(String, f64)>) {
         match v {
@@ -393,7 +465,15 @@ pub fn drivable_values(scene: &Scene) -> Vec<(String, f64)> {
                     if path.is_empty() && matches!(k.as_str(), "version" | "formulas" | "notes") {
                         continue;
                     }
-                    walk(c, &if path.is_empty() { k.clone() } else { format!("{path}.{k}") }, out);
+                    walk(
+                        c,
+                        &if path.is_empty() {
+                            k.clone()
+                        } else {
+                            format!("{path}.{k}")
+                        },
+                        out,
+                    );
                 }
             }
             Value::Array(a) => {
@@ -411,7 +491,10 @@ pub fn drivable_values(scene: &Scene) -> Vec<(String, f64)> {
             for p in &f.def.params {
                 let path = format!("fractal.slots.{i}.params.{}", p.ident);
                 if !out.iter().any(|(q, _)| *q == path) {
-                    out.push((path, slot.params.get(&p.ident).copied().unwrap_or(p.default)));
+                    out.push((
+                        path,
+                        slot.params.get(&p.ident).copied().unwrap_or(p.default),
+                    ));
                 }
             }
         }
@@ -447,13 +530,20 @@ impl Default for Animation {
 impl Animation {
     /// The sound track for a movie that starts at frame `from` (`base`: folder of the scene
     /// file, for relative paths).
-    pub fn audio_track(&self, from: usize, base: Option<&std::path::Path>) -> Option<crate::video::AudioTrack> {
+    pub fn audio_track(
+        &self,
+        from: usize,
+        base: Option<&std::path::Path>,
+    ) -> Option<crate::video::AudioTrack> {
         let p = self.audio.as_ref().filter(|p| !p.as_os_str().is_empty())?;
         let path = match base {
             Some(b) if p.is_relative() => b.join(p),
             _ => p.clone(),
         };
-        Some(crate::video::AudioTrack { path, start_s: self.audio_offset_s + from as f64 / self.fps.max(1e-9) })
+        Some(crate::video::AudioTrack {
+            path,
+            start_s: self.audio_offset_s + from as f64 / self.fps.max(1e-9),
+        })
     }
 }
 
@@ -471,7 +561,12 @@ pub struct Keyframe {
 
 impl Default for Keyframe {
     fn default() -> Self {
-        Keyframe { scene: Scene::default(), frames: 60, easing: Easing::Linear, time_s: None }
+        Keyframe {
+            scene: Scene::default(),
+            frames: 60,
+            easing: Easing::Linear,
+            time_s: None,
+        }
     }
 }
 
@@ -487,7 +582,12 @@ pub enum Easing {
 }
 
 impl Easing {
-    pub const ALL: [Easing; 4] = [Easing::Linear, Easing::Smooth, Easing::EaseIn, Easing::EaseOut];
+    pub const ALL: [Easing; 4] = [
+        Easing::Linear,
+        Easing::Smooth,
+        Easing::EaseIn,
+        Easing::EaseOut,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -551,7 +651,14 @@ pub struct CameraSmoothing {
 
 impl Default for CameraSmoothing {
     fn default() -> Self {
-        CameraSmoothing { on: false, position_s: 0.5, rotation_s: 0.8, look_ahead: 0.0, level_horizon: 0.0, bank: 0.0 }
+        CameraSmoothing {
+            on: false,
+            position_s: 0.5,
+            rotation_s: 0.8,
+            look_ahead: 0.0,
+            level_horizon: 0.0,
+            bank: 0.0,
+        }
     }
 }
 
@@ -566,7 +673,12 @@ pub struct CamSample {
 
 impl CamSample {
     pub fn of(scene: &Scene, t: f64) -> CamSample {
-        CamSample { t, pos: scene.camera.position, rot: scene.camera.orientation(), fov: scene.camera.fov }
+        CamSample {
+            t,
+            pos: scene.camera.position,
+            rot: scene.camera.orientation(),
+            fov: scene.camera.fov,
+        }
     }
 }
 
@@ -590,7 +702,8 @@ fn catmull_rom(p0: V3, p1: V3, p2: V3, p3: V3, t: f64) -> V3 {
     let t2 = t1 + k(p1, p2);
     let t3 = t2 + k(p2, p3);
     let s = t1 + (t2 - t1) * t;
-    let lerp = |a: V3, b: V3, ta: f64, tb: f64| a * ((tb - s) / (tb - ta)) + b * ((s - ta) / (tb - ta));
+    let lerp =
+        |a: V3, b: V3, ta: f64, tb: f64| a * ((tb - s) / (tb - ta)) + b * ((s - ta) / (tb - ta));
     let a1 = lerp(p0, p1, t0, t1);
     let a2 = lerp(p1, p2, t1, t2);
     let a3 = lerp(p2, p3, t2, t3);
@@ -604,10 +717,19 @@ fn monotone(v0: f64, v1: f64, v2: f64, v3: f64, t: f64) -> f64 {
     let d1 = v1 - v0;
     let d = v2 - v1;
     let d3 = v3 - v2;
-    let tangent = |a: f64, b: f64| if a * b <= 0.0 { 0.0 } else { 2.0 * a * b / (a + b) };
+    let tangent = |a: f64, b: f64| {
+        if a * b <= 0.0 {
+            0.0
+        } else {
+            2.0 * a * b / (a + b)
+        }
+    };
     let (m1, m2) = (tangent(d1, d), tangent(d, d3));
     let (t2, t3) = (t * t, t * t * t);
-    v1 * (2.0 * t3 - 3.0 * t2 + 1.0) + m1 * (t3 - 2.0 * t2 + t) + v2 * (-2.0 * t3 + 3.0 * t2) + m2 * (t3 - t2)
+    v1 * (2.0 * t3 - 3.0 * t2 + 1.0)
+        + m1 * (t3 - 2.0 * t2 + t)
+        + v2 * (-2.0 * t3 + 3.0 * t2)
+        + m2 * (t3 - t2)
 }
 
 /// Squad interpolation of orientations `q[i]` → `q[i+1]` (signs already made consistent).
@@ -644,7 +766,11 @@ struct CamSpline {
 
 impl CamSpline {
     fn new(pos: Vec<V3>, rot: Vec<Quat>, fov: Vec<f64>) -> CamSpline {
-        CamSpline { pos, rot: consistent(rot), fov }
+        CamSpline {
+            pos,
+            rot: consistent(rot),
+            fov,
+        }
     }
 
     fn keys(&self) -> usize {
@@ -655,7 +781,12 @@ impl CamSpline {
     fn at(&self, u: f64) -> FrameCam {
         let n = self.keys();
         if n == 1 {
-            return FrameCam { u: 0.0, pos: self.pos[0], rot: self.rot[0], fov: self.fov[0] };
+            return FrameCam {
+                u: 0.0,
+                pos: self.pos[0],
+                rot: self.rot[0],
+                fov: self.fov[0],
+            };
         }
         let u = u.clamp(0.0, (n - 1) as f64);
         let i = (u.floor() as usize).min(n - 2);
@@ -668,10 +799,23 @@ impl CamSpline {
             Some(c) => a * 3.0 - b * 3.0 + c,
             None => a * 2.0 - b,
         };
-        let p0 = if i == 0 { ext(p(0), p(1), (n > 2).then(|| p(2))) } else { p(ii - 1) };
-        let p3 = if i + 2 >= n { ext(p(ii + 1), p(ii), (n > 2).then(|| p(ii - 1))) } else { p(ii + 2) };
+        let p0 = if i == 0 {
+            ext(p(0), p(1), (n > 2).then(|| p(2)))
+        } else {
+            p(ii - 1)
+        };
+        let p3 = if i + 2 >= n {
+            ext(p(ii + 1), p(ii), (n > 2).then(|| p(ii - 1)))
+        } else {
+            p(ii + 2)
+        };
         let f = |k: isize| self.fov[k.clamp(0, n as isize - 1) as usize];
-        FrameCam { u, pos: catmull_rom(p0, p(ii), p(ii + 1), p3, t), rot: squad(&self.rot, i, t), fov: monotone(f(ii - 1), f(ii), f(ii + 1), f(ii + 2), t) }
+        FrameCam {
+            u,
+            pos: catmull_rom(p0, p(ii), p(ii + 1), p3, t),
+            rot: squad(&self.rot, i, t),
+            fov: monotone(f(ii - 1), f(ii), f(ii + 1), f(ii + 2), t),
+        }
     }
 }
 
@@ -679,7 +823,13 @@ impl CamSpline {
 // Blending the other parameters
 
 /// Scene fields interpolated on a log scale (they change by orders of magnitude).
-const LOG_FIELDS: [&str; 5] = ["march.max_distance", "march.near", "lighting.ao_radius", "dof.focus_distance", "fractal.bailout"];
+const LOG_FIELDS: [&str; 5] = [
+    "march.max_distance",
+    "march.near",
+    "lighting.ao_radius",
+    "dof.focus_distance",
+    "fractal.bailout",
+];
 
 fn same_shape(a: &Value, b: &Value) -> bool {
     match (a, b) {
@@ -700,19 +850,43 @@ fn blend(v0: &Value, v1: &Value, v2: &Value, v3: &Value, t: f64, path: &str) -> 
     match (v1, v2) {
         (Value::Number(a), Value::Number(b)) => {
             let g = |v: &Value| v.as_f64().unwrap_or(0.0);
-            let (x0, x1, x2, x3) = (g(v0), a.as_f64().unwrap_or(0.0), b.as_f64().unwrap_or(0.0), g(v3));
+            let (x0, x1, x2, x3) = (
+                g(v0),
+                a.as_f64().unwrap_or(0.0),
+                b.as_f64().unwrap_or(0.0),
+                g(v3),
+            );
             let log = LOG_FIELDS.contains(&path) && [x0, x1, x2, x3].iter().all(|x| *x > 0.0);
-            let r = if log { monotone(x0.ln(), x1.ln(), x2.ln(), x3.ln(), t).exp() } else { monotone(x0, x1, x2, x3, t) };
+            let r = if log {
+                monotone(x0.ln(), x1.ln(), x2.ln(), x3.ln(), t).exp()
+            } else {
+                monotone(x0, x1, x2, x3, t)
+            };
             if a.is_i64() || a.is_u64() {
                 let r = r.round();
-                if a.is_u64() && b.is_u64() { Value::from(r.max(0.0) as u64) } else { Value::from(r as i64) }
+                if a.is_u64() && b.is_u64() {
+                    Value::from(r.max(0.0) as u64)
+                } else {
+                    Value::from(r as i64)
+                }
             } else {
-                serde_json::Number::from_f64(r).map(Value::Number).unwrap_or_else(|| v1.clone())
+                serde_json::Number::from_f64(r)
+                    .map(Value::Number)
+                    .unwrap_or_else(|| v1.clone())
             }
         }
         (Value::Array(a), Value::Array(b)) => {
-            let el = |v: &Value, k: usize| v.as_array().and_then(|x| x.get(k)).cloned().unwrap_or(Value::Null);
-            Value::Array((0..a.len()).map(|k| blend(&el(v0, k), &a[k], &b[k], &el(v3, k), t, path)).collect())
+            let el = |v: &Value, k: usize| {
+                v.as_array()
+                    .and_then(|x| x.get(k))
+                    .cloned()
+                    .unwrap_or(Value::Null)
+            };
+            Value::Array(
+                (0..a.len())
+                    .map(|k| blend(&el(v0, k), &a[k], &b[k], &el(v3, k), t, path))
+                    .collect(),
+            )
         }
         (Value::Object(a), Value::Object(b)) => {
             let mut out = a.clone();
@@ -721,7 +895,11 @@ fn blend(v0: &Value, v1: &Value, v2: &Value, v3: &Value, t: f64, path: &str) -> 
                     continue;
                 }
                 let Some(vb) = b.get(key) else { continue };
-                let p = if path.is_empty() { key.clone() } else { format!("{path}.{key}") };
+                let p = if path.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{path}.{key}")
+                };
                 let n0 = v0.get(key).unwrap_or(va);
                 let n3 = v3.get(key).unwrap_or(vb);
                 out.insert(key.clone(), blend(n0, va, vb, n3, t, &p));
@@ -741,12 +919,19 @@ struct Surface {
 
 impl Surface {
     fn new(scenes: &[&Scene]) -> Surface {
-        Surface { progs: scenes.iter().map(|s| crate::Program::for_scene(s)).collect() }
+        Surface {
+            progs: scenes
+                .iter()
+                .map(|s| crate::Program::for_scene(s))
+                .collect(),
+        }
     }
 
     /// Distance from `p` to the fractal of key `k` (at least a tiny positive value).
     fn distance(&self, k: usize, p: V3) -> f64 {
-        let Some(prog) = self.progs.get(k.min(self.progs.len().saturating_sub(1))) else { return 1.0 };
+        let Some(prog) = self.progs.get(k.min(self.progs.len().saturating_sub(1))) else {
+            return 1.0;
+        };
         if prog.inside {
             return 1.0;
         }
@@ -761,13 +946,21 @@ impl Surface {
 // Smoothing helpers
 
 /// Zero-phase Gaussian low-pass of `v` (σ in samples); the ends are held by point reflection.
-fn gauss_smooth<T: Copy>(v: &[T], sigma: f64, zero: T, add: impl Fn(T, T, f64) -> T, reflect: impl Fn(T, T) -> T) -> Vec<T> {
+fn gauss_smooth<T: Copy>(
+    v: &[T],
+    sigma: f64,
+    zero: T,
+    add: impl Fn(T, T, f64) -> T,
+    reflect: impl Fn(T, T) -> T,
+) -> Vec<T> {
     let n = v.len();
     if n < 3 || sigma < 0.3 {
         return v.to_vec();
     }
     let r = (sigma * 3.0).ceil() as isize;
-    let w: Vec<f64> = (-r..=r).map(|k| (-(k * k) as f64 / (2.0 * sigma * sigma)).exp()).collect();
+    let w: Vec<f64> = (-r..=r)
+        .map(|k| (-(k * k) as f64 / (2.0 * sigma * sigma)).exp())
+        .collect();
     let get = |i: isize| -> T {
         if i < 0 {
             let k = (-i).min(n as isize - 1) as usize;
@@ -798,7 +991,12 @@ fn smooth_positions(p: &[V3], sigma: f64) -> Vec<V3> {
 /// Orientations smoothed in the tangent space of their neighbourhood (signs consistent).
 fn smooth_rotations(q: &[Quat], sigma: f64) -> Vec<Quat> {
     let q = consistent(q.to_vec());
-    let z = Quat { w: 0.0, x: 0.0, y: 0.0, z: 0.0 };
+    let z = Quat {
+        w: 0.0,
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+    };
     let reflect = |c: Quat, x: Quat| {
         let x = if c.dot(x) < 0.0 { x.negated() } else { x };
         c.times(Quat::exp(-c.conj().times(x).log()))
@@ -828,7 +1026,10 @@ pub struct AnimationPlan {
 /// drift of its second layer, "o1", "o1.b0": the first object's, "steam0..2", "shimmer").
 fn color_speeds(s: &Scene) -> BTreeMap<String, f64> {
     let mut out = BTreeMap::new();
-    let mut add = |name: String, rotation: f64, bands: &[crate::gradient::GlowBand], layers: &[crate::texture::TextureLayer]| {
+    let mut add = |name: String,
+                   rotation: f64,
+                   bands: &[crate::gradient::GlowBand],
+                   layers: &[crate::texture::TextureLayer]| {
         out.insert(name.clone(), rotation);
         for (i, b) in bands.iter().enumerate() {
             out.insert(format!("{name}.b{i}"), b.speed);
@@ -840,9 +1041,19 @@ fn color_speeds(s: &Scene) -> BTreeMap<String, f64> {
             }
         }
     };
-    add("m".into(), s.material.rotation, &s.material.bands, &s.material.layers);
+    add(
+        "m".into(),
+        s.material.rotation,
+        &s.material.bands,
+        &s.material.layers,
+    );
     for (k, o) in s.objects.iter().enumerate() {
-        add(format!("o{k}"), o.material.rotation, &o.material.bands, &o.material.layers);
+        add(
+            format!("o{k}"),
+            o.material.rotation,
+            &o.material.bands,
+            &o.material.layers,
+        );
     }
     for (k, v) in s.material.steam_drift.iter().enumerate() {
         out.insert(format!("steam{k}"), *v);
@@ -850,13 +1061,20 @@ fn color_speeds(s: &Scene) -> BTreeMap<String, f64> {
     out.insert("shimmer".into(), s.material.shimmer_speed);
     // Water waves move by their speed.
     for (k, o) in s.objects.iter().enumerate() {
-        if let crate::compose::Shape::Primitive(crate::compose::Primitive::Water { speed, .. }) = o.shape {
+        if let crate::compose::Shape::Primitive(crate::compose::Primitive::Water {
+            speed, ..
+        }) = o.shape
+        {
             out.insert(format!("o{k}.water"), speed);
             // The medium's clock (bubbles, particles) runs in seconds.
             out.insert(format!("o{k}.medium"), 1.0);
         }
         // Seaweed sways.
-        if let crate::compose::Shape::Primitive(crate::compose::Primitive::Seabed { sway_speed, .. } | crate::compose::Primitive::Landscape { sway_speed, .. }) = o.shape {
+        if let crate::compose::Shape::Primitive(
+            crate::compose::Primitive::Seabed { sway_speed, .. }
+            | crate::compose::Primitive::Landscape { sway_speed, .. },
+        ) = o.shape
+        {
             out.insert(format!("o{k}.seabed"), sway_speed);
         }
         if o.cover.active() {
@@ -898,7 +1116,11 @@ fn color_phases(keys: &[Scene], us: &[f64], fps: f64) -> Vec<BTreeMap<String, f6
         let i = (u.floor().max(0.0) as usize).min(n.saturating_sub(2));
         let t = (u - i as f64).clamp(0.0, 1.0);
         for (name, &a) in &speeds[i] {
-            let b = speeds.get(i + 1).and_then(|s| s.get(name)).copied().unwrap_or(a);
+            let b = speeds
+                .get(i + 1)
+                .and_then(|s| s.get(name))
+                .copied()
+                .unwrap_or(a);
             *acc.entry(name.clone()).or_insert(0.0) += (a + (b - a) * t) / fps;
         }
     }
@@ -907,14 +1129,20 @@ fn color_phases(keys: &[Scene], us: &[f64], fps: f64) -> Vec<BTreeMap<String, f6
 
 /// Turns the palettes and moves the glow bands of `s` by `phase`.
 fn apply_phases(s: &mut Scene, phase: &BTreeMap<String, f64>) {
-    let turn = |name: String, offset: &mut f64, bands: &mut [crate::gradient::GlowBand], layers: &mut [crate::texture::TextureLayer]| {
+    let turn = |name: String,
+                offset: &mut f64,
+                bands: &mut [crate::gradient::GlowBand],
+                layers: &mut [crate::texture::TextureLayer]| {
         *offset += phase.get(&name).copied().unwrap_or(0.0);
         for (i, b) in bands.iter_mut().enumerate() {
             b.pos += phase.get(&format!("{name}.b{i}")).copied().unwrap_or(0.0);
         }
         for (i, l) in layers.iter_mut().enumerate() {
             for (k, o) in l.offset.iter_mut().enumerate() {
-                *o += phase.get(&format!("{name}.l{i}.{k}")).copied().unwrap_or(0.0);
+                *o += phase
+                    .get(&format!("{name}.l{i}.{k}"))
+                    .copied()
+                    .unwrap_or(0.0);
             }
         }
     };
@@ -927,12 +1155,26 @@ fn apply_phases(s: &mut Scene, phase: &BTreeMap<String, f64>) {
     s.material.shimmer_phase += phase.get("shimmer").copied().unwrap_or(0.0);
     for (k, o) in s.objects.iter_mut().enumerate() {
         let m = &mut o.material;
-        turn(format!("o{k}"), &mut m.color_offset, &mut m.bands, &mut m.layers);
-        if let crate::compose::Shape::Primitive(crate::compose::Primitive::Water { phase: p, medium, .. }) = &mut o.shape {
+        turn(
+            format!("o{k}"),
+            &mut m.color_offset,
+            &mut m.bands,
+            &mut m.layers,
+        );
+        if let crate::compose::Shape::Primitive(crate::compose::Primitive::Water {
+            phase: p,
+            medium,
+            ..
+        }) = &mut o.shape
+        {
             *p += phase.get(&format!("o{k}.water")).copied().unwrap_or(0.0);
             medium.time += phase.get(&format!("o{k}.medium")).copied().unwrap_or(0.0);
         }
-        if let crate::compose::Shape::Primitive(crate::compose::Primitive::Seabed { phase: p, .. } | crate::compose::Primitive::Landscape { phase: p, .. }) = &mut o.shape {
+        if let crate::compose::Shape::Primitive(
+            crate::compose::Primitive::Seabed { phase: p, .. }
+            | crate::compose::Primitive::Landscape { phase: p, .. },
+        ) = &mut o.shape
+        {
             *p += phase.get(&format!("o{k}.seabed")).copied().unwrap_or(0.0);
         }
         o.cover.phase += phase.get(&format!("o{k}.plants")).copied().unwrap_or(0.0);
@@ -949,8 +1191,18 @@ impl AnimationPlan {
         if anim.keyframes.is_empty() {
             return Err("the animation has no keyframes".into());
         }
-        let keys: Vec<Scene> = anim.keyframes.iter().map(|k| Scene { animation: None, ..k.scene.clone() }).collect();
-        let values = keys.iter().map(|s| serde_json::to_value(s).map_err(|e| e.to_string())).collect::<Result<Vec<_>, _>>()?;
+        let keys: Vec<Scene> = anim
+            .keyframes
+            .iter()
+            .map(|k| Scene {
+                animation: None,
+                ..k.scene.clone()
+            })
+            .collect();
+        let values = keys
+            .iter()
+            .map(|s| serde_json::to_value(s).map_err(|e| e.to_string()))
+            .collect::<Result<Vec<_>, _>>()?;
         let spline = CamSpline::new(
             keys.iter().map(|s| s.camera.position).collect(),
             keys.iter().map(|s| s.camera.orientation()).collect(),
@@ -963,7 +1215,15 @@ impl AnimationPlan {
             cameraman(&mut frames, &anim.camera, fps, &keys);
         }
         let phases = color_phases(&keys, &us, fps);
-        Ok(AnimationPlan { values, keys, frames, fps, phases, drivers: compile_drivers(&anim.drivers).0, audio: anim.audio_levels.clone().map(|l| (l, anim.audio_offset_s)) })
+        Ok(AnimationPlan {
+            values,
+            keys,
+            frames,
+            fps,
+            phases,
+            drivers: compile_drivers(&anim.drivers).0,
+            audio: anim.audio_levels.clone().map(|l| (l, anim.audio_offset_s)),
+        })
     }
 
     pub fn frame_count(&self) -> usize {
@@ -990,7 +1250,11 @@ impl AnimationPlan {
                 self.frames
                     .iter()
                     .enumerate()
-                    .min_by(|a, b| (a.1.u - k as f64).abs().total_cmp(&(b.1.u - k as f64).abs()))
+                    .min_by(|a, b| {
+                        (a.1.u - k as f64)
+                            .abs()
+                            .total_cmp(&(b.1.u - k as f64).abs())
+                    })
                     .map(|(i, _)| i)
                     .unwrap_or(0)
             })
@@ -1014,9 +1278,18 @@ impl AnimationPlan {
         let f = (t.floor().max(0.0) as usize).min(n - 2);
         let a = t - f as f64;
         let (c0, c1) = (self.frames[f], self.frames[f + 1]);
-        let fc = FrameCam { u: c0.u + (c1.u - c0.u) * a, pos: c0.pos + (c1.pos - c0.pos) * a, rot: c0.rot.slerp(c1.rot, a), fov: c0.fov + (c1.fov - c0.fov) * a };
+        let fc = FrameCam {
+            u: c0.u + (c1.u - c0.u) * a,
+            pos: c0.pos + (c1.pos - c0.pos) * a,
+            rot: c0.rot.slerp(c1.rot, a),
+            fov: c0.fov + (c1.fov - c0.fov) * a,
+        };
         let phase = match (self.phases.get(f), self.phases.get(f + 1)) {
-            (Some(p0), Some(p1)) => Some(p0.iter().map(|(k, v0)| (k.clone(), v0 + (p1.get(k).copied().unwrap_or(*v0) - v0) * a)).collect()),
+            (Some(p0), Some(p1)) => Some(
+                p0.iter()
+                    .map(|(k, v0)| (k.clone(), v0 + (p1.get(k).copied().unwrap_or(*v0) - v0) * a))
+                    .collect(),
+            ),
             (p0, _) => p0.cloned(),
         };
         self.scene_of(fc, phase.as_ref(), t)
@@ -1038,7 +1311,10 @@ impl AnimationPlan {
     /// (possibly edited): what [`AnimationPlan::scene_at`] shows for that frame.
     pub fn finish_at(&self, base: &Scene, frame: usize) -> Scene {
         let f = frame.min(self.frames.len() - 1);
-        let mut scene = Scene { animation: None, ..base.clone() };
+        let mut scene = Scene {
+            animation: None,
+            ..base.clone()
+        };
         self.finish(&mut scene, self.frames[f].u, self.phases.get(f), f as f64);
         scene
     }
@@ -1081,8 +1357,21 @@ impl AnimationPlan {
         if let Some(p) = phase {
             apply_phases(scene, p);
         }
-        let audio = self.audio.as_ref().map_or([0.0; 4], |(l, off)| l.at(off + t / self.fps.max(1e-9)));
-        apply_drivers(scene, &self.drivers, DriverTime { frame: t, frames: self.frames.len(), fps: self.fps, key: u, audio });
+        let audio = self
+            .audio
+            .as_ref()
+            .map_or([0.0; 4], |(l, off)| l.at(off + t / self.fps.max(1e-9)));
+        apply_drivers(
+            scene,
+            &self.drivers,
+            DriverTime {
+                frame: t,
+                frames: self.frames.len(),
+                fps: self.fps,
+                key: u,
+                audio,
+            },
+        );
         self.wet_lens(scene, t);
         // The sun's light follows the animated time of day.
         crate::sky::sync_sun(scene);
@@ -1106,7 +1395,9 @@ impl AnimationPlan {
             return;
         }
         for o in &mut scene.objects {
-            if let crate::compose::Shape::Primitive(crate::compose::Primitive::Water { medium, .. }) = &mut o.shape
+            if let crate::compose::Shape::Primitive(crate::compose::Primitive::Water {
+                medium, ..
+            }) = &mut o.shape
                 && medium.see_through
             {
                 medium.lens_wet = medium.lens_wet.max(wet);
@@ -1158,7 +1449,13 @@ fn frame_params(anim: &Animation, spline: &CamSpline, keys: &[Scene], fps: f64) 
             let t0 = times[0];
             let duration = times[n - 1] - t0;
             let (u, s) = perceived_length(anim, spline, keys);
-            let s_key: Vec<f64> = (0..n).map(|k| s[u.iter().position(|x| *x >= k as f64 - 1e-9).unwrap_or(u.len() - 1)]).collect();
+            let s_key: Vec<f64> = (0..n)
+                .map(|k| {
+                    s[u.iter()
+                        .position(|x| *x >= k as f64 - 1e-9)
+                        .unwrap_or(u.len() - 1)]
+                })
+                .collect();
             let frames = (duration * fps).round().max(1.0) as usize + 1;
             // Path position per frame as flown (even within a segment), then a smoothed speed.
             let flown: Vec<f64> = (0..frames)
@@ -1196,10 +1493,24 @@ fn perceived_length(anim: &Animation, spline: &CamSpline, keys: &[Scene]) -> (Ve
     let count = (n - 1) * PER_KEY + 1;
     let us: Vec<f64> = (0..count).map(|i| i as f64 / PER_KEY as f64).collect();
     let cams: Vec<FrameCam> = us.iter().map(|u| spline.at(*u)).collect();
-    let surf = if anim.surface_relative { Some(Surface::new(&keys.iter().collect::<Vec<_>>())) } else { None };
-    let world: f64 = cams.windows(2).map(|w| (w[1].pos - w[0].pos).length()).sum::<f64>().max(1e-12);
+    let surf = if anim.surface_relative {
+        Some(Surface::new(&keys.iter().collect::<Vec<_>>()))
+    } else {
+        None
+    };
+    let world: f64 = cams
+        .windows(2)
+        .map(|w| (w[1].pos - w[0].pos).length())
+        .sum::<f64>()
+        .max(1e-12);
     let dist: Vec<f64> = match &surf {
-        Some(s) => smooth_scalar(&cams.iter().map(|c| s.distance(c.u.floor() as usize, c.pos)).collect::<Vec<_>>(), 3.0),
+        Some(s) => smooth_scalar(
+            &cams
+                .iter()
+                .map(|c| s.distance(c.u.floor() as usize, c.pos))
+                .collect::<Vec<_>>(),
+            3.0,
+        ),
         None => vec![world; cams.len()],
     };
     let mut s = vec![0.0];
@@ -1234,10 +1545,24 @@ fn invert(u: &[f64], s: &[f64], target: f64) -> f64 {
 fn ease_profile(frames: usize, len: f64, ein: f64, eout: f64, fps: f64) -> Vec<f64> {
     let total = len.max(1e-9);
     let (ein, eout) = (ein.clamp(0.0, total), eout.clamp(0.0, total));
-    let (ein, eout) = if ein + eout > total { (ein * total / (ein + eout), eout * total / (ein + eout)) } else { (ein, eout) };
+    let (ein, eout) = if ein + eout > total {
+        (ein * total / (ein + eout), eout * total / (ein + eout))
+    } else {
+        (ein, eout)
+    };
     let speed = |t: f64| {
-        let up = if ein > 0.0 && t < ein { let x = t / ein; x * x * (3.0 - 2.0 * x) } else { 1.0 };
-        let down = if eout > 0.0 && t > total - eout { let x = (total - t) / eout; x * x * (3.0 - 2.0 * x) } else { 1.0 };
+        let up = if ein > 0.0 && t < ein {
+            let x = t / ein;
+            x * x * (3.0 - 2.0 * x)
+        } else {
+            1.0
+        };
+        let down = if eout > 0.0 && t > total - eout {
+            let x = (total - t) / eout;
+            x * x * (3.0 - 2.0 * x)
+        } else {
+            1.0
+        };
         up.min(down)
     };
     // Integrate the speed finely, then normalize.
@@ -1249,7 +1574,9 @@ fn ease_profile(frames: usize, len: f64, ein: f64, eout: f64, fps: f64) -> Vec<f
         cum.push(cum[i] + speed(t) * dt);
     }
     let all = cum[steps].max(1e-300);
-    (0..frames).map(|f| cum[((f as f64 / fps / dt).round() as usize).min(steps)] / all).collect()
+    (0..frames)
+        .map(|f| cum[((f as f64 / fps / dt).round() as usize).min(steps)] / all)
+        .collect()
 }
 
 /// The cameraman pass on the frame cameras.
@@ -1258,8 +1585,14 @@ fn cameraman(frames: &mut [FrameCam], c: &CameraSmoothing, fps: f64, keys: &[Sce
     if n < 3 {
         return;
     }
-    let pos = smooth_positions(&frames.iter().map(|f| f.pos).collect::<Vec<_>>(), c.position_s * fps);
-    let rot = smooth_rotations(&frames.iter().map(|f| f.rot).collect::<Vec<_>>(), c.rotation_s * fps);
+    let pos = smooth_positions(
+        &frames.iter().map(|f| f.pos).collect::<Vec<_>>(),
+        c.position_s * fps,
+    );
+    let rot = smooth_rotations(
+        &frames.iter().map(|f| f.rot).collect::<Vec<_>>(),
+        c.rotation_s * fps,
+    );
     // Reference "up" for the horizon: the mean up axis of the keyframes.
     let mut world_up = V3::ZERO;
     for k in keys {
@@ -1267,7 +1600,9 @@ fn cameraman(frames: &mut [FrameCam], c: &CameraSmoothing, fps: f64, keys: &[Sce
     }
     let world_up = world_up.normalize();
     // Velocity (smoothed positions), for looking ahead and banking.
-    let vel: Vec<V3> = (0..n).map(|i| pos[(i + 1).min(n - 1)] - pos[i.saturating_sub(1)]).collect();
+    let vel: Vec<V3> = (0..n)
+        .map(|i| pos[(i + 1).min(n - 1)] - pos[i.saturating_sub(1)])
+        .collect();
     let mut out: Vec<Quat> = Vec::with_capacity(n);
     for i in 0..n {
         let mut q = rot[i];
@@ -1277,7 +1612,10 @@ fn cameraman(frames: &mut [FrameCam], c: &CameraSmoothing, fps: f64, keys: &[Sce
             let ra = fa.cross(u);
             if ra.length() > 1e-6 {
                 let ra = ra.normalize();
-                q = q.slerp(Quat::from_basis(ra, fa, ra.cross(fa).normalize()), c.look_ahead.clamp(0.0, 1.0));
+                q = q.slerp(
+                    Quat::from_basis(ra, fa, ra.cross(fa).normalize()),
+                    c.look_ahead.clamp(0.0, 1.0),
+                );
             }
         }
         if c.level_horizon > 0.0 {
@@ -1285,7 +1623,10 @@ fn cameraman(frames: &mut [FrameCam], c: &CameraSmoothing, fps: f64, keys: &[Sce
             let rl = f.cross(world_up);
             if rl.length() > 1e-6 {
                 let rl = rl.normalize();
-                q = q.slerp(Quat::from_basis(rl, f, rl.cross(f).normalize()), c.level_horizon.clamp(0.0, 1.0));
+                q = q.slerp(
+                    Quat::from_basis(rl, f, rl.cross(f).normalize()),
+                    c.level_horizon.clamp(0.0, 1.0),
+                );
             }
         }
         let _ = (r, f);
@@ -1300,7 +1641,10 @@ fn cameraman(frames: &mut [FrameCam], c: &CameraSmoothing, fps: f64, keys: &[Sce
         };
         let mut yaw: Vec<f64> = (0..n)
             .map(|i| {
-                let (a, b) = (heading(out[i.saturating_sub(1)]), heading(out[(i + 1).min(n - 1)]));
+                let (a, b) = (
+                    heading(out[i.saturating_sub(1)]),
+                    heading(out[(i + 1).min(n - 1)]),
+                );
                 let s = world_up.dot(a.cross(b));
                 let steps = ((i + 1).min(n - 1) - i.saturating_sub(1)).max(1) as f64;
                 s.atan2(a.dot(b)) * fps / steps
@@ -1327,7 +1671,12 @@ fn cameraman(frames: &mut [FrameCam], c: &CameraSmoothing, fps: f64, keys: &[Sce
 /// them stays within `tolerance` of the flight (position error relative to the distance to
 /// the surface, plus orientation error in radians). Keyframe scenes are `base` with the
 /// recorded camera.
-pub fn keyframes_from_flight(samples: &[CamSample], tolerance: f64, base: &Scene, fps: f64) -> Vec<Keyframe> {
+pub fn keyframes_from_flight(
+    samples: &[CamSample],
+    tolerance: f64,
+    base: &Scene,
+    fps: f64,
+) -> Vec<Keyframe> {
     if samples.is_empty() {
         return Vec::new();
     }
@@ -1341,16 +1690,27 @@ pub fn keyframes_from_flight(samples: &[CamSample], tolerance: f64, base: &Scene
     }
     let tol = tolerance.max(1e-6);
     loop {
-        let spline = CamSpline::new(keys.iter().map(|&k| samples[k].pos).collect(), keys.iter().map(|&k| rot[k]).collect(), keys.iter().map(|&k| samples[k].fov).collect());
+        let spline = CamSpline::new(
+            keys.iter().map(|&k| samples[k].pos).collect(),
+            keys.iter().map(|&k| rot[k]).collect(),
+            keys.iter().map(|&k| samples[k].fov).collect(),
+        );
         // Geometric error: distance to the nearest point of the segment's path and the
         // orientation there (the timing is the job of the animation's timing modes).
         const STEPS: usize = 48;
         let mut worst = (0.0, 0usize);
         for seg in 0..keys.len().saturating_sub(1) {
             let (a, b) = (keys[seg], keys[seg + 1]);
-            let path: Vec<FrameCam> = (0..=STEPS).map(|j| spline.at(seg as f64 + j as f64 / STEPS as f64)).collect();
+            let path: Vec<FrameCam> = (0..=STEPS)
+                .map(|j| spline.at(seg as f64 + j as f64 / STEPS as f64))
+                .collect();
             for (i, s) in samples.iter().enumerate().take(b).skip(a + 1) {
-                let (j, _) = path.iter().enumerate().map(|(j, c)| (j, (c.pos - s.pos).length())).min_by(|x, y| x.1.total_cmp(&y.1)).unwrap_or((0, 0.0));
+                let (j, _) = path
+                    .iter()
+                    .enumerate()
+                    .map(|(j, c)| (j, (c.pos - s.pos).length()))
+                    .min_by(|x, y| x.1.total_cmp(&y.1))
+                    .unwrap_or((0, 0.0));
                 // Refine on the two neighbouring pieces of the polyline.
                 let mut best = (path[j].pos, path[j].rot, (path[j].pos - s.pos).length());
                 for k in [j.saturating_sub(1), j] {
@@ -1382,12 +1742,20 @@ pub fn keyframes_from_flight(samples: &[CamSample], tolerance: f64, base: &Scene
         .enumerate()
         .map(|(j, &k)| {
             let s = &samples[k];
-            let mut scene = Scene { animation: None, ..base.clone() };
+            let mut scene = Scene {
+                animation: None,
+                ..base.clone()
+            };
             scene.camera.position = s.pos;
             scene.camera.set_orientation(s.rot);
             scene.camera.fov = s.fov;
             let next = keys.get(j + 1).map(|&n| samples[n].t).unwrap_or(s.t);
-            Keyframe { scene, frames: ((next - s.t) * fps).round().max(1.0) as u32, easing: Easing::Linear, time_s: Some(s.t - t0) }
+            Keyframe {
+                scene,
+                frames: ((next - s.t) * fps).round().max(1.0) as u32,
+                easing: Easing::Linear,
+                time_s: Some(s.t - t0),
+            }
         })
         .collect()
 }
@@ -1400,16 +1768,41 @@ mod tests {
     fn audio_drivers_follow_the_sound_levels() {
         let mut anim = Animation::default();
         for _ in 0..2 {
-            anim.keyframes.push(Keyframe { scene: Scene::default(), frames: 30, ..Default::default() });
+            anim.keyframes.push(Keyframe {
+                scene: Scene::default(),
+                frames: 30,
+                ..Default::default()
+            });
         }
         // Bass on during the first half second only (30 fps: frames 0-14).
-        let levels: Vec<[f32; 4]> = (0..100).map(|i| if i < 25 { [1.0, 1.0, 0.0, 0.0] } else { [0.0; 4] }).collect();
-        anim.audio_levels = Some(crate::audio::AudioLevels { source: "x".into(), rate: crate::audio::RATE, levels });
-        anim.drivers = vec![Driver { path: "fractal.slots.0.params.power".into(), expression: "value + 2 * bass".into(), ..Default::default() }];
+        let levels: Vec<[f32; 4]> = (0..100)
+            .map(|i| {
+                if i < 25 {
+                    [1.0, 1.0, 0.0, 0.0]
+                } else {
+                    [0.0; 4]
+                }
+            })
+            .collect();
+        anim.audio_levels = Some(crate::audio::AudioLevels {
+            source: "x".into(),
+            rate: crate::audio::RATE,
+            levels,
+        });
+        anim.drivers = vec![Driver {
+            path: "fractal.slots.0.params.power".into(),
+            expression: "value + 2 * bass".into(),
+            ..Default::default()
+        }];
         assert!(anim.drivers_use_audio());
         let plan = AnimationPlan::new(&anim).unwrap();
         let p = |f: usize| plan.scene_at(f).fractal.slots[0].params["power"];
-        assert!((p(5) - 10.0).abs() < 1e-6 && (p(20) - 8.0).abs() < 1e-6, "{} {}", p(5), p(20));
+        assert!(
+            (p(5) - 10.0).abs() < 1e-6 && (p(20) - 8.0).abs() < 1e-6,
+            "{} {}",
+            p(5),
+            p(20)
+        );
         // The sound offset shifts it: frame 0 now is 1 s into the sound (silent).
         anim.audio_offset_s = 1.0;
         let plan = AnimationPlan::new(&anim).unwrap();
@@ -1421,58 +1814,146 @@ mod tests {
     fn drivers_change_values_per_frame() {
         let mut anim = Animation::default();
         for _ in 0..2 {
-            anim.keyframes.push(Keyframe { scene: Scene::default(), frames: 10, ..Default::default() });
+            anim.keyframes.push(Keyframe {
+                scene: Scene::default(),
+                frames: 10,
+                ..Default::default()
+            });
         }
         anim.drivers = vec![
-            Driver { path: "camera.fov".into(), expression: "value + frame".into(), ..Default::default() },
+            Driver {
+                path: "camera.fov".into(),
+                expression: "value + frame".into(),
+                ..Default::default()
+            },
             // A formula parameter at its default (not in the scene's JSON).
-            Driver { path: "fractal.slots.0.params.power".into(), expression: "value + 0.5 * u".into(), ..Default::default() },
+            Driver {
+                path: "fractal.slots.0.params.power".into(),
+                expression: "value + 0.5 * u".into(),
+                ..Default::default()
+            },
             // Reads another driven value; integers stay integers.
-            Driver { path: "fractal.max_iterations".into(), expression: "@camera.fov / 4".into(), ..Default::default() },
-            Driver { path: "camera.fov".into(), expression: "1 +".into(), enabled: false },
+            Driver {
+                path: "fractal.max_iterations".into(),
+                expression: "@camera.fov / 4".into(),
+                ..Default::default()
+            },
+            Driver {
+                path: "camera.fov".into(),
+                expression: "1 +".into(),
+                enabled: false,
+            },
         ];
         let plan = AnimationPlan::new(&anim).unwrap();
         let (a, b) = (plan.scene_at(0), plan.scene_at(4));
         let fov0 = Scene::default().camera.fov;
-        assert!((a.camera.fov - fov0).abs() < 1e-9 && (b.camera.fov - fov0 - 4.0).abs() < 1e-9, "{} {}", a.camera.fov, b.camera.fov);
+        assert!(
+            (a.camera.fov - fov0).abs() < 1e-9 && (b.camera.fov - fov0 - 4.0).abs() < 1e-9,
+            "{} {}",
+            a.camera.fov,
+            b.camera.fov
+        );
         let last = plan.frame_count() - 1;
         let power = plan.scene_at(last).fractal.slots[0].params["power"];
         assert!((power - 8.5).abs() < 1e-9, "{power}");
-        assert_eq!(b.fractal.max_iterations, ((fov0 + 4.0) / 4.0).round() as u32);
-        let (_, errors) = compile_drivers(&[Driver { path: "x".into(), expression: "1 +".into(), ..Default::default() }]);
+        assert_eq!(
+            b.fractal.max_iterations,
+            ((fov0 + 4.0) / 4.0).round() as u32
+        );
+        let (_, errors) = compile_drivers(&[Driver {
+            path: "x".into(),
+            expression: "1 +".into(),
+            ..Default::default()
+        }]);
         assert_eq!(errors.len(), 1);
         let mut s = Scene::default();
-        let e = apply_drivers(&mut s, &compile_drivers(&[Driver { path: "no.such".into(), expression: "1".into(), ..Default::default() }]).0, DriverTime { frame: 0.0, frames: 1, fps: 30.0, key: 0.0, audio: [0.0; 4] });
+        let e = apply_drivers(
+            &mut s,
+            &compile_drivers(&[Driver {
+                path: "no.such".into(),
+                expression: "1".into(),
+                ..Default::default()
+            }])
+            .0,
+            DriverTime {
+                frame: 0.0,
+                frames: 1,
+                fps: 30.0,
+                key: 0.0,
+                audio: [0.0; 4],
+            },
+        );
         assert!(e[0].contains("no such value"), "{e:?}");
-        assert!(drivable_values(&Scene::default()).iter().any(|(p, _)| p == "fractal.slots.0.params.power"));
+        assert!(
+            drivable_values(&Scene::default())
+                .iter()
+                .any(|(p, _)| p == "fractal.slots.0.params.power")
+        );
     }
 
     #[test]
     fn water_waves_move_by_their_speed() {
         use crate::compose::{Primitive, SceneObject, Shape};
         let mut s = Scene::default();
-        s.objects.push(SceneObject { shape: Shape::Primitive(Primitive::water()), ..Default::default() });
-        let Shape::Primitive(Primitive::Water { speed, .. }) = s.objects[0].shape else { panic!() };
-        let anim = Animation { fps: 25.0, keyframes: vec![Keyframe { scene: s.clone(), frames: 50, ..Default::default() }, Keyframe { scene: s, frames: 50, ..Default::default() }], ..Default::default() };
+        s.objects.push(SceneObject {
+            shape: Shape::Primitive(Primitive::water()),
+            ..Default::default()
+        });
+        let Shape::Primitive(Primitive::Water { speed, .. }) = s.objects[0].shape else {
+            panic!()
+        };
+        let anim = Animation {
+            fps: 25.0,
+            keyframes: vec![
+                Keyframe {
+                    scene: s.clone(),
+                    frames: 50,
+                    ..Default::default()
+                },
+                Keyframe {
+                    scene: s,
+                    frames: 50,
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
         let plan = AnimationPlan::new(&anim).expect("plan");
         let phase = |f: usize| match plan.scene_at(f).objects[0].shape {
             Shape::Primitive(Primitive::Water { phase, .. }) => phase,
             _ => f64::NAN,
         };
-        assert!((phase(25) - phase(0) - speed).abs() < 1e-9, "{} {}", phase(0), phase(25));
+        assert!(
+            (phase(25) - phase(0) - speed).abs() < 1e-9,
+            "{} {}",
+            phase(0),
+            phase(25)
+        );
         // The medium's clock (bubbles, particles) runs in seconds.
         let time = |f: usize| match plan.scene_at(f).objects[0].shape {
             Shape::Primitive(Primitive::Water { medium, .. }) => medium.time,
             _ => f64::NAN,
         };
-        assert!((time(50) - time(0) - 2.0).abs() < 1e-9, "{} {}", time(0), time(50));
+        assert!(
+            (time(50) - time(0) - 2.0).abs() < 1e-9,
+            "{} {}",
+            time(0),
+            time(50)
+        );
     }
 
     #[test]
     fn still_drivers_apply_once_and_only_when_switched_on() {
         let mut s = Scene::default();
         let fov0 = s.camera.fov;
-        let mut a = Animation { drivers: vec![Driver { path: "camera.fov".into(), expression: "value + 5".into(), ..Default::default() }], ..Default::default() };
+        let mut a = Animation {
+            drivers: vec![Driver {
+                path: "camera.fov".into(),
+                expression: "value + 5".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
         s.animation = Some(a.clone());
         assert!(still_scene(&s).is_none(), "off by default");
         a.still_drivers = true;
@@ -1487,14 +1968,21 @@ mod tests {
         let mut s = Scene::default();
         s.camera.position = pos;
         s.camera.look_at(target, v3(0.0, 0.0, 1.0));
-        Keyframe { scene: s, frames: 30, ..Default::default() }
+        Keyframe {
+            scene: s,
+            frames: 30,
+            ..Default::default()
+        }
     }
 
     fn orbit_keys(n: usize) -> Vec<Keyframe> {
         (0..n)
             .map(|i| {
                 let a = i as f64 * 0.7;
-                key(v3(3.0 * a.cos(), 3.0 * a.sin(), 0.5 + 0.2 * i as f64), V3::ZERO)
+                key(
+                    v3(3.0 * a.cos(), 3.0 * a.sin(), 0.5 + 0.2 * i as f64),
+                    V3::ZERO,
+                )
             })
             .collect()
     }
@@ -1505,7 +1993,11 @@ mod tests {
         let q = s.camera.orientation();
         let mut c = s.camera.clone();
         c.set_orientation(q);
-        for (a, b) in [(c.right, s.camera.right), (c.up, s.camera.up), (c.forward, s.camera.forward)] {
+        for (a, b) in [
+            (c.right, s.camera.right),
+            (c.up, s.camera.up),
+            (c.forward, s.camera.forward),
+        ] {
             assert!((a - b).length() < 1e-9);
         }
     }
@@ -1515,11 +2007,18 @@ mod tests {
         let mut keys = orbit_keys(2);
         for k in &mut keys {
             k.scene.material.rotation = 0.5;
-            k.scene.material.bands = vec![crate::gradient::GlowBand { pos: 0.2, speed: -0.25, ..Default::default() }];
+            k.scene.material.bands = vec![crate::gradient::GlowBand {
+                pos: 0.2,
+                speed: -0.25,
+                ..Default::default()
+            }];
         }
         // The second key turns twice as fast: the speed blends linearly.
         keys[1].scene.material.rotation = 1.0;
-        let anim = Animation { keyframes: keys, ..Default::default() };
+        let anim = Animation {
+            keyframes: keys,
+            ..Default::default()
+        };
         let plan = AnimationPlan::new(&anim).unwrap();
         let fps = plan.fps();
         let last = plan.frame_count() - 1;
@@ -1529,7 +2028,11 @@ mod tests {
         let s = plan.scene_at(last);
         let secs = last as f64 / fps;
         // Average speed 0.75 turns per second over the whole time.
-        assert!((s.material.color_offset - 0.75 * secs).abs() < 0.02, "{}", s.material.color_offset);
+        assert!(
+            (s.material.color_offset - 0.75 * secs).abs() < 0.02,
+            "{}",
+            s.material.color_offset
+        );
         assert!((s.material.bands[0].pos - (0.2 - 0.25 * secs)).abs() < 1e-9);
     }
 
@@ -1537,9 +2040,16 @@ mod tests {
     fn texture_layers_drift_and_sub_frame_times_blend() {
         let mut keys = orbit_keys(2);
         for k in &mut keys {
-            k.scene.material.layers = vec![crate::texture::TextureLayer { offset: [0.5, 0.0, 0.0], drift: [0.0, 2.0, 0.0], ..Default::default() }];
+            k.scene.material.layers = vec![crate::texture::TextureLayer {
+                offset: [0.5, 0.0, 0.0],
+                drift: [0.0, 2.0, 0.0],
+                ..Default::default()
+            }];
         }
-        let anim = Animation { keyframes: keys, ..Default::default() };
+        let anim = Animation {
+            keyframes: keys,
+            ..Default::default()
+        };
         let plan = AnimationPlan::new(&anim).unwrap();
         let fps = plan.fps();
         let last = plan.frame_count() - 1;
@@ -1549,7 +2059,12 @@ mod tests {
         assert!((s.material.layers[0].offset[1] - 2.0 * secs).abs() < 1e-9);
         // Between two frames: halfway in the drift and on the camera path.
         let (a, b, m) = (plan.scene_at(3), plan.scene_at(4), plan.scene_at_time(3.5));
-        assert!((m.material.layers[0].offset[1] - 0.5 * (a.material.layers[0].offset[1] + b.material.layers[0].offset[1])).abs() < 1e-9);
+        assert!(
+            (m.material.layers[0].offset[1]
+                - 0.5 * (a.material.layers[0].offset[1] + b.material.layers[0].offset[1]))
+                .abs()
+                < 1e-9
+        );
         let mid = (a.camera.position + b.camera.position) * 0.5;
         assert!((m.camera.position - mid).length() < 1e-9);
         assert_eq!(plan.scene_at_time(3.0), a);
@@ -1562,7 +2077,10 @@ mod tests {
             k.scene.material.shimmer = 0.5;
             k.scene.material.shimmer_speed = 4.0;
         }
-        let anim = Animation { keyframes: keys, ..Default::default() };
+        let anim = Animation {
+            keyframes: keys,
+            ..Default::default()
+        };
         let plan = AnimationPlan::new(&anim).unwrap();
         let last = plan.frame_count() - 1;
         let secs = last as f64 / plan.fps();
@@ -1579,36 +2097,62 @@ mod tests {
 
     #[test]
     fn path_passes_through_keyframes() {
-        let anim = Animation { keyframes: orbit_keys(4), ..Default::default() };
+        let anim = Animation {
+            keyframes: orbit_keys(4),
+            ..Default::default()
+        };
         let plan = AnimationPlan::new(&anim).unwrap();
         assert_eq!(plan.frame_count(), 3 * 30 + 1);
         for (k, f) in plan.key_frames().into_iter().enumerate() {
             let c = plan.camera(f);
-            assert!((c.pos - anim.keyframes[k].scene.camera.position).length() < 1e-9, "key {k}");
+            assert!(
+                (c.pos - anim.keyframes[k].scene.camera.position).length() < 1e-9,
+                "key {k}"
+            );
             assert!(c.rot.angle_to(anim.keyframes[k].scene.camera.orientation()) < 1e-6);
         }
     }
 
     #[test]
     fn orientation_has_no_flips() {
-        let anim = Animation { keyframes: orbit_keys(6), ..Default::default() };
+        let anim = Animation {
+            keyframes: orbit_keys(6),
+            ..Default::default()
+        };
         let plan = AnimationPlan::new(&anim).unwrap();
-        let max_step = (1..plan.frame_count()).map(|i| plan.camera(i).rot.angle_to(plan.camera(i - 1).rot)).fold(0.0, f64::max);
+        let max_step = (1..plan.frame_count())
+            .map(|i| plan.camera(i).rot.angle_to(plan.camera(i - 1).rot))
+            .fold(0.0, f64::max);
         assert!(max_step < 0.1, "{max_step}");
     }
 
     #[test]
     fn steady_timing_keeps_the_pace() {
         // Keyframes at very uneven spacing: the frames must still move evenly.
-        let mut keys = vec![key(v3(3.0, 0.0, 0.0), V3::ZERO), key(v3(3.0, 0.3, 0.0), V3::ZERO), key(v3(3.0, 4.0, 0.0), V3::ZERO), key(v3(3.0, 4.2, 0.0), V3::ZERO)];
+        let mut keys = vec![
+            key(v3(3.0, 0.0, 0.0), V3::ZERO),
+            key(v3(3.0, 0.3, 0.0), V3::ZERO),
+            key(v3(3.0, 4.0, 0.0), V3::ZERO),
+            key(v3(3.0, 4.2, 0.0), V3::ZERO),
+        ];
         for k in &mut keys {
             k.scene.camera.forward = v3(-1.0, 0.0, 0.0);
             k.scene.camera.right = v3(0.0, 1.0, 0.0);
             k.scene.camera.up = v3(0.0, 0.0, 1.0);
         }
-        let anim = Animation { keyframes: keys, timing: Timing::Steady, length_s: 4.0, ease_in_s: 0.0, ease_out_s: 0.0, surface_relative: false, ..Default::default() };
+        let anim = Animation {
+            keyframes: keys,
+            timing: Timing::Steady,
+            length_s: 4.0,
+            ease_in_s: 0.0,
+            ease_out_s: 0.0,
+            surface_relative: false,
+            ..Default::default()
+        };
         let plan = AnimationPlan::new(&anim).unwrap();
-        let steps: Vec<f64> = (1..plan.frame_count()).map(|i| (plan.camera(i).pos - plan.camera(i - 1).pos).length()).collect();
+        let steps: Vec<f64> = (1..plan.frame_count())
+            .map(|i| (plan.camera(i).pos - plan.camera(i - 1).pos).length())
+            .collect();
         let mean = steps.iter().sum::<f64>() / steps.len() as f64;
         let spread = steps.iter().map(|s| (s - mean).abs()).fold(0.0, f64::max) / mean;
         assert!(spread < 0.05, "spread {spread}");
@@ -1624,13 +2168,20 @@ mod tests {
                 let mut c = base.camera.clone();
                 c.position = v3(3.0 * (0.3 * t).cos(), 3.0 * (0.3 * t).sin(), 1.0 + jitter);
                 c.look_at(v3(jitter * 3.0, 0.0, 0.0), v3(0.0, 0.0, 1.0));
-                CamSample { t, pos: c.position, rot: c.orientation(), fov: c.fov }
+                CamSample {
+                    t,
+                    pos: c.position,
+                    rot: c.orientation(),
+                    fov: c.fov,
+                }
             })
             .collect()
     }
 
     fn jerk(pos: &[V3]) -> f64 {
-        pos.windows(4).map(|w| (w[3] - w[2] * 3.0 + w[1] * 3.0 - w[0]).length()).sum()
+        pos.windows(4)
+            .map(|w| (w[3] - w[2] * 3.0 + w[1] * 3.0 - w[0]).length())
+            .sum()
     }
 
     #[test]
@@ -1643,17 +2194,36 @@ mod tests {
                 let mut sc = Scene::default();
                 sc.camera.position = s.pos;
                 sc.camera.set_orientation(s.rot);
-                Keyframe { scene: sc, frames: 5, time_s: Some(s.t), ..Default::default() }
+                Keyframe {
+                    scene: sc,
+                    frames: 5,
+                    time_s: Some(s.t),
+                    ..Default::default()
+                }
             })
             .collect();
-        let mut anim = Animation { keyframes: keys, timing: Timing::Recorded, speed_smoothing_s: 0.0, fps: 60.0, ..Default::default() };
+        let mut anim = Animation {
+            keyframes: keys,
+            timing: Timing::Recorded,
+            speed_smoothing_s: 0.0,
+            fps: 60.0,
+            ..Default::default()
+        };
         let raw = AnimationPlan::new(&anim).unwrap().path();
         anim.camera.on = true;
         let plan = AnimationPlan::new(&anim).unwrap();
         let smooth = plan.path();
         assert_eq!(raw.len(), smooth.len());
-        assert!(jerk(&smooth) < jerk(&raw) * 0.1, "{} vs {}", jerk(&smooth), jerk(&raw));
-        assert!((smooth[0] - raw[0]).length() < 1e-9 && (smooth[smooth.len() - 1] - raw[raw.len() - 1]).length() < 1e-9);
+        assert!(
+            jerk(&smooth) < jerk(&raw) * 0.1,
+            "{} vs {}",
+            jerk(&smooth),
+            jerk(&raw)
+        );
+        assert!(
+            (smooth[0] - raw[0]).length() < 1e-9
+                && (smooth[smooth.len() - 1] - raw[raw.len() - 1]).length() < 1e-9
+        );
     }
 
     #[test]
@@ -1667,12 +2237,26 @@ mod tests {
             k.time_s = Some(i as f64);
             keys.push(k);
         }
-        let anim = Animation { keyframes: keys, timing: Timing::Recorded, speed_smoothing_s: 1.5, surface_relative: false, ..Default::default() };
+        let anim = Animation {
+            keyframes: keys,
+            timing: Timing::Recorded,
+            speed_smoothing_s: 1.5,
+            surface_relative: false,
+            ..Default::default()
+        };
         let plan = AnimationPlan::new(&anim).unwrap();
-        let v: Vec<f64> = (1..plan.frame_count()).map(|i| (plan.camera(i).pos - plan.camera(i - 1).pos).length()).collect();
-        let max_change = v.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f64::max);
+        let v: Vec<f64> = (1..plan.frame_count())
+            .map(|i| (plan.camera(i).pos - plan.camera(i - 1).pos).length())
+            .collect();
+        let max_change = v
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f64::max);
         let mean = v.iter().sum::<f64>() / v.len() as f64;
-        assert!(max_change < mean * 0.1, "speed jumps by {max_change} (mean {mean})");
+        assert!(
+            max_change < mean * 0.1,
+            "speed jumps by {max_change} (mean {mean})"
+        );
     }
 
     #[test]
@@ -1683,20 +2267,34 @@ mod tests {
                 let mut c = Scene::default().camera;
                 c.position = v3(3.0 * (0.4 * t).cos(), 3.0 * (0.4 * t).sin(), 1.0);
                 c.look_at(V3::ZERO, v3(0.0, 0.0, 1.0));
-                CamSample { t, pos: c.position, rot: c.orientation(), fov: c.fov }
+                CamSample {
+                    t,
+                    pos: c.position,
+                    rot: c.orientation(),
+                    fov: c.fov,
+                }
             })
             .collect();
         let keys = keyframes_from_flight(&flight, 0.01, &Scene::default(), 30.0);
         assert!(keys.len() >= 2 && keys.len() < 20, "{} keys", keys.len());
         assert_eq!(keys[0].time_s, Some(0.0));
-        let anim = Animation { keyframes: keys, timing: Timing::Recorded, speed_smoothing_s: 0.0, fps: 60.0, ..Default::default() };
+        let anim = Animation {
+            keyframes: keys,
+            timing: Timing::Recorded,
+            speed_smoothing_s: 0.0,
+            fps: 60.0,
+            ..Default::default()
+        };
         let plan = AnimationPlan::new(&anim).unwrap();
         assert_eq!(plan.frame_count(), 300);
         // Every recorded position lies close to the path.
         let surf = Surface::new(&[&Scene::default()]);
         let path = plan.path();
         for s in &flight {
-            let d = path.iter().map(|p| (*p - s.pos).length()).fold(f64::MAX, f64::min);
+            let d = path
+                .iter()
+                .map(|p| (*p - s.pos).length())
+                .fold(f64::MAX, f64::min);
             assert!(d / surf.distance(0, s.pos) < 0.02, "{d}");
         }
     }
@@ -1712,7 +2310,10 @@ mod tests {
         a.scene.fractal.inside = false;
         b.scene.fractal.inside = true;
         a.frames = 10;
-        let anim = Animation { keyframes: vec![a, b], ..Default::default() };
+        let anim = Animation {
+            keyframes: vec![a, b],
+            ..Default::default()
+        };
         let plan = AnimationPlan::new(&anim).unwrap();
         let mid = plan.scene_at(5);
         assert!((mid.lighting.ambient - 0.4).abs() < 1e-9);
@@ -1726,31 +2327,57 @@ mod tests {
         use crate::compose::{Primitive, SceneObject, Shape};
         let mut a = key(v3(3.0, 0.0, 0.0), V3::ZERO);
         let mut b = key(v3(0.0, 3.0, 0.0), V3::ZERO);
-        a.scene.objects.push(SceneObject { shape: Shape::Primitive(Primitive::water()), ..Default::default() });
+        a.scene.objects.push(SceneObject {
+            shape: Shape::Primitive(Primitive::water()),
+            ..Default::default()
+        });
         b.scene.objects = a.scene.objects.clone();
         a.scene.lighting.ambient = 0.2;
         b.scene.lighting.ambient = 0.6;
         a.frames = 10;
-        let mut anim = Animation { keyframes: vec![a, b], ..Default::default() };
-        anim.drivers = vec![Driver { path: "lighting.ambient".into(), expression: "value + 0.01 * frame".into(), ..Default::default() }];
+        let mut anim = Animation {
+            keyframes: vec![a, b],
+            ..Default::default()
+        };
+        anim.drivers = vec![Driver {
+            path: "lighting.ambient".into(),
+            expression: "value + 0.01 * frame".into(),
+            ..Default::default()
+        }];
         let plan = AnimationPlan::new(&anim).unwrap();
         for f in [0, 3, 5, 10, 11] {
             let (mut whole, mut parts) = (plan.scene_at(f), plan.finish_at(&plan.base_at(f), f));
-            assert!((whole.camera.position - parts.camera.position).length() < 1e-9, "frame {f}");
+            assert!(
+                (whole.camera.position - parts.camera.position).length() < 1e-9,
+                "frame {f}"
+            );
             whole.camera = parts.camera.clone();
             parts.camera = whole.camera.clone();
-            assert_eq!(serde_json::to_value(&whole).unwrap(), serde_json::to_value(&parts).unwrap(), "frame {f}");
+            assert_eq!(
+                serde_json::to_value(&whole).unwrap(),
+                serde_json::to_value(&parts).unwrap(),
+                "frame {f}"
+            );
         }
         // The base has no effects: no driver, no wave phase.
         assert!((plan.base_at(5).lighting.ambient - 0.4).abs() < 1e-9);
-        assert_eq!(plan.base_at(10), Scene { animation: None, ..anim.keyframes[1].scene.clone() });
+        assert_eq!(
+            plan.base_at(10),
+            Scene {
+                animation: None,
+                ..anim.keyframes[1].scene.clone()
+            }
+        );
     }
 
     #[test]
     fn scene_changes_carry_over_to_other_scenes() {
         use crate::compose::{Primitive, SceneObject, Shape};
         let mut old = Scene::default();
-        old.objects.push(SceneObject { shape: Shape::Primitive(Primitive::water()), ..Default::default() });
+        old.objects.push(SceneObject {
+            shape: Shape::Primitive(Primitive::water()),
+            ..Default::default()
+        });
         let mut new = old.clone();
         new.objects[0].transform.position.z += 0.5;
         new.camera.position.x += 1.0;
@@ -1762,9 +2389,15 @@ mod tests {
         other.camera.position.y = 7.0;
         other.lighting.ambient = 0.9;
         assert_eq!(apply_scene_changes(&mut other, &changes), 0);
-        assert!((other.objects[0].transform.position.z - new.objects[0].transform.position.z).abs() < 1e-12);
+        assert!(
+            (other.objects[0].transform.position.z - new.objects[0].transform.position.z).abs()
+                < 1e-12
+        );
         assert_eq!(other.fractal.slots[0].params["power"], 3.0);
-        assert_eq!((other.camera.position.y, other.lighting.ambient), (7.0, 0.9));
+        assert_eq!(
+            (other.camera.position.y, other.lighting.ambient),
+            (7.0, 0.9)
+        );
         // Back to the default: the key is removed again.
         let back = scene_changes(&new, &old, &["camera"]);
         assert_eq!(apply_scene_changes(&mut other, &back), 0);

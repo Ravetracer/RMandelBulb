@@ -137,6 +137,9 @@ struct U {
     // [5] haze light, w: splashes; [6] mist, base, falloff height, snow slope; [7] mist
     // light, w: ripple cell; [8] snow color, w: time; [9] origin (deep zoom).
     weather: array<vec4<f32>, 10>,
+    // Water spray light (render::SprayLight): [0] ambient, [1] direction toward the light, w
+    // its index (-1 none), [2] light color.
+    spray: array<vec4<f32>, 3>,
 }
 
 @group(0) @binding(0) var<uniform> u: U;
@@ -186,6 +189,8 @@ struct Orbit {
     shore: f32,
     // A baked plant forms the surface: its color value (Orbit::plant; 0 none).
     pc: f32,
+    // The distance to everything but the water (world units; Orbit::dry).
+    dry: f32,
 }
 
 // A composed object (rmb-core compose.rs, filled by renderer.rs).
@@ -1794,7 +1799,7 @@ fn water_height(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, x: f32, y: f32, s: f
 
 // Mirrors compose::water_distance.
 fn water_distance(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, q: vec3<f32>, s: f32) -> f32 {
-    return min(water_body_distance(a, a2, a3, q, s), water_spray(a, a3, q, s));
+    return water_body_distance(a, a2, a3, q, s);
 }
 
 // Mirrors compose::water_body_distance.
@@ -1824,70 +1829,103 @@ fn water_body_distance(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, q: vec3<f32>,
     return d;
 }
 
-// Mirrors compose::water_spray_drift: xy the offset, zw the drift velocity.
-fn water_spray_drift(a: vec4<f32>, x: f32, y: f32, drift: f32) -> vec4<f32> {
+// Mirrors compose::water_spray_drift.
+fn water_spray_drift(a: vec4<f32>, x: f32, y: f32, drift: f32) -> vec2<f32> {
     let len = max(a.y, 1.0e-6);
     let g = vec2<f32>(x, y) / (len * 1.5);
     let ang = radians(a.w) + (water_noise(g.x + 13.1, g.y + 7.7) * 2.0 - 1.0) * 2.5;
     let far = drift * (0.4 + 0.6 * water_noise(g.x + 2.9, g.y + 21.4));
     let cycle = (water_shore_phase(a, x, y) - 1.5707963267948966) / 6.283185307179586;
     let c = cycle - floor(cycle);
-    let t = select((1.0 - c) / 0.35, c / 0.65, c < 0.65);
-    let dir = vec2<f32>(cos(ang), sin(ang));
-    return vec4<f32>(dir * far * t, dir * far / 0.65);
+    let t = select((1.0 - c) / 0.25, c / 0.75, c < 0.75);
+    return vec2<f32>(cos(ang), sin(ang)) * far * t;
 }
 
-// Mirrors compose::water_spray.
-fn water_spray(a: vec4<f32>, a3: vec4<f32>, q: vec3<f32>, s: f32) -> f32 {
+// Mirrors compose::water_spray_lean.
+fn water_spray_lean(z: f32, top: f32) -> f32 {
+    return 0.3 + 0.7 * clamp(z / top, 0.0, 1.0);
+}
+
+// Mirrors compose::water_spray_burst.
+fn water_spray_burst(len: f32, amount: f32, x: f32, y: f32, wave: f32) -> f32 {
+    let n = water_noise(x / (len * 0.2) + 37.3 * wave, y / (len * 0.2) + 11.9 * wave);
+    let th = 0.7 - 0.12 * amount;
+    return clamp((n - th) / (1.0 - th), 0.0, 1.0);
+}
+
+// Mirrors compose::water_plume_cell.
+fn water_plume_cell(a: vec4<f32>, a3: vec4<f32>) -> f32 {
+    return max(a.y, 1.0e-6) * 0.12 * max(clamp(a3.z, 0.2, 3.0), 1.0);
+}
+
+// Mirrors compose::water_spray_gap.
+fn water_spray_gap(a: vec4<f32>, a3: vec4<f32>, q: vec3<f32>, s: f32) -> f32 {
+    let amp = max(abs(a.x), 1.0e-9);
+    let len = max(a.y, 1.0e-6);
+    if (a3.y <= 0.0 || a3.x <= 0.0) {
+        return 1.0e30;
+    }
+    let top = amp * 5.0 * clamp(a3.y, 0.0, 2.0);
+    return max(max(max(s - len * 0.25, q.z - top), -1.5 * amp - q.z), 0.0);
+}
+
+// Mirrors compose::water_spray_density.
+fn water_spray_density(a: vec4<f32>, a3: vec4<f32>, q: vec3<f32>, s: f32) -> f32 {
     let amp = max(abs(a.x), 1.0e-9);
     let len = max(a.y, 1.0e-6);
     let amount = clamp(a3.y, 0.0, 2.0);
-    if (amount <= 0.0 || a3.x <= 0.0) {
-        return 1.0e30;
-    }
-    let size = clamp(a3.z, 0.2, 3.0);
-    let vary = clamp(a3.w, 0.0, 1.0);
     let range = len * 0.25;
-    let top = amp * 3.0 * amount;
-    let cell = amp * 0.6 * max(size, 1.0);
-    let r0 = amp * 0.07 * size;
-    let drift = top * 0.6;
-    let outside = max(s - range - drift, q.z - top - r0);
-    if (outside >= cell * 1.6) {
-        return outside;
+    let top = amp * 5.0 * amount;
+    if (amount <= 0.0 || a3.x <= 0.0 || s >= range || q.z > top || q.z < -1.5 * amp) {
+        return 0.0;
     }
-    let w = water_spray_drift(a, q.x, q.y, drift);
-    let p = vec3<f32>(q.xy - w.xy, q.z);
-    let fc = floor(p.xy / cell);
-    let margin = cell * 0.1;
-    var d = cell * 1.5 - max(abs(p.x - (fc.x + 0.5) * cell), abs(p.y - (fc.y + 0.5) * cell)) + margin;
-    let fall0 = clamp(1.0 - s / range, 0.0, 1.0);
-    let fall = fall0 * fall0;
-    let lip = 1.0 + 2.0 * r0 / range;
+    let cell = water_plume_cell(a, a3);
+    let w = water_spray_drift(a, q.x, q.y, top * 0.6);
+    let pp = q.xy - w * water_spray_lean(q.z, top);
+    let fc = floor(pp / cell);
+    let z = max(q.z, 0.0);
+    var dens = 0.0;
     for (var k = 0; k < 9; k++) {
         let i = i32(fc.x) + k % 3 - 1;
         let j = i32(fc.y) + k / 3 - 1;
-        if (hash3(i, j, 31) > 0.55 * min(amount, 1.0)) {
-            continue;
-        }
-        let cx = (f32(i) + 0.5) * cell;
-        let cy = (f32(j) + 0.5) * cell;
+        let cx = (f32(i) + 0.25 + 0.5 * hash3(i, j, 90)) * cell;
+        let cy = (f32(j) + 0.25 + 0.5 * hash3(i, j, 91)) * cell;
         let cycle = (water_shore_phase(a, cx, cy) - 1.5707963267948966) / 6.283185307179586;
-        let u = (cycle - floor(cycle) - 0.15 * hash3(i, j, 32)) / 0.5;
+        let wave = floor(cycle);
+        let u = (cycle - wave - 0.1 * hash3(i, j, 92)) / 0.45;
         if (u < 0.0 || u >= 1.0) {
             continue;
         }
-        let reach = cell * 0.5 - r0 - margin;
-        let height = top * (0.35 + 0.65 * hash3(i, j, 35));
-        let c = vec3<f32>(cx + (hash3(i, j, 33) * 2.0 - 1.0) * reach, cy + (hash3(i, j, 34) * 2.0 - 1.0) * reach, height * 4.0 * u * (1.0 - u));
-        let r = r0 * (1.0 - vary * hash3(i, j, 36)) * (1.0 - 0.5 * u) * fall;
-        let v = normalize(vec3<f32>(w.zw, height * 4.0 * (1.0 - 2.0 * u) / 0.5));
-        let stretch = 1.0 + 1.2 * abs(1.0 - 2.0 * u);
-        let e0 = p - c;
-        let e = e0 - v * (dot(e0, v) * (1.0 - 1.0 / stretch));
-        d = min(d, (length(e) - r) / lip);
+        let burst = max((water_spray_burst(len, amount, cx, cy, wave) - 0.1) / 0.9, 0.0);
+        if (burst <= 0.0) {
+            continue;
+        }
+        let rise0 = 1.0 - min(u / 0.3, 1.0);
+        let height = top * (0.5 + 0.5 * burst) * (0.75 + 0.25 * hash3(i, j, 93)) * (1.0 - rise0 * rise0);
+        if (z >= height) {
+            continue;
+        }
+        let zr = z / max(height, 1.0e-9);
+        let r = cell * (0.2 + 0.45 * u) * (0.5 + 0.8 * zr) * (0.6 + 0.4 * burst);
+        let dx = pp.x - cx;
+        let dy = pp.y - cy;
+        let e = (dx * dx + dy * dy) / (r * r);
+        if (e >= 4.0) {
+            continue;
+        }
+        let cr = 0.25 * cell / r;
+        let core = cr * cr * 40.0 / cell;
+        let fade = (1.0 - u) * sqrt(1.0 - u) * min(u / 0.05, 1.0);
+        let d0 = burst * fade * core * exp(-e) * (1.0 - zr * zr) * sqrt(1.0 - zr);
+        let dz = q.z + amp;
+        let dist = max(sqrt(dx * dx + dy * dy + dz * dz), 1.0e-9);
+        let g = vec3<f32>(dx / dist * 14.0 + 17.0 * hash3(i, j, 94), dy / dist * 14.0 + 17.0 * hash3(i, j, 95), dist / (cell * 0.6) - 3.0 * u);
+        let n = 0.65 * value_noise(g) + 0.35 * value_noise(g * 2.3 + vec3<f32>(5.1));
+        let t = clamp((n - 0.3) / 0.4, 0.0, 1.0);
+        dens += d0 * 2.0 * t * t * (3.0 - 2.0 * t);
     }
-    return max(d / (1.0 + drift / len * 6.0), outside);
+    let near = 1.0 - s / range;
+    return dens * near * near * min(amount, 1.5);
 }
 
 // Mirrors compose::water_fresnel.
@@ -1926,9 +1964,6 @@ fn water_look(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, q: vec3<f32>, s: f32) 
     let sh = water_shore(a, a3, q.x, q.y, s);
     let h = clamp(water_sea01(a, a2, q.x, q.y) + sh.x, 0.0, 1.0);
     let len = max(a.y, 1.0e-6);
-    if (water_spray(a, a3, q, s) < q.z - (h * 2.0 - 1.0) * a.x) {
-        return vec2<f32>(1.0, 0.6);
-    }
     let crest = clamp((h - 0.62) / 0.16, 0.0, 1.0);
     let crest_foam = crest * crest * max(a2.z, 0.0);
     let strength = clamp(a3.x, 0.0, 1.0);
@@ -2557,6 +2592,156 @@ var<private> haze_on: bool;
 var<private> haze_light: vec3<f32>;
 var<private> haze_keep: f32;
 
+// The water spray of the primary march (SteamPick::spray*): on, jitter, ambient light added,
+// the light's part before its shadow, the volume's weighted ray distances and weights (the
+// shadow's point), share of the light
+// behind it that gets through, previous point (ray distance, shore distance in world units,
+// gap in local units; x < 0: none).
+var<private> spray_on: bool;
+var<private> spray_jitter: f32;
+var<private> spray_light: vec3<f32>;
+var<private> spray_sun: vec3<f32>;
+var<private> spray_tw: f32;
+var<private> spray_w: f32;
+var<private> spray_keep: f32;
+var<private> spray_last: vec3<f32>;
+
+// Mirrors render::spray_color: the ambient part.
+fn spray_white() -> vec3<f32> {
+    return 0.9 * u.spray[0].xyz;
+}
+
+// Mirrors render::spray_color: the light's part (u.spray[1]: direction toward the light,
+// w its index or -1; [2] its color).
+fn spray_lit(d: vec3<f32>) -> vec3<f32> {
+    let g = 0.5;
+    let den = 1.0 + g * g - 2.0 * g * dot(d, u.spray[1].xyz);
+    let hg = (1.0 - g * g) / max(den * sqrt(den), 1.0e-9);
+    return 0.9 * u.spray[2].xyz * (0.7 + 0.3 * hg);
+}
+
+// Mirrors render::spray_glint.
+fn spray_glint(d: vec3<f32>) -> vec3<f32> {
+    let g = 0.7;
+    let den = 1.0 + g * g - 2.0 * g * dot(d, u.spray[1].xyz);
+    let hg = (1.0 - g * g) / max(den * sqrt(den), 1.0e-9);
+    return u.spray[2].xyz * (0.2 + 0.8 * hg);
+}
+
+// Mirrors compose::water_drop_grid: cell size, rise.
+fn water_drop_grid(a: vec4<f32>, a3: vec4<f32>) -> vec2<f32> {
+    let amp = max(abs(a.x), 1.0e-9);
+    let rise = a.z * sqrt(1.0 / 0.2) / 6.283185307179586 * 2.0 * (amp * 5.0 * clamp(a3.y, 0.0, 2.0));
+    return vec2<f32>(water_plume_cell(a, a3) * 0.25 * 0.2, rise);
+}
+
+// Mirrors compose::water_spray_drop: xyz center, w radius (0: none).
+fn water_spray_drop(a: vec4<f32>, a3: vec4<f32>, cell: vec3<i32>, dc: f32, rise: f32, rho: f32) -> vec4<f32> {
+    let z8 = cell.z * 8;
+    if (hash3(cell.x, cell.y, z8) >= min(rho * dc * 4.0, 1.0)) {
+        return vec4<f32>(0.0);
+    }
+    let size = clamp(a3.z, 0.2, 3.0);
+    let vary = clamp(a3.w, 0.0, 1.0);
+    let r = max(abs(a.x), 1.0e-9) * 0.008 * size * (0.25 + 0.75 * pow(hash3(cell.x, cell.y, z8 + 4), 1.0 + 6.0 * vary));
+    let hv = vec3<f32>(hash3(cell.x, cell.y, z8 + 1), hash3(cell.x, cell.y, z8 + 2), hash3(cell.x, cell.y, z8 + 3));
+    return vec4<f32>((vec3<f32>(cell) + vec3<f32>(0.2) + 0.6 * hv) * dc + vec3<f32>(0.0, 0.0, rise), r);
+}
+
+// Mirrors Shader::spray_part (cpu::SPRAY_SAMPLES = 24, SPRAY_DROP_OPACITY = 0.2).
+fn spray_part(o: vec3<f32>, d: vec3<f32>, t: f32, dry: f32) {
+    let ob = objs[SPRAY_OBJ];
+    let sc = ob.inv0.w;
+    let s1 = dry / sc;
+    let g1 = water_spray_gap(ob.prim, ob.prim3, obj_local(SPRAY_OBJ, o + d * t), s1);
+    if (spray_last.x >= 0.0 && spray_keep > 0.01) {
+        let t0 = spray_last.x;
+        let s0 = spray_last.y;
+        let len = (t - t0) / sc;
+        if (spray_last.z + g1 <= len && len > 0.0) {
+            let n = clamp(ceil(len / (water_plume_cell(ob.prim, ob.prim3) * 0.25)), 1.0, 24.0);
+            let dl = len / n;
+            let white = spray_white();
+            let lit = spray_lit(d);
+            let glint = spray_glint(d);
+            for (var i = 0u; i < u32(n); i++) {
+                let f = (f32(i) + spray_jitter) / n;
+                let ts = t0 + (t - t0) * f;
+                let q = obj_local(SPRAY_OBJ, o + d * ts);
+                let rho = water_spray_density(ob.prim, ob.prim3, q, s0 + (s1 - s0) * f);
+                if (rho <= 0.0) {
+                    continue;
+                }
+                let al = 1.0 - exp(-rho * dl);
+                let w = spray_keep * al;
+                spray_light += w * white;
+                spray_sun += w * lit;
+                spray_tw += w * ts;
+                spray_w += w;
+                spray_keep *= 1.0 - al;
+                // The drops in this sample's slice (mirrors Shader::spray_part,
+                // cpu::SPRAY_DROP_CELLS = 24).
+                let ta = t0 + (t - t0) * f32(i) / n;
+                let tb = t0 + (t - t0) * f32(i + 1u) / n;
+                let qa = obj_local(SPRAY_OBJ, o + d * ta);
+                let span = obj_local(SPRAY_OBJ, o + d * tb) - qa;
+                let sl = length(span);
+                if (sl <= 0.0) {
+                    continue;
+                }
+                let dir = span / sl;
+                let grid = water_drop_grid(ob.prim, ob.prim3);
+                let dc = grid.x;
+                let g = vec3<f32>(qa.x, qa.y, qa.z - grid.y) / dc;
+                var cell = vec3<i32>(floor(g));
+                let stp = vec3<i32>(select(vec3<i32>(-1), vec3<i32>(1), dir > vec3<f32>(0.0)));
+                var tn = vec3<f32>(3.0e38);
+                for (var k = 0; k < 3; k++) {
+                    if (abs(dir[k]) >= 1.0e-12) {
+                        tn[k] = ((f32(cell[k]) + select(0.0, 1.0, dir[k] > 0.0)) - g[k]) * dc / dir[k];
+                    }
+                }
+                let dt = dc / max(abs(dir), vec3<f32>(1.0e-12));
+                var tc = 0.0;
+                for (var m = 0u; m < 24u; m++) {
+                    if (tc > sl) {
+                        break;
+                    }
+                    let dp = water_spray_drop(ob.prim, ob.prim3, cell, dc, grid.y, rho);
+                    if (dp.w > 0.0) {
+                        let v = dp.xyz - qa;
+                        let along = dot(v, dir);
+                        if (along >= 0.0 && along < sl) {
+                            let dist = length(v - dir * along) * sc;
+                            let r = dp.w * sc;
+                            let wd = max(r, u.cam_up.w * (ta + (tb - ta) * along / sl) * 0.7);
+                            let cover = (r / wd) * (r / wd) * exp(-(dist / wd) * (dist / wd));
+                            if (cover > 1.0e-4) {
+                                let wc = spray_keep * cover;
+                                spray_light += wc * 0.2 * 0.6 * white;
+                                spray_sun += wc * (0.2 * 0.6 * lit + glint);
+                                spray_keep *= 1.0 - cover * 0.2;
+                            }
+                        }
+                    }
+                    var k = 2;
+                    if (tn.x < tn.y) {
+                        if (tn.x < tn.z) {
+                            k = 0;
+                        }
+                    } else if (tn.y < tn.z) {
+                        k = 1;
+                    }
+                    tc = tn[k];
+                    cell[k] += stp[k];
+                    tn[k] += dt[k];
+                }
+            }
+        }
+    }
+    spray_last = vec3<f32>(t, s1, g1);
+}
+
 // Mirrors Fog::haze_iterations.
 fn haze_iterations(ob: Orbit) -> f32 {
     var n = f32(ob.n);
@@ -2655,6 +2840,9 @@ fn march_ray(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, max_steps: u32, pr
         }
         let eps = eps_at(t);
         let ob = orbit(o + d * t, eps * 0.5);
+        if (SPRAY && primary && spray_on) {
+            spray_part(o, d, t, ob.dry);
+        }
         let glowing = glow_it == 0u || ob.n == glow_it;
         if (leaving && ob.de < eps && step < leave) {
             t += eps;
@@ -5037,6 +5225,18 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
     haze_on = hz;
     haze_light = vec3<f32>(0.0);
     haze_keep = 1.0;
+    // Water spray along rays in the air (mirrors Shader::trace).
+    let sp = SPRAY && !inside && !water;
+    spray_on = sp;
+    spray_light = vec3<f32>(0.0);
+    spray_sun = vec3<f32>(0.0);
+    spray_tw = 0.0;
+    spray_w = 0.0;
+    spray_keep = 1.0;
+    spray_last = vec3<f32>(-1.0, 0.0, 0.0);
+    if (sp) {
+        spray_jitter = rnd();
+    }
     leave_steps = select(0u, LEAVE_STEPS, leave);
     var h = march_ray(o, d, t0, max_t, u.band.z, true, t_base <= 0.0 && !inside);
     // Grazing rays over the open sea meet its mean plane (mirrors Shader::sea_hit).
@@ -5069,6 +5269,7 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
     leave_steps = 0u;
     pick_on = false;
     haze_on = false;
+    spray_on = false;
     if (steam_on) {
         let u1 = rnd();
         let u2 = rnd();
@@ -5397,71 +5598,100 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
     if (water) {
         scatter_on = in_medium && u.wmed[4].z > 0.0;
     }
-    if (scatter_on && u.size.w > 0u) {
-        let ut = rnd();
-        let ul = rnd();
-        var r = vec2<f32>(rnd(), rnd());
-        let far = u.cam_fwd.w;
-        var end = far;
-        if (h.hit) {
-            end = h.t - t_base;
+    // Two passes around the one shadow call: the fog's scattered light, then the shadow of
+    // the spray's light from its mean distance (Shader::spray_shadow; no random numbers).
+    var spray_sh = vec3<f32>(1.0);
+    let spray_pass = sp && spray_w > 0.0 && u.spray[1].w >= 0.0;
+    for (var part = 0u; part < 2u; part++) {
+        var go = false;
+        var i = 0u;
+        var x = vec3<f32>(0.0);
+        var tt = 0.0;
+        var r = vec2<f32>(0.5);
+        var w = 0.0;
+        var tint = vec3<f32>(0.0);
+        if (part == 0u) {
+            if (scatter_on && u.size.w > 0u) {
+                let ut = rnd();
+                let ul = rnd();
+                r = vec2<f32>(rnd(), rnd());
+                let far = u.cam_fwd.w;
+                var end = far;
+                if (h.hit) {
+                    end = h.t - t_base;
+                }
+                i = min(u32(ul * f32(u.size.w)), u.size.w - 1u);
+                let li = u.lights[i];
+                let kind = u32(li.color.w + 0.5);
+                let start = o + d * t_base;
+                var ok = false;
+                var s = 0.0;
+                var amount = 0.0;
+                if (in_medium) {
+                    let wr = water_ray_distance(end, ut);
+                    ok = wr.y > 0.0;
+                    s = wr.x;
+                    amount = wr.y;
+                } else {
+                    let fa = clamp(fog_amount(0.0), 0.0, 1.0);
+                    let fb = clamp(fog_amount(end), 0.0, 1.0);
+                    ok = fb - fa > 1.0e-6;
+                    if (ok && kind != 0u) {
+                        // Equiangular sampling around the light.
+                        var center = li.dir.xyz;
+                        if (kind == 4u) {
+                            center = center + (li.shape0.xyz - center) * 0.5;
+                        }
+                        let delta = dot(center - start, d);
+                        let dist = max(length(center - start - d * delta), 1.0e-6 * end);
+                        let ta = atan(-delta / dist);
+                        let tb = atan((end - delta) / dist);
+                        s = delta + dist * tan(ta + ut * (tb - ta));
+                        let pdf = dist / (max(tb - ta, 1.0e-12) * (dist * dist + (s - delta) * (s - delta)));
+                        amount = fog_density_at(s) / pdf;
+                        s = clamp(s, 0.0, end);
+                    } else if (ok) {
+                        s = fog_distance_for(fa + ut * (fb - fa), end);
+                        amount = fb - fa;
+                    }
+                }
+                if (ok) {
+                    x = start + d * s;
+                    tt = t_base + s;
+                    if (kind < 3u) {
+                        r = vec2<f32>(0.5);
+                    }
+                    let ls = light_sample(i, x, r);
+                    tint = vec3<f32>(scatter_phase(dot(ls.dir, d)) * u.fog4.x);
+                    if (in_medium) {
+                        tint = water_ray_tint(i, x, s, ls.dir, ls.dist, d);
+                    }
+                    w = ls.atten * amount * f32(u.size.w);
+                    go = ls.atten > 0.0 && max(tint.x, max(tint.y, tint.z)) > 0.0;
+                }
+            }
+        } else if (spray_pass) {
+            i = u32(u.spray[1].w);
+            tt = spray_tw / spray_w;
+            x = o + d * tt;
+            go = true;
         }
-        let i = min(u32(ul * f32(u.size.w)), u.size.w - 1u);
+        if (!go) {
+            continue;
+        }
         let li = u.lights[i];
-        let kind = u32(li.color.w + 0.5);
-        let start = o + d * t_base;
-        var ok = false;
-        var s = 0.0;
-        var amount = 0.0;
-        if (in_medium) {
-            let wr = water_ray_distance(end, ut);
-            ok = wr.y > 0.0;
-            s = wr.x;
-            amount = wr.y;
-        } else {
-            let fa = clamp(fog_amount(0.0), 0.0, 1.0);
-            let fb = clamp(fog_amount(end), 0.0, 1.0);
-            ok = fb - fa > 1.0e-6;
-            if (ok && kind != 0u) {
-                // Equiangular sampling around the light.
-                var center = li.dir.xyz;
-                if (kind == 4u) {
-                    center = center + (li.shape0.xyz - center) * 0.5;
-                }
-                let delta = dot(center - start, d);
-                let dist = max(length(center - start - d * delta), 1.0e-6 * end);
-                let ta = atan(-delta / dist);
-                let tb = atan((end - delta) / dist);
-                s = delta + dist * tan(ta + ut * (tb - ta));
-                let pdf = dist / (max(tb - ta, 1.0e-12) * (dist * dist + (s - delta) * (s - delta)));
-                amount = fog_density_at(s) / pdf;
-                s = clamp(s, 0.0, end);
-            } else if (ok) {
-                s = fog_distance_for(fa + ut * (fb - fa), end);
-                amount = fb - fa;
-            }
+        let ls = light_sample(i, x, r);
+        var sh = vec3<f32>(1.0);
+        if (li.opts.x > 0.5 && u.dof.w < 0.5) {
+            sh = soft_shadow(x, ls.dir, eps_at(tt), li.opts.y, ls.dist, tt);
         }
-        if (ok) {
-            let x = start + d * s;
-            if (kind < 3u) {
-                r = vec2<f32>(0.5);
-            }
-            let ls = light_sample(i, x, r);
-            var tint = vec3<f32>(scatter_phase(dot(ls.dir, d)) * u.fog4.x);
-            if (in_medium) {
-                tint = water_ray_tint(i, x, s, ls.dir, ls.dist, d);
-            }
-            if (ls.atten > 0.0 && max(tint.x, max(tint.y, tint.z)) > 0.0) {
-                var sh = vec3<f32>(1.0);
-                if (li.opts.x > 0.5 && u.dof.w < 0.5) {
-                    sh = soft_shadow(x, ls.dir, eps_at(t_base + s), li.opts.y, ls.dist, t_base + s);
-                }
-                if (CLOUDS && i == 0u) {
-                    sh *= cloud_sun_shadow(x, ls.dir);
-                }
-                let w = ls.atten * amount * f32(u.size.w);
-                c += li.color.xyz * w * tint * sh;
-            }
+        if (CLOUDS && i == 0u) {
+            sh *= cloud_sun_shadow(x, ls.dir);
+        }
+        if (part == 0u) {
+            c += li.color.xyz * w * tint * sh;
+        } else {
+            spray_sh = sh;
         }
     }
     // Clouds between the ray's start and what it hit, or the sky (mirrors Shader::trace:
@@ -5512,6 +5742,11 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
     if (hz) {
         c = c * haze_keep + haze_light;
         tr.albedo = tr.albedo * haze_keep + (1.0 - haze_keep) * clamp(haze_light / max(1.0 - haze_keep, 1.0e-9), vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+    // The water spray in front of what the ray saw (mirrors Shader::trace; albedo 0.9).
+    if (sp && spray_keep < 1.0) {
+        c = c * spray_keep + spray_light + spray_sun * spray_sh;
+        tr.albedo = tr.albedo * spray_keep + vec3<f32>((1.0 - spray_keep) * 0.9);
     }
     if (inside) {
         // Inside glass: no glow and no visible lights.

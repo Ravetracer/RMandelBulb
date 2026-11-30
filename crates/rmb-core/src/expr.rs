@@ -85,7 +85,14 @@ impl Parser<'_> {
     /// comparison := sum (op sum)?
     fn comparison(&mut self) -> Result<Node, String> {
         let a = self.sum()?;
-        for (t, c) in [("<=", 'l'), (">=", 'g'), ("==", '='), ("!=", '!'), ("<", '<'), (">", '>')] {
+        for (t, c) in [
+            ("<=", 'l'),
+            (">=", 'g'),
+            ("==", '='),
+            ("!=", '!'),
+            ("<", '<'),
+            (">", '>'),
+        ] {
             if self.eat(t) {
                 let b = self.sum()?;
                 return Ok(Node::Bin(c, Box::new(a), Box::new(b)));
@@ -158,10 +165,15 @@ impl Parser<'_> {
             Some(b'@') => {
                 self.i += 1;
                 let start = self.i;
-                while self.i < self.s.len() && (self.s[self.i].is_ascii_alphanumeric() || matches!(self.s[self.i], b'_' | b'.')) {
+                while self.i < self.s.len()
+                    && (self.s[self.i].is_ascii_alphanumeric()
+                        || matches!(self.s[self.i], b'_' | b'.'))
+                {
                     self.i += 1;
                 }
-                let p = std::str::from_utf8(&self.s[start..self.i]).unwrap_or("").trim_end_matches('.');
+                let p = std::str::from_utf8(&self.s[start..self.i])
+                    .unwrap_or("")
+                    .trim_end_matches('.');
                 if p.is_empty() {
                     return self.err("a scene value is expected after @");
                 }
@@ -169,7 +181,9 @@ impl Parser<'_> {
             }
             Some(c) if c.is_ascii_digit() || c == b'.' => {
                 let start = self.i;
-                while self.i < self.s.len() && (self.s[self.i].is_ascii_digit() || self.s[self.i] == b'.') {
+                while self.i < self.s.len()
+                    && (self.s[self.i].is_ascii_digit() || self.s[self.i] == b'.')
+                {
                     self.i += 1;
                 }
                 // Exponent: 1e-3.
@@ -188,14 +202,20 @@ impl Parser<'_> {
                     }
                 }
                 let text = std::str::from_utf8(&self.s[start..self.i]).unwrap_or("");
-                text.parse().map(Node::Num).or_else(|_| self.err("bad number"))
+                text.parse()
+                    .map(Node::Num)
+                    .or_else(|_| self.err("bad number"))
             }
             Some(c) if c.is_ascii_alphabetic() || c == b'_' => {
                 let start = self.i;
-                while self.i < self.s.len() && (self.s[self.i].is_ascii_alphanumeric() || self.s[self.i] == b'_') {
+                while self.i < self.s.len()
+                    && (self.s[self.i].is_ascii_alphanumeric() || self.s[self.i] == b'_')
+                {
                     self.i += 1;
                 }
-                let name = std::str::from_utf8(&self.s[start..self.i]).unwrap_or("").to_string();
+                let name = std::str::from_utf8(&self.s[start..self.i])
+                    .unwrap_or("")
+                    .to_string();
                 if self.peek() == Some(b'(') {
                     self.i += 1;
                     let mut args = Vec::new();
@@ -212,7 +232,10 @@ impl Parser<'_> {
                     }
                     match FUNCTIONS.iter().find(|(f, _)| *f == name) {
                         None => Err(format!("unknown function '{name}'")),
-                        Some((_, n)) if *n != args.len() => Err(format!("{name} takes {n} value{}", if *n == 1 { "" } else { "s" })),
+                        Some((_, n)) if *n != args.len() => Err(format!(
+                            "{name} takes {n} value{}",
+                            if *n == 1 { "" } else { "s" }
+                        )),
                         _ => Ok(Node::Call(name, args)),
                     }
                 } else {
@@ -227,7 +250,10 @@ impl Parser<'_> {
 
 impl Expr {
     pub fn parse(src: &str) -> Result<Expr, String> {
-        let mut p = Parser { s: src.as_bytes(), i: 0 };
+        let mut p = Parser {
+            s: src.as_bytes(),
+            i: 0,
+        };
         let e = p.comparison()?;
         if p.peek().is_some() {
             return p.err("unexpected text");
@@ -236,7 +262,11 @@ impl Expr {
     }
 
     /// Evaluates with `var` for variables and `path` for `@` scene values (None: unknown).
-    pub fn eval(&self, var: &dyn Fn(&str) -> Option<f64>, path: &dyn Fn(&str) -> Option<f64>) -> Result<f64, String> {
+    pub fn eval(
+        &self,
+        var: &dyn Fn(&str) -> Option<f64>,
+        path: &dyn Fn(&str) -> Option<f64>,
+    ) -> Result<f64, String> {
         eval(&self.0, var, path)
     }
 
@@ -260,7 +290,11 @@ impl Expr {
     }
 }
 
-fn eval(n: &Node, var: &dyn Fn(&str) -> Option<f64>, path: &dyn Fn(&str) -> Option<f64>) -> Result<f64, String> {
+fn eval(
+    n: &Node,
+    var: &dyn Fn(&str) -> Option<f64>,
+    path: &dyn Fn(&str) -> Option<f64>,
+) -> Result<f64, String> {
     Ok(match n {
         Node::Num(v) => *v,
         Node::Var(name) => match name.as_str() {
@@ -289,7 +323,10 @@ fn eval(n: &Node, var: &dyn Fn(&str) -> Option<f64>, path: &dyn Fn(&str) -> Opti
             }
         }
         Node::Call(name, args) => {
-            let a: Vec<f64> = args.iter().map(|a| eval(a, var, path)).collect::<Result<_, _>>()?;
+            let a: Vec<f64> = args
+                .iter()
+                .map(|a| eval(a, var, path))
+                .collect::<Result<_, _>>()?;
             call(name, &a)
         }
     })
@@ -389,16 +426,27 @@ mod tests {
         assert_eq!(ev("7 % 3"), 1.0);
         assert!(ev("noise(t)").abs() <= 1.0);
         assert_eq!(noise(3.0), noise(3.0));
-        assert_eq!(Expr::parse("@a.b + @c").unwrap().paths(), vec!["a.b".to_string(), "c".to_string()]);
+        assert_eq!(
+            Expr::parse("@a.b + @c").unwrap().paths(),
+            vec!["a.b".to_string(), "c".to_string()]
+        );
     }
 
     #[test]
     fn errors_say_what_is_wrong() {
         assert!(Expr::parse("1 +").unwrap_err().contains("value expected"));
-        assert!(Expr::parse("foo(1)").unwrap_err().contains("unknown function"));
+        assert!(
+            Expr::parse("foo(1)")
+                .unwrap_err()
+                .contains("unknown function")
+        );
         assert!(Expr::parse("min(1)").unwrap_err().contains("takes 2"));
         assert!(Expr::parse("(1").unwrap_err().contains("')'"));
         let e = Expr::parse("x + 1").unwrap();
-        assert!(e.eval(&|_| None, &|_| None).unwrap_err().contains("unknown name 'x'"));
+        assert!(
+            e.eval(&|_| None, &|_| None)
+                .unwrap_err()
+                .contains("unknown name 'x'")
+        );
     }
 }

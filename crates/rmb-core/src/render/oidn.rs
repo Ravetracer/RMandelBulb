@@ -43,7 +43,16 @@ pub enum DeviceType {
 
 impl DeviceType {
     fn from_raw(v: i32) -> Option<Self> {
-        [Self::Default, Self::Cpu, Self::Sycl, Self::Cuda, Self::Hip, Self::Metal].into_iter().find(|d| *d as i32 == v)
+        [
+            Self::Default,
+            Self::Cpu,
+            Self::Sycl,
+            Self::Cuda,
+            Self::Hip,
+            Self::Metal,
+        ]
+        .into_iter()
+        .find(|d| *d as i32 == v)
     }
 
     pub fn label(self) -> &'static str {
@@ -76,7 +85,8 @@ struct Api {
     release_buffer: unsafe extern "C" fn(Buffer),
     new_filter: unsafe extern "C" fn(Device, *const c_char) -> Filter,
     release_filter: unsafe extern "C" fn(Filter),
-    set_filter_image: unsafe extern "C" fn(Filter, *const c_char, Buffer, i32, usize, usize, usize, usize, usize),
+    set_filter_image:
+        unsafe extern "C" fn(Filter, *const c_char, Buffer, i32, usize, usize, usize, usize, usize),
     set_filter_bool: unsafe extern "C" fn(Filter, *const c_char, bool),
     set_filter_int: unsafe extern "C" fn(Filter, *const c_char, i32),
     commit_filter: unsafe extern "C" fn(Filter),
@@ -101,7 +111,10 @@ pub fn search_dirs() -> Vec<PathBuf> {
     if let Some(d) = std::env::var_os(DIR_ENV) {
         dirs.push(PathBuf::from(d));
     }
-    if let Some(exe_dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
+    if let Some(exe_dir) = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(Path::to_path_buf))
+    {
         dirs.push(exe_dir.clone());
         // Packages: `usr/bin` + `usr/lib` (AppImage), `Contents/MacOS` + `Contents/Frameworks`.
         if let Some(up) = exe_dir.parent() {
@@ -115,7 +128,10 @@ pub fn search_dirs() -> Vec<PathBuf> {
             }
         }
     }
-    dirs.push(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../oidn")));
+    dirs.push(PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../oidn"
+    )));
     dirs
 }
 
@@ -135,7 +151,10 @@ fn candidates() -> Vec<PathBuf> {
 unsafe fn open(path: &Path) -> Result<Library, libloading::Error> {
     // Let the DLL find its sibling DLLs (core, devices, tbb) in its own folder.
     const LOAD_WITH_ALTERED_SEARCH_PATH: u32 = 0x8;
-    unsafe { libloading::os::windows::Library::load_with_flags(path, LOAD_WITH_ALTERED_SEARCH_PATH).map(Into::into) }
+    unsafe {
+        libloading::os::windows::Library::load_with_flags(path, LOAD_WITH_ALTERED_SEARCH_PATH)
+            .map(Into::into)
+    }
 }
 
 #[cfg(not(windows))]
@@ -159,13 +178,18 @@ impl Oidn {
                 Err(_) => {}
             }
         }
-        if errors.is_empty() { Err("Open Image Denoise not found".into()) } else { Err(errors.join("; ")) }
+        if errors.is_empty() {
+            Err("Open Image Denoise not found".into())
+        } else {
+            Err(errors.join("; "))
+        }
     }
 
     unsafe fn bind(lib: Library, path: PathBuf) -> Result<Oidn, String> {
         macro_rules! sym {
             ($name:literal) => {
-                *unsafe { lib.get(concat!($name, "\0").as_bytes()) }.map_err(|e| format!("{}: {e}", $name))?
+                *unsafe { lib.get(concat!($name, "\0").as_bytes()) }
+                    .map_err(|e| format!("{}: {e}", $name))?
             };
         }
         let api = Api {
@@ -185,7 +209,12 @@ impl Oidn {
             commit_filter: sym!("oidnCommitFilter"),
             execute_filter: sym!("oidnExecuteFilter"),
         };
-        Ok(Oidn { api, path, devices: HashMap::new(), _lib: lib })
+        Ok(Oidn {
+            api,
+            path,
+            devices: HashMap::new(),
+            _lib: lib,
+        })
     }
 
     /// The last error of `device` (clears it).
@@ -193,7 +222,13 @@ impl Oidn {
         let mut msg: *const c_char = std::ptr::null();
         let code = unsafe { (self.api.get_device_error)(device, &mut msg) };
         (code != 0).then(|| {
-            let text = if msg.is_null() { String::new() } else { unsafe { CStr::from_ptr(msg) }.to_string_lossy().into_owned() };
+            let text = if msg.is_null() {
+                String::new()
+            } else {
+                unsafe { CStr::from_ptr(msg) }
+                    .to_string_lossy()
+                    .into_owned()
+            };
             format!("OIDN error {code}: {text}")
         })
     }
@@ -205,7 +240,9 @@ impl Oidn {
         let d = unsafe { (self.api.new_device)(ty as i32) };
         let r = if d.is_null() {
             // A failed creation reports through the null device.
-            Err(self.error(std::ptr::null_mut()).unwrap_or_else(|| format!("no {} device", ty.label())))
+            Err(self
+                .error(std::ptr::null_mut())
+                .unwrap_or_else(|| format!("no {} device", ty.label())))
         } else {
             unsafe { (self.api.commit_device)(d) };
             match self.error(d) {
@@ -220,7 +257,8 @@ impl Oidn {
     /// The device type actually behind `device`.
     fn device_type(&self, device: Device) -> DeviceType {
         let name = CString::new("type").unwrap();
-        DeviceType::from_raw(unsafe { (self.api.get_device_int)(device, name.as_ptr()) }).unwrap_or(DeviceType::Default)
+        DeviceType::from_raw(unsafe { (self.api.get_device_int)(device, name.as_ptr()) })
+            .unwrap_or(DeviceType::Default)
     }
 
     /// Runs one `RT` filter on `device`: the named float3 `inputs`, the result into `output`.
@@ -244,7 +282,9 @@ impl Oidn {
             let mut buffers = vec![out_buf];
             let result = (|| {
                 if filter.is_null() || out_buf.is_null() {
-                    return Err(self.error(device).unwrap_or_else(|| "OIDN: out of memory".into()));
+                    return Err(self
+                        .error(device)
+                        .unwrap_or_else(|| "OIDN: out of memory".into()));
                 }
                 for (name, data) in inputs {
                     if data.len() != output.len() {
@@ -252,13 +292,35 @@ impl Oidn {
                     }
                     let b = (api.new_buffer)(device, bytes);
                     if b.is_null() {
-                        return Err(self.error(device).unwrap_or_else(|| "OIDN: out of memory".into()));
+                        return Err(self
+                            .error(device)
+                            .unwrap_or_else(|| "OIDN: out of memory".into()));
                     }
                     buffers.push(b);
                     (api.write_buffer)(b, 0, bytes, data.as_ptr().cast());
-                    (api.set_filter_image)(filter, c(name).as_ptr(), b, FORMAT_FLOAT3, width, height, 0, 0, 0);
+                    (api.set_filter_image)(
+                        filter,
+                        c(name).as_ptr(),
+                        b,
+                        FORMAT_FLOAT3,
+                        width,
+                        height,
+                        0,
+                        0,
+                        0,
+                    );
                 }
-                (api.set_filter_image)(filter, c("output").as_ptr(), out_buf, FORMAT_FLOAT3, width, height, 0, 0, 0);
+                (api.set_filter_image)(
+                    filter,
+                    c("output").as_ptr(),
+                    out_buf,
+                    FORMAT_FLOAT3,
+                    width,
+                    height,
+                    0,
+                    0,
+                    0,
+                );
                 for (name, v) in flags {
                     (api.set_filter_bool)(filter, c(name).as_ptr(), *v);
                 }
@@ -317,7 +379,9 @@ impl Oidn {
         if let (Some(a), Some(out)) = (albedo, clean_albedo.as_mut()) {
             self.run_filter(device, &[("albedo", a)], out, width, height, &[], quality)?;
         }
-        let mut clean_normal = normal.filter(|_| albedo.is_some()).map(|_| vec![0f32; color.len()]);
+        let mut clean_normal = normal
+            .filter(|_| albedo.is_some())
+            .map(|_| vec![0f32; color.len()]);
         if let (Some(n), Some(out)) = (normal, clean_normal.as_mut()) {
             self.run_filter(device, &[("normal", n)], out, width, height, &[], quality)?;
         }
@@ -329,7 +393,11 @@ impl Oidn {
         if let Some(n) = &clean_normal {
             inputs.push(("normal", n));
         }
-        let flags = [("hdr", hdr), ("srgb", srgb && !hdr), ("cleanAux", clean_albedo.is_some())];
+        let flags = [
+            ("hdr", hdr),
+            ("srgb", srgb && !hdr),
+            ("cleanAux", clean_albedo.is_some()),
+        ];
         self.run_filter(device, &inputs, color, width, height, &flags, quality)?;
         Ok(self.device_type(device))
     }
@@ -368,7 +436,9 @@ pub fn denoise(
     quality: i32,
 ) -> Result<DeviceType, String> {
     match &mut *global().lock().unwrap_or_else(|e| e.into_inner()) {
-        Ok(o) => o.denoise(color, width, height, hdr, srgb, prefer, albedo, normal, quality),
+        Ok(o) => o.denoise(
+            color, width, height, hdr, srgb, prefer, albedo, normal, quality,
+        ),
         Err(e) => Err(e.clone()),
     }
 }
@@ -418,7 +488,10 @@ mod tests {
                 Ok(used) => {
                     let (before, after) = (rms(&noisy, &clean), rms(&img, &clean));
                     eprintln!("{prefer:?} -> {used:?}: rms {before:.3} -> {after:.3}");
-                    assert!(after < before * 0.5, "{prefer:?}: noise not reduced ({before} -> {after})");
+                    assert!(
+                        after < before * 0.5,
+                        "{prefer:?}: noise not reduced ({before} -> {after})"
+                    );
                 }
                 Err(e) => panic!("{prefer:?}: {e}"),
             }

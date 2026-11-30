@@ -15,7 +15,13 @@ use rmb_core::render::denoise::HdrImage;
 use rmb_core::scene::Post;
 
 /// The denoise settings a denoised image was made with.
-type DenoiseKey = (u64, rmb_core::scene::DenoiseDevice, rmb_core::scene::DenoiseQuality, u64, u64);
+type DenoiseKey = (
+    u64,
+    rmb_core::scene::DenoiseDevice,
+    rmb_core::scene::DenoiseQuality,
+    u64,
+    u64,
+);
 use rmb_gpu::GpuContext;
 
 use crate::{icons, theme, widgets};
@@ -69,7 +75,20 @@ pub struct RenderView {
 
 impl RenderView {
     pub fn new(samples: u32) -> Self {
-        RenderView { open: false, percent: 50, samples, job: None, raw: None, generation: 0, denoised: None, developing: None, shown: None, tex: None, fit: true, status: String::new() }
+        RenderView {
+            open: false,
+            percent: 50,
+            samples,
+            job: None,
+            raw: None,
+            generation: 0,
+            denoised: None,
+            developing: None,
+            shown: None,
+            tex: None,
+            fit: true,
+            status: String::new(),
+        }
     }
 
     pub fn busy(&self) -> bool {
@@ -84,7 +103,10 @@ impl RenderView {
 
     fn size(&self, scene: &Scene) -> (u32, u32) {
         let s = self.percent as f64 / 100.0;
-        (((scene.width as f64 * s).round() as u32).max(16), ((scene.height as f64 * s).round() as u32).max(16))
+        (
+            ((scene.width as f64 * s).round() as u32).max(16),
+            ((scene.height as f64 * s).round() as u32).max(16),
+        )
     }
 
     fn start(&mut self, scene: &Scene, gpu: Option<GpuContext>) {
@@ -125,7 +147,13 @@ impl RenderView {
         });
         self.raw = None;
         self.status = format!("Rendering {w} × {h}, {n} samples…");
-        self.job = Some(Job { progress, cancel, rx, started: Instant::now(), scene: job_scene });
+        self.job = Some(Job {
+            progress,
+            cancel,
+            rx,
+            started: Instant::now(),
+            scene: job_scene,
+        });
     }
 
     /// Takes new raw images from the render job.
@@ -147,9 +175,17 @@ impl RenderView {
                 Ok(img) => {
                     let n = self.samples.max(1);
                     self.set_raw(img, scene, n);
-                    self.status = format!("Done: {n} samples in {secs:.1} s. Post processing changes show here at once.");
+                    self.status = format!(
+                        "Done: {n} samples in {secs:.1} s. Post processing changes show here at once."
+                    );
                 }
-                Err(e) => self.status = if e == "cancelled" { "Cancelled".into() } else { format!("Render failed: {e}") },
+                Err(e) => {
+                    self.status = if e == "cancelled" {
+                        "Cancelled".into()
+                    } else {
+                        format!("Render failed: {e}")
+                    }
+                }
             }
         }
     }
@@ -176,8 +212,14 @@ impl RenderView {
                 Err(mpsc::TryRecvError::Disconnected) => self.developing = None,
             }
         }
-        let Some((raw, scene, samples)) = &self.raw else { return };
-        if self.shown.as_ref().is_some_and(|d| d.generation == self.generation && d.post == *post) {
+        let Some((raw, scene, samples)) = &self.raw else {
+            return;
+        };
+        if self
+            .shown
+            .as_ref()
+            .is_some_and(|d| d.generation == self.generation && d.post == *post)
+        {
             return;
         }
         let (raw, mut scene, samples) = (raw.clone(), scene.clone(), *samples);
@@ -219,15 +261,33 @@ impl RenderView {
             let mut img = (*base).clone();
             img.add_flares(&scene);
             rmb_core::render::bloom::apply(&mut img.color, img.width, img.height, post);
-            rmb_core::render::chromatic_aberration(&mut img.color, img.width, img.height, post.chromatic);
+            rmb_core::render::chromatic_aberration(
+                &mut img.color,
+                img.width,
+                img.height,
+                post.chromatic,
+            );
             let rgba = img.to_rgba8(post);
-            let _ = tx.send(Developed { rgba, width: img.width, height: img.height, post: post.clone(), generation, denoised, note });
+            let _ = tx.send(Developed {
+                rgba,
+                width: img.width,
+                height: img.height,
+                post: post.clone(),
+                generation,
+                denoised,
+                note,
+            });
         });
         self.developing = Some(rx);
     }
 
     /// Shows the window; returns a status message when an image was saved.
-    pub fn show(&mut self, ctx: &egui::Context, scene: &Scene, gpu: Option<GpuContext>) -> Option<String> {
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        scene: &Scene,
+        gpu: Option<GpuContext>,
+    ) -> Option<String> {
         self.poll_job();
         if !self.open {
             if let Some(j) = &self.job {

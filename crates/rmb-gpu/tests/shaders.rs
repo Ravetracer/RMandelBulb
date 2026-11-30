@@ -6,10 +6,14 @@ use rmb_core::fractal::Program;
 use rmb_core::scene::Slot;
 
 fn validate(src: &str, what: &str) {
-    let module = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{what}: {}", e.emit_to_string(src)));
-    naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
-        .validate(&module)
-        .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+    let module = naga::front::wgsl::parse_str(src)
+        .unwrap_or_else(|e| panic!("{what}: {}", e.emit_to_string(src)));
+    naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::empty(),
+    )
+    .validate(&module)
+    .unwrap_or_else(|e| panic!("{what}: {e:?}"));
 }
 
 #[test]
@@ -19,16 +23,29 @@ fn every_formula_compiles_to_valid_wgsl() {
         let mut s = Scene::default();
         s.fractal.slots = vec![Slot::new(&f.def.name), Slot::new("Amazing Box")];
         for numeric in [false, true] {
-            s.fractal.de_mode = if numeric { rmb_core::scene::DeMode::NumericLog } else { rmb_core::scene::DeMode::Auto };
+            s.fractal.de_mode = if numeric {
+                rmb_core::scene::DeMode::NumericLog
+            } else {
+                rmb_core::scene::DeMode::Auto
+            };
             let mut prog = Program::for_scene(&s);
             validate(&rmb_gpu::codegen::march_shader(&prog), &f.def.name);
             // Final renders: the parameters as constants.
             let baked: Vec<Option<f64>> = prog.constants.iter().map(|v| Some(*v)).collect();
-            validate(&rmb_gpu::codegen::march_shader_baked(&prog, &baked), &f.def.name);
+            validate(
+                &rmb_gpu::codegen::march_shader_baked(&prog, &baked),
+                &f.def.name,
+            );
             // Deep zoom: double-float iteration (also baked: the low parts become constants).
             prog.deep = Some([0.1, -0.2, 0.3]);
-            validate(&rmb_gpu::codegen::march_shader(&prog), &format!("{} (deep)", f.def.name));
-            validate(&rmb_gpu::codegen::march_shader_baked(&prog, &baked), &format!("{} (deep, baked)", f.def.name));
+            validate(
+                &rmb_gpu::codegen::march_shader(&prog),
+                &format!("{} (deep)", f.def.name),
+            );
+            validate(
+                &rmb_gpu::codegen::march_shader_baked(&prog, &baked),
+                &format!("{} (deep, baked)", f.def.name),
+            );
             prog.deep = None;
             prog.reflections = true;
             validate(&rmb_gpu::codegen::march_shader(&prog), &f.def.name);
@@ -65,7 +82,11 @@ fn gpu_cpu_difference(scene: Scene) -> Option<(f64, usize, usize)> {
             std::fs::write(format!("{dir}/{n}-{name}.ppm"), ppm).unwrap();
         }
     }
-    let diff: Vec<i32> = gpu.iter().zip(&cpu).map(|(a, b)| (*a as i32 - *b as i32).abs()).collect();
+    let diff: Vec<i32> = gpu
+        .iter()
+        .zip(&cpu)
+        .map(|(a, b)| (*a as i32 - *b as i32).abs())
+        .collect();
     let mean = diff.iter().sum::<i32>() as f64 / diff.len() as f64;
     let big = diff.iter().filter(|d| **d > 40).count();
     eprintln!("mean abs diff {mean:.2}, {big} channels off by more than 40");
@@ -78,7 +99,8 @@ fn deep_zoom(mut s: Scene, zoom: f64) -> Scene {
     let mut left = zoom;
     while left > 1.0 + 1e-9 {
         let f = left.min(10.0);
-        let (t, _) = rmb_core::render::cpu::pick(&s, 0.0, 0.0, 1024, 1024).expect("surface at the center");
+        let (t, _) =
+            rmb_core::render::cpu::pick(&s, 0.0, 0.0, 1024, 1024).expect("surface at the center");
         s.camera.position += s.camera.forward * (t - t / f);
         left /= f;
     }
@@ -97,13 +119,19 @@ fn gpu_matches_cpu_in_deep_zoom() {
         }
         let mut scene = deep_zoom(scene, 1e7);
         let prog = Program::for_scene(&scene);
-        assert!(rmb_core::render::zoom_ratio(&scene, &prog, 64) < rmb_core::render::DEEP_ZOOM_RATIO, "Auto must pick double precision");
+        assert!(
+            rmb_core::render::zoom_ratio(&scene, &prog, 64) < rmb_core::render::DEEP_ZOOM_RATIO,
+            "Auto must pick double precision"
+        );
         scene.march.precision = Precision::Double;
         parity(scene.clone());
         // Single precision fails there (the test can tell).
         scene.march.precision = Precision::Single;
         if let Some((mean, _, _)) = gpu_cpu_difference(scene) {
-            assert!(mean > 4.0, "single precision should fail at zoom 1e7 (mean difference {mean})");
+            assert!(
+                mean > 4.0,
+                "single precision should fail at zoom 1e7 (mean difference {mean})"
+            );
         }
     }
 }
@@ -117,14 +145,22 @@ fn gpu_matches_cpu() {
 
 #[test]
 fn gpu_matches_cpu_with_position_coloring() {
-    for mode in [rmb_core::scene::ColorMode::Plane, rmb_core::scene::ColorMode::Sphere] {
+    for mode in [
+        rmb_core::scene::ColorMode::Plane,
+        rmb_core::scene::ColorMode::Sphere,
+    ] {
         let mut scene = Scene::default();
         scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
         scene.material.color_mode = mode;
         scene.material.color_scale = 1.3;
         scene.material.color_center = [0.2, -0.1, 0.3];
         scene.material.color_direction = [1.0, 0.5, 0.2];
-        scene.material.bands = vec![rmb_core::gradient::GlowBand { pos: 0.4, width: 0.1, emission: 5.0, ..Default::default() }];
+        scene.material.bands = vec![rmb_core::gradient::GlowBand {
+            pos: 0.4,
+            width: 0.1,
+            emission: 5.0,
+            ..Default::default()
+        }];
         parity(scene);
     }
 }
@@ -151,7 +187,12 @@ fn gpu_matches_cpu_path_traced() {
     scene.lighting.render_mode = rmb_core::scene::RenderMode::PathTraced;
     scene.lighting.path_bounces = 3;
     scene.material.reflection = 0.3;
-    scene.material.bands = vec![rmb_core::gradient::GlowBand { pos: 0.3, width: 0.2, emission: 3.0, ..Default::default() }];
+    scene.material.bands = vec![rmb_core::gradient::GlowBand {
+        pos: 0.3,
+        width: 0.2,
+        emission: 3.0,
+        ..Default::default()
+    }];
     let cpu = |s: &Scene| {
         let mut r = rmb_core::render::cpu::CpuRenderer::new(s.clone(), 48, 32);
         r.render_pass();
@@ -159,8 +200,15 @@ fn gpu_matches_cpu_path_traced() {
     };
     let mut classic = scene.clone();
     classic.lighting.render_mode = rmb_core::scene::RenderMode::Classic;
-    let changed = cpu(&scene).iter().zip(cpu(&classic)).filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8).count();
-    assert!(changed > 300, "path tracing changes only {changed} channels");
+    let changed = cpu(&scene)
+        .iter()
+        .zip(cpu(&classic))
+        .filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8)
+        .count();
+    assert!(
+        changed > 300,
+        "path tracing changes only {changed} channels"
+    );
     parity(scene);
 }
 
@@ -170,8 +218,20 @@ fn gpu_matches_cpu_with_glow_bands_bloom_streaks_and_steam() {
     scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
     scene.material.bands = vec![
         // Two halves of the gradient: one glows, one has a hard-edged plain color.
-        rmb_core::gradient::GlowBand { pos: 0.25, width: 0.5, emission: 6.0, ..Default::default() },
-        rmb_core::gradient::GlowBand { pos: 0.75, width: 0.45, softness: 0.0, color: [1.0, 0.2, 0.05], emission: 0.0, ..Default::default() },
+        rmb_core::gradient::GlowBand {
+            pos: 0.25,
+            width: 0.5,
+            emission: 6.0,
+            ..Default::default()
+        },
+        rmb_core::gradient::GlowBand {
+            pos: 0.75,
+            width: 0.45,
+            softness: 0.0,
+            color: [1.0, 0.2, 0.05],
+            emission: 0.0,
+            ..Default::default()
+        },
     ];
     scene.material.emission_light = 1.0;
     scene.material.emission_rays = 3;
@@ -194,8 +254,15 @@ fn gpu_matches_cpu_with_glow_bands_bloom_streaks_and_steam() {
     plain.post.bloom = 0.0;
     plain.post.streak = 0.0;
     plain.material.steam = 0.0;
-    let changed = cpu(&scene).iter().zip(cpu(&plain)).filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8).count();
-    assert!(changed > 300, "bands and bloom change only {changed} channels");
+    let changed = cpu(&scene)
+        .iter()
+        .zip(cpu(&plain))
+        .filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8)
+        .count();
+    assert!(
+        changed > 300,
+        "bands and bloom change only {changed} channels"
+    );
     parity(scene);
 }
 
@@ -203,13 +270,30 @@ fn gpu_matches_cpu_with_glow_bands_bloom_streaks_and_steam() {
 fn gpu_matches_cpu_with_de_combination_and_4d_rotation() {
     let mut scene = Scene::default();
     scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
-    scene.fractal.slots = vec![Slot::new("Mandelbulb"), Slot::new("Quaternion"), Slot::new("Menger sponge")];
+    scene.fractal.slots = vec![
+        Slot::new("Mandelbulb"),
+        Slot::new("Quaternion"),
+        Slot::new("Menger sponge"),
+    ];
     scene.fractal.julia = true;
     scene.fractal.julia_c = [-0.2, 0.6, 0.2, 0.1];
     scene.fractal.rotation_4d = [20.0, 10.0, 5.0];
-    scene.fractal.combine = Some(rmb_core::scene::DeCombine { mode: rmb_core::scene::CombineMode::Smooth, start: 2, repeat_from: 2, max_iterations: 6, smooth: 0.2, ..Default::default() });
+    scene.fractal.combine = Some(rmb_core::scene::DeCombine {
+        mode: rmb_core::scene::CombineMode::Smooth,
+        start: 2,
+        repeat_from: 2,
+        max_iterations: 6,
+        smooth: 0.2,
+        ..Default::default()
+    });
     if rmb_core::maps::get(2).is_some() {
-        scene.material.color_map = rmb_core::scene::ColorMap { image: "2".into(), mode: rmb_core::scene::MapMode::Normal, rotation: [30.0, 60.0, 0.0], luminance_only: true, ..Default::default() };
+        scene.material.color_map = rmb_core::scene::ColorMap {
+            image: "2".into(),
+            mode: rmb_core::scene::MapMode::Normal,
+            rotation: [30.0, 60.0, 0.0],
+            luminance_only: true,
+            ..Default::default()
+        };
     }
     parity(scene);
 }
@@ -231,7 +315,8 @@ fn formulas_render_on_the_gpu(pick: impl Fn(usize, &rmb_core::formula::Formula) 
         if f.def.transform {
             s.fractal.slots.push(Slot::new("Mandelbulb"));
         }
-        let img = rmb_gpu::render_blocking(ctx.clone(), &s, 16, 16, 1, |_| true).unwrap_or_else(|e| panic!("{}: {e}", f.def.name));
+        let img = rmb_gpu::render_blocking(ctx.clone(), &s, 16, 16, 1, |_| true)
+            .unwrap_or_else(|e| panic!("{}: {e}", f.def.name));
         assert_eq!(img.len(), 16 * 16 * 4, "{}", f.def.name);
         n += 1;
     }
@@ -247,7 +332,10 @@ fn formula_sample_renders_on_the_gpu() {
     let seen = std::cell::RefCell::new(std::collections::HashSet::new());
     formulas_render_on_the_gpu(|i, f| {
         let maps = f.text.contains("mapsph") || f.text.contains("mapxy");
-        let kind = format!("{:?} {} {} {maps}", f.def.de, f.def.transform, f.def.sets_counts);
+        let kind = format!(
+            "{:?} {} {} {maps}",
+            f.def.de, f.def.transform, f.def.sets_counts
+        );
         seen.borrow_mut().insert(kind) || i % 25 == 0
     });
 }
@@ -320,13 +408,22 @@ fn gpu_matches_cpu_with_mandelbulb3d_shading() {
     scene.material.depth_reference = 3.0;
     // A color map projected in 3D, softened by roughness.
     if rmb_core::maps::get(12).is_some() {
-        scene.material.color_map = rmb_core::scene::ColorMap { image: "12".into(), mode: rmb_core::scene::MapMode::Triplanar, scale: 3.0, ..Default::default() };
+        scene.material.color_map = rmb_core::scene::ColorMap {
+            image: "12".into(),
+            mode: rmb_core::scene::MapMode::Triplanar,
+            scale: 3.0,
+            ..Default::default()
+        };
     }
     // Interior colors on a cut face.
     scene.material.interior = rmb_core::gradient::preset("Ice").unwrap_or_default();
     scene.material.interior_scale = 0.8;
     scene.material.interior_offset = 0.1;
-    scene.cut.z = rmb_core::scene::CutPlane { enabled: true, position: 0.1, keep_above: false };
+    scene.cut.z = rmb_core::scene::CutPlane {
+        enabled: true,
+        position: 0.1,
+        keep_above: false,
+    };
     // A shadowed point light and highlight colors per gradient stop.
     scene.lighting.lights.push(rmb_core::scene::Light {
         kind: rmb_core::scene::LightKind::Point,
@@ -357,24 +454,52 @@ fn hdr_readback_matches_display_and_cpu_helper_images() {
     scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
     let (w, h) = (96, 64);
     // The HDR image post processed on the CPU equals the GPU display pass.
-    let shown = rmb_gpu::render_blocking(ctx.clone(), &scene, w, h, 1, |_| true).expect("gpu render");
+    let shown =
+        rmb_gpu::render_blocking(ctx.clone(), &scene, w, h, 1, |_| true).expect("gpu render");
     let img = rmb_gpu::render_blocking_hdr(ctx, &scene, w, h, 1, |_| true).expect("gpu render");
     let mine = img.to_rgba8(&scene.post);
-    let worst = shown.iter().zip(&mine).map(|(a, b)| (*a as i32 - *b as i32).abs()).max().unwrap();
+    let worst = shown
+        .iter()
+        .zip(&mine)
+        .map(|(a, b)| (*a as i32 - *b as i32).abs())
+        .max()
+        .unwrap();
     assert!(worst <= 1, "display differs by {worst}");
     // Albedo and normals agree with the CPU renderer.
     let mut cpu = rmb_core::render::cpu::CpuRenderer::new(scene, w, h);
     cpu.render_pass();
     let c = cpu.hdr_image();
-    for (name, a, b) in [("albedo", &img.albedo, &c.albedo), ("normal", &img.normal, &c.normal)] {
-        let mean = a.iter().zip(b.iter()).map(|(x, y)| (x - y).abs()).sum::<f32>() / a.len() as f32;
+    for (name, a, b) in [
+        ("albedo", &img.albedo, &c.albedo),
+        ("normal", &img.normal, &c.normal),
+    ] {
+        let mean = a
+            .iter()
+            .zip(b.iter())
+            .map(|(x, y)| (x - y).abs())
+            .sum::<f32>()
+            / a.len() as f32;
         eprintln!("{name}: mean difference {mean:.4}");
         assert!(mean < 0.01, "{name} differs by {mean}");
     }
     // Coverage and depth (EXR passes): same hits, same distances.
-    let cov = img.alpha.iter().zip(&c.alpha).filter(|(a, b)| (*a - *b).abs() > 0.5).count();
-    assert!(cov * 100 <= img.alpha.len(), "{cov} pixels differ in coverage");
-    let both: Vec<(f32, f32)> = img.depth.iter().zip(&c.depth).filter(|(a, b)| a.is_finite() && b.is_finite()).map(|(a, b)| (*a, *b)).collect();
+    let cov = img
+        .alpha
+        .iter()
+        .zip(&c.alpha)
+        .filter(|(a, b)| (*a - *b).abs() > 0.5)
+        .count();
+    assert!(
+        cov * 100 <= img.alpha.len(),
+        "{cov} pixels differ in coverage"
+    );
+    let both: Vec<(f32, f32)> = img
+        .depth
+        .iter()
+        .zip(&c.depth)
+        .filter(|(a, b)| a.is_finite() && b.is_finite())
+        .map(|(a, b)| (*a, *b))
+        .collect();
     assert!(both.len() > img.depth.len() / 4);
     let rel = both.iter().map(|(a, b)| (a - b).abs() / b).sum::<f32>() / both.len() as f32;
     eprintln!("depth: mean relative difference {rel:.5}");
@@ -388,12 +513,15 @@ fn gpu_matches_cpu_with_a_height_map() {
         eprintln!("map 10 not found, skipped");
         return;
     }
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../mb3d/M3Parameter/dIFS heart shrub.m3p");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../mb3d/M3Parameter/dIFS heart shrub.m3p");
     let Ok(bytes) = std::fs::read(&path) else {
         eprintln!("sample not found, skipped");
         return;
     };
-    let mut scene = rmb_core::io::m3p::import_binary(&bytes).expect("import").scene;
+    let mut scene = rmb_core::io::m3p::import_binary(&bytes)
+        .expect("import")
+        .scene;
     scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
     assert!(Program::for_scene(&scene).map_numbers().contains(&10));
     parity(scene);
@@ -407,7 +535,13 @@ fn gpu_matches_cpu_with_an_interpolation_hybrid() {
     scene.fractal.slots = vec![Slot::new("Mandelbulb"), Slot::new("Mandelbulb (cosine)")];
     scene.fractal.blend = Some([0.6, 0.4]);
     if rmb_core::maps::get(12).is_some() {
-        scene.material.color_map = rmb_core::scene::ColorMap { image: "12".into(), mode: rmb_core::scene::MapMode::Orbit, scale: 2.0, rotation: [0.0, 0.0, 30.0], ..Default::default() };
+        scene.material.color_map = rmb_core::scene::ColorMap {
+            image: "12".into(),
+            mode: rmb_core::scene::MapMode::Orbit,
+            scale: 2.0,
+            rotation: [0.0, 0.0, 30.0],
+            ..Default::default()
+        };
     }
     assert!(Program::for_scene(&scene).blend.is_some());
     parity(scene);
@@ -416,12 +550,15 @@ fn gpu_matches_cpu_with_an_interpolation_hybrid() {
 #[test]
 fn gpu_matches_cpu_with_a_difs_mix() {
     // Mandelbulb3D's "genQuat helix mix": GeneralQuat transforms, helixIFS measures.
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../mb3d/M3Parameter/genQuat helix mix.m3p");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../mb3d/M3Parameter/genQuat helix mix.m3p");
     let Ok(bytes) = std::fs::read(&path) else {
         eprintln!("sample not found, skipped");
         return;
     };
-    let mut scene = rmb_core::io::m3p::import_binary(&bytes).expect("import").scene;
+    let mut scene = rmb_core::io::m3p::import_binary(&bytes)
+        .expect("import")
+        .scene;
     scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
     assert!(Program::for_scene(&scene).is_mix());
     parity(scene);
@@ -445,15 +582,50 @@ fn gpu_matches_cpu_with_formulas_that_set_iteration_counts() {
     // Mandelbulb3D's _CondItcountSwitch: the cosine bulb (0 iterations in the scene) runs twice
     // after the second bulb iteration. (Bulb and box hybrids are too chaotic for f32 against
     // f64, with or without the switch.)
-    let switch = cond_slot("_CondItcountSwitch", 1, &[("exec", 2.0), ("slot", 3.0), ("n_lo", 0.0), ("n_eq", 2.0), ("n_hi", 0.0)]);
-    scene.fractal.slots = vec![switch, Slot::new("Mandelbulb"), cond_slot("Mandelbulb (cosine)", 0, &[])];
+    let switch = cond_slot(
+        "_CondItcountSwitch",
+        1,
+        &[
+            ("exec", 2.0),
+            ("slot", 3.0),
+            ("n_lo", 0.0),
+            ("n_eq", 2.0),
+            ("n_hi", 0.0),
+        ],
+    );
+    scene.fractal.slots = vec![
+        switch,
+        Slot::new("Mandelbulb"),
+        cond_slot("Mandelbulb (cosine)", 0, &[]),
+    ];
     // An object fractal alternating the two bulbs by a Lyapunov sequence.
-    let lyapunov = cond_slot("_CondLyapunovEx", 1, &[("code", 33964.0), ("slot_a", 2.0), ("slot_b", 3.0), ("n_low", 0.0), ("n_high", 1.0)]);
-    let f = Fractal { slots: vec![lyapunov, cond_slot("Mandelbulb", 0, &[]), cond_slot("Mandelbulb (cosine)", 0, &[])], ..Default::default() };
+    let lyapunov = cond_slot(
+        "_CondLyapunovEx",
+        1,
+        &[
+            ("code", 33964.0),
+            ("slot_a", 2.0),
+            ("slot_b", 3.0),
+            ("n_low", 0.0),
+            ("n_high", 1.0),
+        ],
+    );
+    let f = Fractal {
+        slots: vec![
+            lyapunov,
+            cond_slot("Mandelbulb", 0, &[]),
+            cond_slot("Mandelbulb (cosine)", 0, &[]),
+        ],
+        ..Default::default()
+    };
     scene.objects = vec![SceneObject {
         name: "Lyapunov".into(),
         shape: Shape::Fractal(Box::new(f)),
-        transform: Transform { position: rmb_core::v3(1.0, -0.6, 0.3), scale: 0.35, ..Default::default() },
+        transform: Transform {
+            position: rmb_core::v3(1.0, -0.6, 0.3),
+            scale: 0.35,
+            ..Default::default()
+        },
         ..Default::default()
     }];
     let mut prog = Program::for_scene(&scene);
@@ -476,27 +648,77 @@ fn gpu_matches_cpu_with_object_fractals_with_de_combination() {
     let combined = Fractal {
         slots: vec![Slot::new("Mandelbulb"), Slot::new("Amazing Box")],
         bailout: 16.0,
-        combine: Some(DeCombine { mode: CombineMode::Smooth, start: 1, smooth: 0.2, ..Default::default() }),
+        combine: Some(DeCombine {
+            mode: CombineMode::Smooth,
+            start: 1,
+            smooth: 0.2,
+            ..Default::default()
+        }),
         ..Default::default()
     };
-    let blended = Fractal { slots: vec![Slot::new("Mandelbulb"), Slot::new("Amazing Box")], bailout: 16.0, blend: Some([0.7, 0.3]), ..Default::default() };
+    let blended = Fractal {
+        slots: vec![Slot::new("Mandelbulb"), Slot::new("Amazing Box")],
+        bailout: 16.0,
+        blend: Some([0.7, 0.3]),
+        ..Default::default()
+    };
     scene.objects = vec![
-        SceneObject { name: "Combined".into(), shape: Shape::Fractal(Box::new(combined)), transform: Transform { position: p(1.2, -0.5, 0.3), scale: 0.3, ..Default::default() }, ..Default::default() },
-        SceneObject { name: "Blended".into(), shape: Shape::Fractal(Box::new(blended)), transform: Transform { position: p(-1.0, -0.8, 0.5), scale: 0.3, ..Default::default() }, ..Default::default() },
+        SceneObject {
+            name: "Combined".into(),
+            shape: Shape::Fractal(Box::new(combined)),
+            transform: Transform {
+                position: p(1.2, -0.5, 0.3),
+                scale: 0.3,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        SceneObject {
+            name: "Blended".into(),
+            shape: Shape::Fractal(Box::new(blended)),
+            transform: Transform {
+                position: p(-1.0, -0.8, 0.5),
+                scale: 0.3,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
     ];
     // A dIFS mix (Mandelbulb3D's "genQuat helix mix") as a third object.
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../mb3d/M3Parameter/genQuat helix mix.m3p");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../mb3d/M3Parameter/genQuat helix mix.m3p");
     if let Ok(bytes) = std::fs::read(&path) {
-        let mix = rmb_core::io::m3p::import_binary(&bytes).expect("import").scene.fractal;
-        assert!(mix.combine.as_ref().is_some_and(|c| c.mode == CombineMode::Mix));
-        scene.objects.push(SceneObject { name: "Mix".into(), shape: Shape::Fractal(Box::new(mix)), transform: Transform { position: p(0.3, -1.0, -0.6), scale: 0.4, ..Default::default() }, ..Default::default() });
+        let mix = rmb_core::io::m3p::import_binary(&bytes)
+            .expect("import")
+            .scene
+            .fractal;
+        assert!(
+            mix.combine
+                .as_ref()
+                .is_some_and(|c| c.mode == CombineMode::Mix)
+        );
+        scene.objects.push(SceneObject {
+            name: "Mix".into(),
+            shape: Shape::Fractal(Box::new(mix)),
+            transform: Transform {
+                position: p(0.3, -1.0, -0.6),
+                scale: 0.4,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
     }
     let prog = Program::for_scene(&scene);
     for o in &prog.objects {
-        let rmb_core::fractal::ObjectShape::Fractal(f) = &o.shape else { panic!("fractal objects") };
+        let rmb_core::fractal::ObjectShape::Fractal(f) = &o.shape else {
+            panic!("fractal objects")
+        };
         assert!(f.part2.is_some() || f.blend.is_some());
     }
-    validate(&rmb_gpu::codegen::march_shader(&prog), "object fractals with DE combination");
+    validate(
+        &rmb_gpu::codegen::march_shader(&prog),
+        "object fractals with DE combination",
+    );
     parity(scene);
 }
 
@@ -521,7 +743,11 @@ fn gpu_matches_cpu_with_glass() {
     };
     let mut opaque = scene.clone();
     opaque.material.transmission = false;
-    let changed = cpu(&scene).iter().zip(cpu(&opaque)).filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8).count();
+    let changed = cpu(&scene)
+        .iter()
+        .zip(cpu(&opaque))
+        .filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8)
+        .count();
     assert!(changed > 100, "glass changes only {changed} channels");
     parity(scene);
 }
@@ -540,7 +766,10 @@ fn gpu_matches_cpu_with_light_through_glass() {
     scene.material.absorption = 2.0;
     scene.objects.push(rmb_core::compose::SceneObject {
         shape: rmb_core::compose::Shape::Primitive(rmb_core::compose::Primitive::Plane),
-        transform: rmb_core::compose::Transform { position: rmb_core::v3(0.0, 0.0, -1.1), ..Default::default() },
+        transform: rmb_core::compose::Transform {
+            position: rmb_core::v3(0.0, 0.0, -1.1),
+            ..Default::default()
+        },
         ..Default::default()
     });
     let cpu = |s: &Scene| {
@@ -550,19 +779,29 @@ fn gpu_matches_cpu_with_light_through_glass() {
     };
     let mut lit = scene.clone();
     lit.material.glass_shadows = true;
-    let changed = cpu(&scene).iter().zip(cpu(&lit)).filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8).count();
-    assert!(changed > 20, "light through glass changes only {changed} channels");
+    let changed = cpu(&scene)
+        .iter()
+        .zip(cpu(&lit))
+        .filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8)
+        .count();
+    assert!(
+        changed > 20,
+        "light through glass changes only {changed} channels"
+    );
     parity(lit);
 }
 
 #[test]
 fn gpu_matches_cpu_with_mandelbulb3d_glass() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../mb3d/M3Parameter/toricaleggs.m3p");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../mb3d/M3Parameter/toricaleggs.m3p");
     let Ok(bytes) = std::fs::read(&path) else {
         eprintln!("sample not found, skipped");
         return;
     };
-    let mut scene = rmb_core::io::m3p::import_binary(&bytes).expect("import").scene;
+    let mut scene = rmb_core::io::m3p::import_binary(&bytes)
+        .expect("import")
+        .scene;
     scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
     assert!(scene.material.transmission);
     parity(scene);
@@ -585,7 +824,11 @@ fn write_test_bmp(path: &std::path::Path, w: u32, h: u32) {
     for y in 0..h {
         for x in 0..w {
             let (fx, fy) = (x as f32 / w as f32, y as f32 / h as f32);
-            b.extend_from_slice(&[(255.0 * fy) as u8, (128.0 + 127.0 * (fx * 12.0).sin()) as u8, (255.0 * fx) as u8]);
+            b.extend_from_slice(&[
+                (255.0 * fy) as u8,
+                (128.0 + 127.0 * (fx * 12.0).sin()) as u8,
+                (255.0 * fx) as u8,
+            ]);
         }
         b.resize(b.len() + (row - w * 3) as usize, 0);
     }
@@ -616,7 +859,10 @@ fn gpu_matches_cpu_with_background_image_options() {
     scene.material.reflection = 0.5;
     scene.material.reflection_bounces = 1;
     let (big, small, _) = rmb_core::render::background_maps(&scene).expect("test image loads");
-    assert_eq!((big.width, big.height, small.width, small.height), (96, 48, 16, 8));
+    assert_eq!(
+        (big.width, big.height, small.width, small.height),
+        (96, 48, 16, 8)
+    );
     parity(scene);
 }
 
@@ -630,20 +876,49 @@ fn animation_frames_render_and_differ() {
     let a = Scene::default();
     let mut b = a.clone();
     b.camera.position = rmb_core::v3(2.6, -0.8, 1.0);
-    b.camera.look_at(rmb_core::V3::ZERO, rmb_core::v3(0.0, 0.0, 1.0));
+    b.camera
+        .look_at(rmb_core::V3::ZERO, rmb_core::v3(0.0, 0.0, 1.0));
     b.lighting.ambient = 0.6;
-    let anim = Animation { keyframes: vec![Keyframe { scene: a, frames: 2, ..Default::default() }, Keyframe { scene: b, ..Default::default() }], ..Default::default() };
+    let anim = Animation {
+        keyframes: vec![
+            Keyframe {
+                scene: a,
+                frames: 2,
+                ..Default::default()
+            },
+            Keyframe {
+                scene: b,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
     let plan = AnimationPlan::new(&anim).expect("plan");
     assert_eq!(plan.frame_count(), 3);
     let cancel = std::sync::atomic::AtomicBool::new(false);
     let mut frames = Vec::new();
-    rmb_gpu::render_animation(Some(ctx), 0..3, 48, 32, 1, 0.0, |t| plan.scene_at_time(t), &cancel, |_| {}, false, |f, frame| {
-        let rgba = frame.into_rgba();
-        frames.push((f, rgba));
-        Ok(())
-    })
+    rmb_gpu::render_animation(
+        Some(ctx),
+        0..3,
+        48,
+        32,
+        1,
+        0.0,
+        |t| plan.scene_at_time(t),
+        &cancel,
+        |_| {},
+        false,
+        |f, frame| {
+            let rgba = frame.into_rgba();
+            frames.push((f, rgba));
+            Ok(())
+        },
+    )
     .expect("render");
-    assert_eq!(frames.iter().map(|f| f.0).collect::<Vec<_>>(), vec![0, 1, 2]);
+    assert_eq!(
+        frames.iter().map(|f| f.0).collect::<Vec<_>>(),
+        vec![0, 1, 2]
+    );
     let diff = |x: &[u8], y: &[u8]| x.iter().zip(y).filter(|(p, q)| p != q).count();
     assert!(diff(&frames[0].1, &frames[1].1) > 100 && diff(&frames[1].1, &frames[2].1) > 100);
 }
@@ -659,7 +934,10 @@ fn gpu_matches_cpu_with_motion_blur() {
     end.fov *= 0.9;
     scene.motion_end = Some(end);
     if let Some((mean, big, n)) = gpu_cpu_difference(scene) {
-        assert!(mean < 4.0 && big * 100 < n, "mean {mean}, {big} of {n} channels far off");
+        assert!(
+            mean < 4.0 && big * 100 < n,
+            "mean {mean}, {big} of {n} channels far off"
+        );
     }
 }
 
@@ -676,9 +954,19 @@ fn gpu_matches_cpu_with_light_scattering_in_fog() {
         scene.fog.scatter = 3.0;
         // A spot light behind the fractal shines through its gaps.
         let behind = scene.camera.position * -1.0;
-        scene.lighting.lights.push(Light { kind: LightKind::Spot, position: behind, target: rmb_core::V3::ZERO, cone_angle: 25.0, intensity: 4.0, ..Default::default() });
+        scene.lighting.lights.push(Light {
+            kind: LightKind::Spot,
+            position: behind,
+            target: rmb_core::V3::ZERO,
+            cone_angle: 25.0,
+            intensity: 4.0,
+            ..Default::default()
+        });
         if let Some((mean, big, n)) = gpu_cpu_difference(scene) {
-            assert!(mean < 4.0 && big * 100 < n, "{mode:?}: mean {mean}, {big} of {n} channels far off");
+            assert!(
+                mean < 4.0 && big * 100 < n,
+                "{mode:?}: mean {mean}, {big} of {n} channels far off"
+            );
         }
     }
 }
@@ -697,7 +985,10 @@ fn gpu_matches_cpu_with_glossy_reflections_and_frosted_glass() {
             }
         }
         if let Some((mean, big, n)) = gpu_cpu_difference(scene) {
-            assert!(mean < 4.0 && big * 100 < n, "glass {glass}: mean {mean}, {big} of {n} channels far off");
+            assert!(
+                mean < 4.0 && big * 100 < n,
+                "glass {glass}: mean {mean}, {big} of {n} channels far off"
+            );
         }
     }
 }
@@ -723,7 +1014,11 @@ fn gpu_matches_cpu_with_shimmer_and_color_map_emission() {
     };
     let mut steady = scene.clone();
     steady.material.shimmer = 0.0;
-    let changed = cpu(&scene).iter().zip(cpu(&steady)).filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8).count();
+    let changed = cpu(&scene)
+        .iter()
+        .zip(cpu(&steady))
+        .filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8)
+        .count();
     assert!(changed > 200, "the shimmer changes only {changed} channels");
     parity(scene);
 }
@@ -738,18 +1033,43 @@ fn motion_blur_smears_a_camera_pan() {
     let a = Scene::default();
     let mut b = a.clone();
     b.camera.position += b.camera.right * 0.6;
-    let anim = Animation { keyframes: vec![Keyframe { scene: a, frames: 1, ..Default::default() }, Keyframe { scene: b, ..Default::default() }], ..Default::default() };
+    let anim = Animation {
+        keyframes: vec![
+            Keyframe {
+                scene: a,
+                frames: 1,
+                ..Default::default()
+            },
+            Keyframe {
+                scene: b,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
     let plan = AnimationPlan::new(&anim).expect("plan");
     let (w, h) = (96u32, 64u32);
     // Sum of horizontal differences: lower where the image is smeared sideways.
     let sharpness = |shutter: f64| {
         let cancel = std::sync::atomic::AtomicBool::new(false);
         let mut out = Vec::new();
-        rmb_gpu::render_animation(Some(ctx.clone()), 0..1, w, h, 16, shutter, |t| plan.scene_at_time(t), &cancel, |_| {}, false, |_, frame| {
-            let rgba = frame.into_rgba();
-            out = rgba;
-            Ok(())
-        })
+        rmb_gpu::render_animation(
+            Some(ctx.clone()),
+            0..1,
+            w,
+            h,
+            16,
+            shutter,
+            |t| plan.scene_at_time(t),
+            &cancel,
+            |_| {},
+            false,
+            |_, frame| {
+                let rgba = frame.into_rgba();
+                out = rgba;
+                Ok(())
+            },
+        )
         .expect("render");
         let mut sum = 0i64;
         for y in 0..h as usize {
@@ -773,7 +1093,16 @@ fn gpu_matches_cpu_with_spot_area_and_line_lights() {
     scene.lighting.lights.truncate(1);
     scene.lighting.lights[0].intensity = 0.3;
     let p = |x: f64, y: f64, z: f64| rmb_core::v3(x, y, z);
-    scene.lighting.lights.push(Light { kind: LightKind::Spot, position: p(1.5, -1.5, 1.5), target: rmb_core::V3::ZERO, cone_angle: 18.0, cone_softness: 0.5, intensity: 6.0, color: [1.0, 0.7, 0.4], ..Default::default() });
+    scene.lighting.lights.push(Light {
+        kind: LightKind::Spot,
+        position: p(1.5, -1.5, 1.5),
+        target: rmb_core::V3::ZERO,
+        cone_angle: 18.0,
+        cone_softness: 0.5,
+        intensity: 6.0,
+        color: [1.0, 0.7, 0.4],
+        ..Default::default()
+    });
     scene.lighting.lights.push(Light {
         kind: LightKind::Area,
         position: p(-1.2, -1.6, 1.4),
@@ -823,19 +1152,30 @@ fn gpu_matches_cpu_with_emissive_colors() {
     for s in plain.material.gradient.iter_mut() {
         s.emission = 0.0;
     }
-    let changed = cpu(&scene).iter().zip(cpu(&plain)).filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8).count();
+    let changed = cpu(&scene)
+        .iter()
+        .zip(cpu(&plain))
+        .filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8)
+        .count();
     assert!(changed > 100, "emission changes only {changed} channels");
     parity(scene);
 }
 
 #[test]
 fn gpu_matches_cpu_with_composed_objects() {
-    use rmb_core::compose::{BoolOp, ObjectMaterial, Pattern, Primitive, SceneObject, Shape, Transform};
+    use rmb_core::compose::{
+        BoolOp, ObjectMaterial, Pattern, Primitive, SceneObject, Shape, Transform,
+    };
     use rmb_core::scene::{ColorStop, Fractal, Slot};
     let mut scene = Scene::default();
     scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
     let p = |x: f64, y: f64, z: f64| rmb_core::v3(x, y, z);
-    let mut box_frac = Fractal { slots: vec![Slot::new("Amazing Box")], max_iterations: 10, bailout: 16.0, ..Default::default() };
+    let mut box_frac = Fractal {
+        slots: vec![Slot::new("Amazing Box")],
+        max_iterations: 10,
+        bailout: 16.0,
+        ..Default::default()
+    };
     box_frac.de_mode = rmb_core::scene::DeMode::Linear;
     let two = |a: [f32; 3], b: [f32; 3]| vec![ColorStop::new(0.0, a), ColorStop::new(1.0, b)];
     let mut emissive = two([0.2, 0.6, 1.0], [1.0, 0.4, 0.1]);
@@ -845,30 +1185,89 @@ fn gpu_matches_cpu_with_composed_objects() {
         SceneObject {
             name: "Box".into(),
             shape: Shape::Fractal(Box::new(box_frac)),
-            transform: Transform { position: p(1.4, 0.4, 0.2), rotation: [10.0, 25.0, 40.0], scale: 0.25, ..Default::default() },
-            material: ObjectMaterial { gradient: emissive, color_scale: 0.3, ..Default::default() },
+            transform: Transform {
+                position: p(1.4, 0.4, 0.2),
+                rotation: [10.0, 25.0, 40.0],
+                scale: 0.25,
+                ..Default::default()
+            },
+            material: ObjectMaterial {
+                gradient: emissive,
+                color_scale: 0.3,
+                ..Default::default()
+            },
             ..Default::default()
         },
         // Checkered ground below the bulb.
         SceneObject {
             name: "Ground".into(),
             shape: Shape::Primitive(Primitive::Plane),
-            transform: Transform { position: p(0.0, 0.0, -1.1), ..Default::default() },
-            material: ObjectMaterial { gradient: two([0.9, 0.9, 0.85], [0.15, 0.15, 0.2]), pattern: Pattern::Checker, pattern_size: 0.5, repeat: false, ..Default::default() },
+            transform: Transform {
+                position: p(0.0, 0.0, -1.1),
+                ..Default::default()
+            },
+            material: ObjectMaterial {
+                gradient: two([0.9, 0.9, 0.85], [0.15, 0.15, 0.2]),
+                pattern: Pattern::Checker,
+                pattern_size: 0.5,
+                repeat: false,
+                ..Default::default()
+            },
             ..Default::default()
         },
         // A sphere carved out of the bulb, a torus melted onto it, water in the back.
-        SceneObject { name: "Cut".into(), op: BoolOp::Subtract, shape: Shape::Primitive(Primitive::Sphere { radius: 0.5 }), transform: Transform { position: p(0.6, -0.6, 0.6), ..Default::default() }, ..Default::default() },
+        SceneObject {
+            name: "Cut".into(),
+            op: BoolOp::Subtract,
+            shape: Shape::Primitive(Primitive::Sphere { radius: 0.5 }),
+            transform: Transform {
+                position: p(0.6, -0.6, 0.6),
+                ..Default::default()
+            },
+            ..Default::default()
+        },
         SceneObject {
             name: "Ring".into(),
             op: BoolOp::SmoothUnion,
             smooth: 0.2,
-            shape: Shape::Primitive(Primitive::Torus { major: 0.9, minor: 0.08 }),
-            transform: Transform { rotation: [70.0, 0.0, 30.0], ..Default::default() },
-            material: ObjectMaterial { own: false, ..Default::default() },
+            shape: Shape::Primitive(Primitive::Torus {
+                major: 0.9,
+                minor: 0.08,
+            }),
+            transform: Transform {
+                rotation: [70.0, 0.0, 30.0],
+                ..Default::default()
+            },
+            material: ObjectMaterial {
+                own: false,
+                ..Default::default()
+            },
             ..Default::default()
         },
-        SceneObject { name: "Sea".into(), shape: Shape::Primitive(Primitive::Water { amplitude: 0.03, wavelength: 0.4, phase: 1.0, angle: 30.0, choppy: 4.0, detail: 5.0, foam: 0.4, reflect: 1.0, speed: 0.0, shore: 1.5, spray: 2.0, drop_size: 1.5, drop_variation: 0.8, medium: Default::default() }), transform: Transform { position: p(0.0, 3.0, -0.9), ..Default::default() }, ..Default::default() },
+        SceneObject {
+            name: "Sea".into(),
+            shape: Shape::Primitive(Primitive::Water {
+                amplitude: 0.03,
+                wavelength: 0.4,
+                phase: 1.0,
+                angle: 30.0,
+                choppy: 4.0,
+                detail: 5.0,
+                foam: 0.4,
+                reflect: 1.0,
+                speed: 0.0,
+                shore: 1.5,
+                spray: 2.0,
+                drop_size: 1.5,
+                drop_variation: 0.8,
+                medium: Default::default(),
+            }),
+            transform: Transform {
+                position: p(0.0, 3.0, -0.9),
+                ..Default::default()
+            },
+            ..Default::default()
+        },
     ];
     let prog = Program::for_scene(&scene);
     assert_eq!(prog.objects.len(), 5);
@@ -881,7 +1280,11 @@ fn gpu_matches_cpu_with_composed_objects() {
     };
     let mut plain = scene.clone();
     plain.objects.clear();
-    let changed = cpu(&scene).iter().zip(cpu(&plain)).filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8).count();
+    let changed = cpu(&scene)
+        .iter()
+        .zip(cpu(&plain))
+        .filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8)
+        .count();
     assert!(changed > 500, "the objects change only {changed} channels");
     parity(scene);
 }
@@ -897,18 +1300,52 @@ fn gpu_matches_cpu_under_water() {
     let p = |x: f64, y: f64, z: f64| rmb_core::v3(x, y, z);
     let two = |a: [f32; 3], b: [f32; 3]| vec![ColorStop::new(0.0, a), ColorStop::new(1.0, b)];
     scene.objects = vec![
-        SceneObject { name: "Ground".into(), shape: Shape::Primitive(Primitive::seabed()), transform: Transform { position: p(0.0, 0.0, -1.3), ..Default::default() }, material: ObjectMaterial { gradient: two([0.85, 0.8, 0.65], [0.45, 0.4, 0.3]), pattern: Pattern::Height, pattern_size: 0.5, repeat: false, ..Default::default() }, ..Default::default() },
-        SceneObject { name: "Sea".into(), shape: Shape::Primitive(Primitive::water()), transform: Transform { position: p(0.0, 0.0, 0.2), rotation: [4.0, -3.0, 0.0], ..Default::default() }, ..Default::default() },
+        SceneObject {
+            name: "Ground".into(),
+            shape: Shape::Primitive(Primitive::seabed()),
+            transform: Transform {
+                position: p(0.0, 0.0, -1.3),
+                ..Default::default()
+            },
+            material: ObjectMaterial {
+                gradient: two([0.85, 0.8, 0.65], [0.45, 0.4, 0.3]),
+                pattern: Pattern::Height,
+                pattern_size: 0.5,
+                repeat: false,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        SceneObject {
+            name: "Sea".into(),
+            shape: Shape::Primitive(Primitive::water()),
+            transform: Transform {
+                position: p(0.0, 0.0, 0.2),
+                rotation: [4.0, -3.0, 0.0],
+                ..Default::default()
+            },
+            ..Default::default()
+        },
     ];
     // Larger bubbles and particles, so they show at the test's size.
     if let Shape::Primitive(Primitive::Water { medium, .. }) = &mut scene.objects[1].shape {
-        (medium.bubbles, medium.bubble_size, medium.particles, medium.particle_size, medium.time) = (1.0, 0.05, 1.0, 0.01, 1.3);
+        (
+            medium.bubbles,
+            medium.bubble_size,
+            medium.particles,
+            medium.particle_size,
+            medium.time,
+        ) = (1.0, 0.05, 1.0, 0.01, 1.3);
     }
     let prog = Program::for_scene(&scene);
     assert_eq!(prog.medium.map(|m| m.0), Some(1));
     validate(&rmb_gpu::codegen::march_shader(&prog), "water medium");
     // From above, from below and at the waterline (half above, half below).
-    for (pos, at) in [(p(3.0, -3.2, 1.6), p(0.0, 0.0, -0.3)), (p(2.4, -2.6, -0.6), p(0.0, 0.0, 0.1)), (p(2.6, -2.8, 0.2), p(0.0, 0.0, 0.2))] {
+    for (pos, at) in [
+        (p(3.0, -3.2, 1.6), p(0.0, 0.0, -0.3)),
+        (p(2.4, -2.6, -0.6), p(0.0, 0.0, 0.1)),
+        (p(2.6, -2.8, 0.2), p(0.0, 0.0, 0.2)),
+    ] {
         scene.camera.position = pos;
         scene.camera.look_at(at, p(0.0, 0.0, 1.0));
         parity(scene.clone());
@@ -937,11 +1374,22 @@ fn gpu_matches_cpu_under_water() {
     scene.camera.look_at(p(0.6, -0.6, -1.4), p(0.0, 0.0, 1.0));
     parity(scene.clone());
     // L-system plants on the ground (their own colors, swaying).
-    scene.objects[0].plants = rmb_core::plants::PlantSpecies::preset_names().iter().take(4).filter_map(|n| rmb_core::plants::PlantSpecies::preset(n)).collect();
-    validate(&rmb_gpu::codegen::march_shader(&Program::for_scene(&scene)), "plants");
+    scene.objects[0].plants = rmb_core::plants::PlantSpecies::preset_names()
+        .iter()
+        .take(4)
+        .filter_map(|n| rmb_core::plants::PlantSpecies::preset(n))
+        .collect();
+    validate(
+        &rmb_gpu::codegen::march_shader(&Program::for_scene(&scene)),
+        "plants",
+    );
     parity(scene.clone());
     if let Shape::Primitive(Primitive::Water { medium, .. }) = &mut scene.objects[1].shape {
-        (medium.bubble_source, medium.vent_spacing, medium.plume_width) = (rmb_core::compose::BubbleSource::Vents, 0.8, 0.25);
+        (
+            medium.bubble_source,
+            medium.vent_spacing,
+            medium.plume_width,
+        ) = (rmb_core::compose::BubbleSource::Vents, 0.8, 0.25);
     }
     scene.camera.position = p(2.4, -2.6, -0.6);
     scene.camera.look_at(p(0.0, 0.0, 0.1), p(0.0, 0.0, 1.0));
@@ -958,7 +1406,11 @@ fn gpu_matches_cpu_with_plant_cover() {
     let p = |x: f64, y: f64, z: f64| rmb_core::v3(x, y, z);
     let mut scene = Scene::default();
     scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
-    scene.fractal.transform = Transform { position: p(0.1, 0.0, 0.0), rotation: [0.0, 0.0, 20.0], ..Default::default() };
+    scene.fractal.transform = Transform {
+        position: p(0.1, 0.0, 0.0),
+        rotation: [0.0, 0.0, 20.0],
+        ..Default::default()
+    };
     let species = |name: &str, spacing: f64, height: f64| {
         let mut s = PlantSpecies::preset(name).unwrap();
         (s.spacing, s.height, s.density, s.clumping) = (spacing, height, 0.8, 0.3);
@@ -967,12 +1419,37 @@ fn gpu_matches_cpu_with_plant_cover() {
     let names = PlantSpecies::preset_names();
     scene.plant_cover.species = vec![species(names[0], 0.08, 0.12), species(names[1], 0.12, 0.1)];
     scene.plant_cover.phase = 0.7;
-    let mut ball = SceneObject { name: "Ball".into(), shape: Shape::Primitive(Primitive::Sphere { radius: 0.35 }), transform: Transform { position: p(0.0, -1.6, 0.3), rotation: [30.0, 0.0, 10.0], ..Default::default() }, repeat: [0.0, 0.0, 1.2], repeat_limit: [0, 0, 1], ..Default::default() };
+    let mut ball = SceneObject {
+        name: "Ball".into(),
+        shape: Shape::Primitive(Primitive::Sphere { radius: 0.35 }),
+        transform: Transform {
+            position: p(0.0, -1.6, 0.3),
+            rotation: [30.0, 0.0, 10.0],
+            ..Default::default()
+        },
+        repeat: [0.0, 0.0, 1.2],
+        repeat_limit: [0, 0, 1],
+        ..Default::default()
+    };
     ball.cover.species = vec![species(names[2], 0.06, 0.1)];
-    scene.objects = vec![ball, SceneObject { name: "Sea".into(), shape: Shape::Primitive(Primitive::water()), transform: Transform { position: p(0.0, 0.0, -1.0), ..Default::default() }, ..Default::default() }];
+    scene.objects = vec![
+        ball,
+        SceneObject {
+            name: "Sea".into(),
+            shape: Shape::Primitive(Primitive::water()),
+            transform: Transform {
+                position: p(0.0, 0.0, -1.0),
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    ];
     assert!(rmb_core::compose::load_models(&scene).is_empty());
     let prog = Program::for_scene(&scene);
-    assert_eq!(prog.covers.iter().map(|c| c.host).collect::<Vec<_>>(), vec![0, 1]);
+    assert_eq!(
+        prog.covers.iter().map(|c| c.host).collect::<Vec<_>>(),
+        vec![0, 1]
+    );
     validate(&rmb_gpu::codegen::march_shader(&prog), "plant cover");
     scene.camera.position = p(1.6, -2.9, 1.0);
     scene.camera.look_at(p(0.0, -0.6, 0.1), p(0.0, 0.0, 1.0));
@@ -994,25 +1471,75 @@ fn gpu_matches_cpu_with_placed_fractal_repeated_objects_and_new_primitives() {
     scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
     let p = |x: f64, y: f64, z: f64| rmb_core::v3(x, y, z);
     // The bulb moved, turned and stretched.
-    scene.fractal.transform = Transform { position: p(0.2, -0.1, 0.15), rotation: [20.0, -15.0, 35.0], scale: 0.8, stretch: [1.0, 1.3, 1.0] };
+    scene.fractal.transform = Transform {
+        position: p(0.2, -0.1, 0.15),
+        rotation: [20.0, -15.0, 35.0],
+        scale: 0.8,
+        stretch: [1.0, 1.3, 1.0],
+    };
     // A floor of capsules (endless along x, three on each side along y) and the other new
     // shapes in a row.
     scene.objects = vec![
         SceneObject {
             name: "Capsules".into(),
-            shape: Shape::Primitive(Primitive::Capsule { radius: 0.1, height: 0.5 }),
-            transform: Transform { position: p(0.0, 0.0, -1.2), rotation: [90.0, 0.0, 0.0], ..Default::default() },
+            shape: Shape::Primitive(Primitive::Capsule {
+                radius: 0.1,
+                height: 0.5,
+            }),
+            transform: Transform {
+                position: p(0.0, 0.0, -1.2),
+                rotation: [90.0, 0.0, 0.0],
+                ..Default::default()
+            },
             repeat: [0.35, 0.0, 0.35],
             repeat_limit: [0, 0, 3],
             ..Default::default()
         },
-        SceneObject { name: "Cone".into(), shape: Shape::Primitive(Primitive::Cone { bottom: 0.25, top: 0.05, height: 0.5 }), transform: Transform { position: p(1.2, -0.6, 0.0), ..Default::default() }, ..Default::default() },
-        SceneObject { name: "Hex".into(), shape: Shape::Primitive(Primitive::HexPrism { radius: 0.2, height: 0.4 }), transform: Transform { position: p(1.2, 0.2, 0.4), rotation: [0.0, 30.0, 0.0], ..Default::default() }, ..Default::default() },
-        SceneObject { name: "Tri".into(), shape: Shape::Primitive(Primitive::TriPrism { side: 0.4, height: 0.3 }), transform: Transform { position: p(-1.1, -0.8, 0.5), ..Default::default() }, ..Default::default() },
+        SceneObject {
+            name: "Cone".into(),
+            shape: Shape::Primitive(Primitive::Cone {
+                bottom: 0.25,
+                top: 0.05,
+                height: 0.5,
+            }),
+            transform: Transform {
+                position: p(1.2, -0.6, 0.0),
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        SceneObject {
+            name: "Hex".into(),
+            shape: Shape::Primitive(Primitive::HexPrism {
+                radius: 0.2,
+                height: 0.4,
+            }),
+            transform: Transform {
+                position: p(1.2, 0.2, 0.4),
+                rotation: [0.0, 30.0, 0.0],
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        SceneObject {
+            name: "Tri".into(),
+            shape: Shape::Primitive(Primitive::TriPrism {
+                side: 0.4,
+                height: 0.3,
+            }),
+            transform: Transform {
+                position: p(-1.1, -0.8, 0.5),
+                ..Default::default()
+            },
+            ..Default::default()
+        },
     ];
     let prog = Program::for_scene(&scene);
     assert!(prog.main_transform.is_some());
-    validate(&rmb_gpu::codegen::march_shader(&prog), "placed fractal and repeated objects");
+    validate(
+        &rmb_gpu::codegen::march_shader(&prog),
+        "placed fractal and repeated objects",
+    );
     parity(scene.clone());
     // Deep zoom on the placed fractal.
     scene.objects.clear();
@@ -1033,20 +1560,58 @@ fn gpu_matches_cpu_with_texture_layers() {
     scene.material.emission_glow = 0.5;
     scene.material.layers = vec![
         // The image multiplied over the gradient, projected three ways.
-        TextureLayer { image: img.clone(), blend: BlendMode::Multiply, scale: 1.5, rotation: [0.0, 20.0, 10.0], ..Default::default() },
+        TextureLayer {
+            image: img.clone(),
+            blend: BlendMode::Multiply,
+            scale: 1.5,
+            rotation: [0.0, 20.0, 10.0],
+            ..Default::default()
+        },
         // A solid color painted through the image as a mask.
-        TextureLayer { color: [0.1, 0.8, 0.3], mask: img.clone(), mask_contrast: 3.0, opacity: 0.8, scale: 0.7, ..Default::default() },
+        TextureLayer {
+            color: [0.1, 0.8, 0.3],
+            mask: img.clone(),
+            mask_contrast: 3.0,
+            opacity: 0.8,
+            scale: 0.7,
+            ..Default::default()
+        },
         // Relief from the image.
-        TextureLayer { image: img.clone(), target: Target::Bump, strength: 6.0, scale: 2.0, ..Default::default() },
+        TextureLayer {
+            image: img.clone(),
+            target: Target::Bump,
+            strength: 6.0,
+            scale: 2.0,
+            ..Default::default()
+        },
         // Glow where the mask is bright.
-        TextureLayer { target: Target::Emission, mask: img.clone(), mask_invert: true, mask_contrast: 4.0, strength: 1.5, mapping: Mapping::Spherical, scale: 3.0, ..Default::default() },
+        TextureLayer {
+            target: Target::Emission,
+            mask: img.clone(),
+            mask_invert: true,
+            mask_contrast: 4.0,
+            strength: 1.5,
+            mapping: Mapping::Spherical,
+            scale: 3.0,
+            ..Default::default()
+        },
     ];
     scene.objects = vec![SceneObject {
         name: "Ground".into(),
         shape: Shape::Primitive(Primitive::Plane),
-        transform: Transform { position: rmb_core::v3(0.0, 0.0, -1.1), rotation: [0.0, 0.0, 35.0], ..Default::default() },
+        transform: Transform {
+            position: rmb_core::v3(0.0, 0.0, -1.1),
+            rotation: [0.0, 0.0, 35.0],
+            ..Default::default()
+        },
         material: ObjectMaterial {
-            layers: vec![TextureLayer { image: img.clone(), mapping: Mapping::PlanarXY, blend: BlendMode::Overlay, scale: 0.5, ..Default::default() }],
+            layers: vec![TextureLayer {
+                image: img.clone(),
+                mapping: Mapping::PlanarXY,
+                blend: BlendMode::Overlay,
+                scale: 0.5,
+                ..Default::default()
+            }],
             ..Default::default()
         },
         ..Default::default()
@@ -1059,7 +1624,11 @@ fn gpu_matches_cpu_with_texture_layers() {
     let mut plain = scene.clone();
     plain.material.layers.clear();
     plain.objects[0].material.layers.clear();
-    let changed = cpu(&scene).iter().zip(cpu(&plain)).filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8).count();
+    let changed = cpu(&scene)
+        .iter()
+        .zip(cpu(&plain))
+        .filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8)
+        .count();
     assert!(changed > 500, "the layers change only {changed} channels");
     parity(scene);
 }
@@ -1083,13 +1652,21 @@ fn gpu_matches_cpu_with_alpha_normal_specular_and_roughness_layers() {
             let (x, y) = ((i % w) as f64 / w as f64, (i / w) as f64 / h as f64);
             let (nx, ny) = (0.6 * (x * 12.0).sin(), 0.6 * (y * 9.0).cos());
             let nz = (1.0 - nx * nx - ny * ny).max(0.0).sqrt();
-            [((nx * 0.5 + 0.5) * 255.0) as u8, ((ny * 0.5 + 0.5) * 255.0) as u8, ((nz * 0.5 + 0.5) * 255.0) as u8, 255]
+            [
+                ((nx * 0.5 + 0.5) * 255.0) as u8,
+                ((ny * 0.5 + 0.5) * 255.0) as u8,
+                ((nz * 0.5 + 0.5) * 255.0) as u8,
+                255,
+            ]
         })
         .collect();
     let (dots_path, normal_path) = (dir.join("rmb_alpha_dots.png"), dir.join("rmb_normals.png"));
     rmb_core::io::image::write_png(&dots_path, w, h, &dots, None).expect("write");
     rmb_core::io::image::write_png(&normal_path, w, h, &normals, None).expect("write");
-    let (dots_img, normal_img) = (dots_path.to_string_lossy().into_owned(), normal_path.to_string_lossy().into_owned());
+    let (dots_img, normal_img) = (
+        dots_path.to_string_lossy().into_owned(),
+        normal_path.to_string_lossy().into_owned(),
+    );
     let bmp = dir.join("rmb_layer_test.bmp");
     write_test_bmp(&bmp, 64, 64);
     let gray = bmp.to_string_lossy().into_owned();
@@ -1097,20 +1674,57 @@ fn gpu_matches_cpu_with_alpha_normal_specular_and_roughness_layers() {
     scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
     scene.lighting.roughness = 1.0;
     scene.material.layers = vec![
-        TextureLayer { image: dots_img.clone(), scale: 2.0, ..Default::default() },
-        TextureLayer { image: normal_img.clone(), target: Target::Normal, strength: 1.5, scale: 1.5, ..Default::default() },
-        TextureLayer { image: gray.clone(), target: Target::Specular, scale: 0.8, ..Default::default() },
-        TextureLayer { image: gray.clone(), target: Target::Roughness, opacity: 0.7, scale: 1.2, rotation: [0.0, 0.0, 30.0], ..Default::default() },
+        TextureLayer {
+            image: dots_img.clone(),
+            scale: 2.0,
+            ..Default::default()
+        },
+        TextureLayer {
+            image: normal_img.clone(),
+            target: Target::Normal,
+            strength: 1.5,
+            scale: 1.5,
+            ..Default::default()
+        },
+        TextureLayer {
+            image: gray.clone(),
+            target: Target::Specular,
+            scale: 0.8,
+            ..Default::default()
+        },
+        TextureLayer {
+            image: gray.clone(),
+            target: Target::Roughness,
+            opacity: 0.7,
+            scale: 1.2,
+            rotation: [0.0, 0.0, 30.0],
+            ..Default::default()
+        },
     ];
     // A ground with the normal map in planar and the dots in world space.
     scene.objects = vec![SceneObject {
         name: "Ground".into(),
         shape: Shape::Primitive(Primitive::Plane),
-        transform: Transform { position: rmb_core::v3(0.0, 0.0, -1.1), rotation: [0.0, 0.0, 25.0], ..Default::default() },
+        transform: Transform {
+            position: rmb_core::v3(0.0, 0.0, -1.1),
+            rotation: [0.0, 0.0, 25.0],
+            ..Default::default()
+        },
         material: ObjectMaterial {
             layers: vec![
-                TextureLayer { image: normal_img, target: Target::Normal, mapping: Mapping::PlanarXY, scale: 0.5, ..Default::default() },
-                TextureLayer { image: dots_img, mapping: Mapping::PlanarXY, space: rmb_core::texture::Space::World, ..Default::default() },
+                TextureLayer {
+                    image: normal_img,
+                    target: Target::Normal,
+                    mapping: Mapping::PlanarXY,
+                    scale: 0.5,
+                    ..Default::default()
+                },
+                TextureLayer {
+                    image: dots_img,
+                    mapping: Mapping::PlanarXY,
+                    space: rmb_core::texture::Space::World,
+                    ..Default::default()
+                },
             ],
             ..Default::default()
         },
@@ -1123,8 +1737,15 @@ fn gpu_matches_cpu_with_alpha_normal_specular_and_roughness_layers() {
     };
     let mut no_alpha = scene.clone();
     no_alpha.material.layers[0].use_alpha = false;
-    let changed = cpu(&scene).iter().zip(cpu(&no_alpha)).filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8).count();
-    assert!(changed > 300, "the alpha channel changes only {changed} channels");
+    let changed = cpu(&scene)
+        .iter()
+        .zip(cpu(&no_alpha))
+        .filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8)
+        .count();
+    assert!(
+        changed > 300,
+        "the alpha channel changes only {changed} channels"
+    );
     parity(scene);
 }
 
@@ -1133,15 +1754,27 @@ fn gpu_matches_cpu_with_alpha_normal_specular_and_roughness_layers() {
 fn write_test_obj(dir: &std::path::Path) -> std::path::PathBuf {
     use std::fmt::Write;
     std::fs::create_dir_all(dir).expect("test dir");
-    std::fs::write(dir.join("t.mtl"), "newmtl warm\nKd 0.9 0.4 0.1\nnewmtl cool\nKd 0.1 0.5 0.9\n").expect("mtl");
+    std::fs::write(
+        dir.join("t.mtl"),
+        "newmtl warm\nKd 0.9 0.4 0.1\nnewmtl cool\nKd 0.1 0.5 0.9\n",
+    )
+    .expect("mtl");
     let (n, m) = (48usize, 16usize);
     let mut s = String::from("mtllib t.mtl\n");
     for i in 0..n {
         for j in 0..m {
-            let (a, b) = (i as f64 / n as f64 * std::f64::consts::TAU, j as f64 / m as f64 * std::f64::consts::TAU);
+            let (a, b) = (
+                i as f64 / n as f64 * std::f64::consts::TAU,
+                j as f64 / m as f64 * std::f64::consts::TAU,
+            );
             let r = 1.0 + 0.35 * b.cos();
             let _ = writeln!(s, "v {} {} {}", r * a.cos(), 0.35 * b.sin(), r * a.sin());
-            let _ = writeln!(s, "vt {} {}", i as f64 / n as f64 * 3.0, j as f64 / m as f64);
+            let _ = writeln!(
+                s,
+                "vt {} {}",
+                i as f64 / n as f64 * 3.0,
+                j as f64 / m as f64
+            );
         }
     }
     for half in [0, 1] {
@@ -1149,12 +1782,30 @@ fn write_test_obj(dir: &std::path::Path) -> std::path::PathBuf {
         for i in (half * n / 2)..((half + 1) * n / 2) {
             for j in 0..m {
                 let v = |i: usize, j: usize| (i % n) * m + (j % m) + 1;
-                let _ = writeln!(s, "f {0}/{0} {1}/{1} {2}/{2}", v(i, j), v(i + 1, j), v(i + 1, j + 1));
-                let _ = writeln!(s, "f {0}/{0} {1}/{1} {2}/{2}", v(i, j), v(i + 1, j + 1), v(i, j + 1));
+                let _ = writeln!(
+                    s,
+                    "f {0}/{0} {1}/{1} {2}/{2}",
+                    v(i, j),
+                    v(i + 1, j),
+                    v(i + 1, j + 1)
+                );
+                let _ = writeln!(
+                    s,
+                    "f {0}/{0} {1}/{1} {2}/{2}",
+                    v(i, j),
+                    v(i + 1, j + 1),
+                    v(i, j + 1)
+                );
             }
         }
     }
-    let img = image::RgbImage::from_fn(16, 8, |x, y| if (x / 2 + y / 2) % 2 == 0 { image::Rgb([250, 240, 40]) } else { image::Rgb([30, 90, 200]) });
+    let img = image::RgbImage::from_fn(16, 8, |x, y| {
+        if (x / 2 + y / 2) % 2 == 0 {
+            image::Rgb([250, 240, 40])
+        } else {
+            image::Rgb([30, 90, 200])
+        }
+    });
     img.save(dir.join("stripes.png")).expect("png");
     let p = dir.join("torus.obj");
     std::fs::write(&p, s).expect("obj");
@@ -1163,9 +1814,19 @@ fn write_test_obj(dir: &std::path::Path) -> std::path::PathBuf {
 
 #[test]
 fn gpu_matches_cpu_with_a_3d_model() {
-    use rmb_core::compose::{BoolOp, ModelRef, ObjectMaterial, Pattern, SceneObject, Shape, Transform};
-    let path = write_test_obj(&std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("rmb_model_test"));
-    let model = ModelRef { path: path.to_string_lossy().into_owned(), options: rmb_core::mesh::ModelOptions { resolution: 64, ..Default::default() }, ..Default::default() };
+    use rmb_core::compose::{
+        BoolOp, ModelRef, ObjectMaterial, Pattern, SceneObject, Shape, Transform,
+    };
+    let path =
+        write_test_obj(&std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("rmb_model_test"));
+    let model = ModelRef {
+        path: path.to_string_lossy().into_owned(),
+        options: rmb_core::mesh::ModelOptions {
+            resolution: 64,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
     let mut scene = Scene::default();
     scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
     scene.objects = vec![
@@ -1173,23 +1834,55 @@ fn gpu_matches_cpu_with_a_3d_model() {
         SceneObject {
             name: "Ring".into(),
             shape: Shape::Model(model.clone()),
-            transform: Transform { rotation: [60.0, 10.0, 30.0], scale: 1.8, stretch: [1.3, 0.8, 1.0], ..Default::default() },
-            material: ObjectMaterial { pattern: Pattern::Model, ..Default::default() },
+            transform: Transform {
+                rotation: [60.0, 10.0, 30.0],
+                scale: 1.8,
+                stretch: [1.3, 0.8, 1.0],
+                ..Default::default()
+            },
+            material: ObjectMaterial {
+                pattern: Pattern::Model,
+                ..Default::default()
+            },
             ..Default::default()
         },
         // The same model cuts into the bulb from the side, smoothly.
-        SceneObject { name: "Cut".into(), op: BoolOp::SmoothSubtract, smooth: 0.1, shape: Shape::Model(model), transform: Transform { position: rmb_core::v3(0.9, -0.5, 0.3), scale: 0.35, ..Default::default() }, ..Default::default() },
+        SceneObject {
+            name: "Cut".into(),
+            op: BoolOp::SmoothSubtract,
+            smooth: 0.1,
+            shape: Shape::Model(model),
+            transform: Transform {
+                position: rmb_core::v3(0.9, -0.5, 0.3),
+                scale: 0.35,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
     ];
     // The cool half gets a striped texture, the warm one a new color.
     if let Shape::Model(m) = &mut scene.objects[0].shape {
         m.materials = vec![
-            rmb_core::mesh::MaterialOverride { name: "cool".into(), texture: Some("stripes.png".into()), ..Default::default() },
-            rmb_core::mesh::MaterialOverride { name: "warm".into(), color: Some([0.8, 0.05, 0.3]), bump: "stripes.png".into(), bump_strength: 3.0, specular: "stripes.png".into(), ..Default::default() },
+            rmb_core::mesh::MaterialOverride {
+                name: "cool".into(),
+                texture: Some("stripes.png".into()),
+                ..Default::default()
+            },
+            rmb_core::mesh::MaterialOverride {
+                name: "warm".into(),
+                color: Some([0.8, 0.05, 0.3]),
+                bump: "stripes.png".into(),
+                bump_strength: 3.0,
+                specular: "stripes.png".into(),
+                ..Default::default()
+            },
         ];
     }
     assert!(rmb_core::compose::load_models(&scene).is_empty());
     let prog = Program::for_scene(&scene);
-    assert!(matches!(&prog.objects[0].shape, rmb_core::fractal::ObjectShape::Model(Some(m)) if m.look.colored && m.look.maps && m.look.textures.len() == 1));
+    assert!(
+        matches!(&prog.objects[0].shape, rmb_core::fractal::ObjectShape::Model(Some(m)) if m.look.colored && m.look.maps && m.look.textures.len() == 1)
+    );
     validate(&rmb_gpu::codegen::march_shader(&prog), "3D model");
     let cpu = |s: &Scene| {
         let mut r = rmb_core::render::cpu::CpuRenderer::new(s.clone(), 48, 32);
@@ -1198,7 +1891,11 @@ fn gpu_matches_cpu_with_a_3d_model() {
     };
     let mut plain = scene.clone();
     plain.objects.clear();
-    let changed = cpu(&scene).iter().zip(cpu(&plain)).filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8).count();
+    let changed = cpu(&scene)
+        .iter()
+        .zip(cpu(&plain))
+        .filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8)
+        .count();
     assert!(changed > 500, "the model changes only {changed} channels");
     parity(scene.clone());
     let before = cpu(&scene);
@@ -1209,8 +1906,15 @@ fn gpu_matches_cpu_with_a_3d_model() {
         m.materials[1].emission = Some([1.5, 0.6, 0.1]);
     }
     assert!(rmb_core::compose::load_models(&scene).is_empty());
-    let changed = cpu(&scene).iter().zip(&before).filter(|(a, b)| (**a as i32 - **b as i32).abs() > 8).count();
-    assert!(changed > 200, "normal map and emission change only {changed} channels");
+    let changed = cpu(&scene)
+        .iter()
+        .zip(&before)
+        .filter(|(a, b)| (**a as i32 - **b as i32).abs() > 8)
+        .count();
+    assert!(
+        changed > 200,
+        "normal map and emission change only {changed} channels"
+    );
     parity(scene);
 }
 
@@ -1223,7 +1927,13 @@ fn baked_settings_render_like_the_preview() {
         return;
     };
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../mb3d/M3Parameter");
-    let names = ["AboxShapes-Misty", "Dainbramage - Hydra", "6 AM - Torii temple", "MarkJayBee - Curvichrome", "toricaleggs"];
+    let names = [
+        "AboxShapes-Misty",
+        "Dainbramage - Hydra",
+        "6 AM - Torii temple",
+        "MarkJayBee - Curvichrome",
+        "toricaleggs",
+    ];
     let (w, h) = (96, 64);
     for name in names {
         let path = dir.join(format!("{name}.m3p"));
@@ -1238,12 +1948,20 @@ fn baked_settings_render_like_the_preview() {
             r.work(std::time::Duration::from_secs(10), 1);
         }
         let preview = r.read_rgba8().expect("read back");
-        let baked = rmb_gpu::render_blocking(ctx.clone(), &scene, w, h, 1, |_| true).expect("gpu render");
-        let diff: Vec<i32> = preview.iter().zip(&baked).map(|(a, b)| (*a as i32 - *b as i32).abs()).collect();
+        let baked =
+            rmb_gpu::render_blocking(ctx.clone(), &scene, w, h, 1, |_| true).expect("gpu render");
+        let diff: Vec<i32> = preview
+            .iter()
+            .zip(&baked)
+            .map(|(a, b)| (*a as i32 - *b as i32).abs())
+            .collect();
         let mean = diff.iter().sum::<i32>() as f64 / diff.len() as f64;
         let big = diff.iter().filter(|d| **d > 40).count();
         eprintln!("{name}: mean difference {mean:.3}, {big} channels off by more than 40");
-        assert!(mean < 1.0 && big * 200 < diff.len(), "{name}: mean {mean}, {big} far off");
+        assert!(
+            mean < 1.0 && big * 200 < diff.len(),
+            "{name}: mean {mean}, {big} far off"
+        );
     }
 }
 
@@ -1277,7 +1995,12 @@ fn resting_preview_continues_with_the_baked_shader() {
     let (baked, n) = render(true, 0);
     assert!(n >= 5, "accumulation went on ({n} samples)");
     let (plain, _) = render(false, n);
-    let mean = baked.iter().zip(&plain).map(|(a, b)| (*a as i32 - *b as i32).abs()).sum::<i32>() as f64 / baked.len() as f64;
+    let mean = baked
+        .iter()
+        .zip(&plain)
+        .map(|(a, b)| (*a as i32 - *b as i32).abs())
+        .sum::<i32>() as f64
+        / baked.len() as f64;
     eprintln!("mean difference {mean:.3} after {n} samples");
     assert!(mean < 1.0, "mean difference {mean}");
 }
@@ -1285,11 +2008,19 @@ fn resting_preview_continues_with_the_baked_shader() {
 #[test]
 fn gpu_matches_cpu_with_fractal_haze() {
     use rmb_core::scene::HazeShape;
-    for (shape, gradient) in [(HazeShape::Distance, false), (HazeShape::Distance, true), (HazeShape::Iterations, true)] {
+    for (shape, gradient) in [
+        (HazeShape::Distance, false),
+        (HazeShape::Distance, true),
+        (HazeShape::Iterations, true),
+    ] {
         let mut scene = Scene::default();
         scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
         // The bulb's iteration counts only climb right at the surface: a thicker haze.
-        scene.fog.haze = if shape == HazeShape::Iterations { 40.0 } else { 4.0 };
+        scene.fog.haze = if shape == HazeShape::Iterations {
+            40.0
+        } else {
+            4.0
+        };
         scene.fog.haze_shape = shape;
         scene.fog.haze_size = 0.06;
         scene.fog.haze_start = 0.0;
@@ -1300,14 +2031,27 @@ fn gpu_matches_cpu_with_fractal_haze() {
         plain.fog.haze = 0.0;
         let w = (48, 32);
         if let Ok(ctx) = rmb_gpu::GpuContext::new_headless() {
-            let a = rmb_gpu::render_blocking(ctx.clone(), &scene, w.0, w.1, 1, |_| true).expect("gpu render");
-            let b = rmb_gpu::render_blocking(ctx, &plain, w.0, w.1, 1, |_| true).expect("gpu render");
-            let diff = a.iter().zip(&b).map(|(x, y)| (*x as i32 - *y as i32).abs()).sum::<i32>() as f64 / a.len() as f64;
+            let a = rmb_gpu::render_blocking(ctx.clone(), &scene, w.0, w.1, 1, |_| true)
+                .expect("gpu render");
+            let b =
+                rmb_gpu::render_blocking(ctx, &plain, w.0, w.1, 1, |_| true).expect("gpu render");
+            let diff = a
+                .iter()
+                .zip(&b)
+                .map(|(x, y)| (*x as i32 - *y as i32).abs())
+                .sum::<i32>() as f64
+                / a.len() as f64;
             eprintln!("{shape:?} gradient {gradient}: haze changes the image by {diff:.2}");
-            assert!(diff > 2.0, "{shape:?}: the haze must change the image (mean difference {diff})");
+            assert!(
+                diff > 2.0,
+                "{shape:?}: the haze must change the image (mean difference {diff})"
+            );
         }
         if let Some((mean, big, n)) = gpu_cpu_difference(scene) {
-            assert!(mean < 4.0 && big * 100 < n, "{shape:?} gradient {gradient}: mean {mean}, {big} of {n} channels far off");
+            assert!(
+                mean < 4.0 && big * 100 < n,
+                "{shape:?} gradient {gradient}: mean {mean}, {big} of {n} channels far off"
+            );
         }
     }
 }
@@ -1329,17 +2073,29 @@ fn display_matches_cpu_with_chromatic_aberration_and_grading() {
     p.shadow_amount = 0.6;
     p.highlight_amount = 0.5;
     let (w, h) = (96, 64);
-    let shown = rmb_gpu::render_blocking(ctx.clone(), &scene, w, h, 1, |_| true).expect("gpu render");
-    let mut img = rmb_gpu::render_blocking_hdr(ctx.clone(), &scene, w, h, 1, |_| true).expect("gpu render");
+    let shown =
+        rmb_gpu::render_blocking(ctx.clone(), &scene, w, h, 1, |_| true).expect("gpu render");
+    let mut img =
+        rmb_gpu::render_blocking_hdr(ctx.clone(), &scene, w, h, 1, |_| true).expect("gpu render");
     rmb_core::render::chromatic_aberration(&mut img.color, w, h, scene.post.chromatic);
     let mine = img.to_rgba8(&scene.post);
-    let worst = shown.iter().zip(&mine).map(|(a, b)| (*a as i32 - *b as i32).abs()).max().unwrap();
+    let worst = shown
+        .iter()
+        .zip(&mine)
+        .map(|(a, b)| (*a as i32 - *b as i32).abs())
+        .max()
+        .unwrap();
     assert!(worst <= 2, "display differs by {worst}");
     // The effects change the image.
     let mut plain = scene.clone();
     plain.post = rmb_core::scene::Post::default();
     let base = rmb_gpu::render_blocking(ctx, &plain, w, h, 1, |_| true).expect("gpu render");
-    let diff = shown.iter().zip(&base).map(|(a, b)| (*a as i32 - *b as i32).abs()).sum::<i32>() as f64 / shown.len() as f64;
+    let diff = shown
+        .iter()
+        .zip(&base)
+        .map(|(a, b)| (*a as i32 - *b as i32).abs())
+        .sum::<i32>() as f64
+        / shown.len() as f64;
     assert!(diff > 3.0, "mean change {diff}");
 }
 
@@ -1351,7 +2107,11 @@ fn gpu_matches_cpu_with_mandelbulber_slot_settings() {
     let mut scene = Scene::default();
     scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
     let f = &mut scene.fractal;
-    f.slots = vec![Slot::new("Mandelbulb"), Slot::new("Mandelbulb"), Slot::new("Rotate")];
+    f.slots = vec![
+        Slot::new("Mandelbulb"),
+        Slot::new("Mandelbulb"),
+        Slot::new("Rotate"),
+    ];
     f.slots[0].stop = Some(2);
     f.slots[1].start = 1;
     f.slots[1].weight = 0.7;
@@ -1364,7 +2124,10 @@ fn gpu_matches_cpu_with_mandelbulber_slot_settings() {
     assert!(prog.slot_extras());
     validate(&rmb_gpu::codegen::march_shader(&prog), "slot settings");
     prog.deep = Some([0.1, -0.2, 0.3]);
-    validate(&rmb_gpu::codegen::march_shader(&prog), "slot settings (deep)");
+    validate(
+        &rmb_gpu::codegen::march_shader(&prog),
+        "slot settings (deep)",
+    );
     // The settings change the fractal.
     let mut plain = scene.clone();
     for s in &mut plain.fractal.slots {
@@ -1374,9 +2137,15 @@ fn gpu_matches_cpu_with_mandelbulber_slot_settings() {
     plain.fractal.min_iterations = 0;
     plain.fractal.c_factor = [1.0; 3];
     if let Ok(ctx) = rmb_gpu::GpuContext::new_headless() {
-        let a = rmb_gpu::render_blocking(ctx.clone(), &scene, 48, 32, 1, |_| true).expect("gpu render");
+        let a =
+            rmb_gpu::render_blocking(ctx.clone(), &scene, 48, 32, 1, |_| true).expect("gpu render");
         let b = rmb_gpu::render_blocking(ctx, &plain, 48, 32, 1, |_| true).expect("gpu render");
-        let diff = a.iter().zip(&b).map(|(x, y)| (*x as i32 - *y as i32).abs()).sum::<i32>() as f64 / a.len() as f64;
+        let diff = a
+            .iter()
+            .zip(&b)
+            .map(|(x, y)| (*x as i32 - *y as i32).abs())
+            .sum::<i32>() as f64
+            / a.len() as f64;
         assert!(diff > 2.0, "settings change the image ({diff})");
     }
     parity(scene);
@@ -1400,15 +2169,26 @@ fn switching_scenes_leaves_nothing_behind() {
     };
     for seed in 0..4u64 {
         let a = rmb_core::explore::random_framed(rmb_core::explore::RandomKind::Any, seed * 2, 4);
-        let b = rmb_core::explore::random_framed(rmb_core::explore::RandomKind::Any, seed * 2 + 1, 4);
+        let b =
+            rmb_core::explore::random_framed(rmb_core::explore::RandomKind::Any, seed * 2 + 1, 4);
         let mut shared = rmb_gpu::GpuRenderer::new(ctx.clone());
         render(&mut shared, &a);
         let after = render(&mut shared, &b);
         let fresh = render(&mut rmb_gpu::GpuRenderer::new(ctx.clone()), &b);
         let baked = rmb_gpu::render_blocking(ctx.clone(), &b, 96, 54, 2, |_| true).expect("baked");
-        let mb = baked.iter().zip(&fresh).map(|(x, y)| (*x as i32 - *y as i32).abs()).sum::<i32>() as f64 / baked.len() as f64;
+        let mb = baked
+            .iter()
+            .zip(&fresh)
+            .map(|(x, y)| (*x as i32 - *y as i32).abs())
+            .sum::<i32>() as f64
+            / baked.len() as f64;
         eprintln!("seed {seed}: baked vs preview {mb:.3}");
-        let mean = after.iter().zip(&fresh).map(|(x, y)| (*x as i32 - *y as i32).abs()).sum::<i32>() as f64 / after.len() as f64;
+        let mean = after
+            .iter()
+            .zip(&fresh)
+            .map(|(x, y)| (*x as i32 - *y as i32).abs())
+            .sum::<i32>() as f64
+            / after.len() as f64;
         eprintln!("seed {seed}: mean difference {mean:.3}");
         assert!(mean < 0.5, "seed {seed}: {mean}");
     }
@@ -1445,7 +2225,10 @@ fn mesh_export_distances_match_on_gpu_and_cpu() {
         return;
     };
     let scene = Scene::default();
-    let grid = Grid::new(&MeshSettings { resolution: 48, ..MeshSettings::default() });
+    let grid = Grid::new(&MeshSettings {
+        resolution: 48,
+        ..MeshSettings::default()
+    });
     let mut gpu = rmb_gpu::GridField::new(ctx, &scene, grid).expect("grid shader");
     let prog = rmb_core::Program::for_scene(&scene);
     let mut cpu = CpuField { prog: &prog };
@@ -1455,7 +2238,11 @@ fn mesh_export_distances_match_on_gpu_and_cpu() {
         gpu.slice(&grid, z, &mut a).unwrap();
         cpu.slice(&grid, z, &mut b).unwrap();
         // Within a few percent of a cell near the surface, a little relative error farther out.
-        let off = a.iter().zip(&b).filter(|(g, c)| (*g - *c).abs() > 0.05 * grid.step as f32 + 1e-3 * c.abs()).count();
+        let off = a
+            .iter()
+            .zip(&b)
+            .filter(|(g, c)| (*g - *c).abs() > 0.05 * grid.step as f32 + 1e-3 * c.abs())
+            .count();
         assert!(off * 100 <= n, "slice {z}: {off} of {n} distances differ");
     }
 }
@@ -1473,11 +2260,23 @@ fn tiled_render_equals_the_whole_image() {
     scene.view.stereo = rmb_core::scene::StereoMode::SideBySide;
     scene.view.convergence = 2.5;
     let (w, h) = (150, 70);
-    let whole = rmb_gpu::render_blocking_hdr(ctx.clone(), &scene, w, h, 2, |_| true).expect("render");
-    let (tiled, _) = rmb_gpu::render_tiled_hdr(ctx, &scene, w, h, 2, 64, true, |_| true).expect("tiled render");
-    let diff = whole.color.iter().zip(&tiled.color).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+    let whole =
+        rmb_gpu::render_blocking_hdr(ctx.clone(), &scene, w, h, 2, |_| true).expect("render");
+    let (tiled, _) =
+        rmb_gpu::render_tiled_hdr(ctx, &scene, w, h, 2, 64, true, |_| true).expect("tiled render");
+    let diff = whole
+        .color
+        .iter()
+        .zip(&tiled.color)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0f32, f32::max);
     assert!(diff < 1e-4, "largest difference {diff}");
-    let dz = whole.depth.iter().zip(&tiled.depth).filter(|(a, b)| a.is_finite() && (*a - *b).abs() > 1e-4).count();
+    let dz = whole
+        .depth
+        .iter()
+        .zip(&tiled.depth)
+        .filter(|(a, b)| a.is_finite() && (*a - *b).abs() > 1e-4)
+        .count();
     assert_eq!(dz, 0);
 }
 
@@ -1490,7 +2289,9 @@ fn gpu_matches_cpu_with_a_custom_estimate() {
     scene.fractal.max_iterations = 8;
     scene.march.max_distance = 20.0;
     scene.camera.position = rmb_core::v3(-0.3, 0.2, 0.9);
-    scene.camera.look_at(rmb_core::v3(0.4, 0.3, 0.0), rmb_core::v3(0.0, 0.0, 1.0));
+    scene
+        .camera
+        .look_at(rmb_core::v3(0.4, 0.3, 0.0), rmb_core::v3(0.0, 0.0, 1.0));
     scene.camera.fov = 80.0;
     parity(scene);
 }
@@ -1498,12 +2299,19 @@ fn gpu_matches_cpu_with_a_custom_estimate() {
 #[test]
 fn interpolation_hybrid_compiles_for_deep_zoom() {
     let mut s = Scene::default();
-    s.fractal.slots = vec![Slot::new("Mandelbulb"), Slot::new("Mandelbulb (cosine)"), cond_slot("_CondItcountSwitch", 1, &[])];
+    s.fractal.slots = vec![
+        Slot::new("Mandelbulb"),
+        Slot::new("Mandelbulb (cosine)"),
+        cond_slot("_CondItcountSwitch", 1, &[]),
+    ];
     s.fractal.blend = Some([0.6, 0.4]);
     let mut prog = Program::for_scene(&s);
     assert!(prog.blend.is_some() && prog.sets_counts());
     prog.deep = Some([0.1, -0.2, 0.3]);
-    validate(&rmb_gpu::codegen::march_shader(&prog), "interpolation hybrid (deep)");
+    validate(
+        &rmb_gpu::codegen::march_shader(&prog),
+        "interpolation hybrid (deep)",
+    );
 }
 
 #[test]
@@ -1523,7 +2331,12 @@ fn gpu_matches_cpu_with_the_sky() {
     // Afternoon, and a low sun (large disk) behind the bulb.
     render(scene.clone());
     let mut low = scene.clone();
-    (low.sky.placement, low.sky.azimuth, low.sky.elevation, low.sky.sun_size) = (SunPlacement::Manual, 140.0, 3.0, 6.0);
+    (
+        low.sky.placement,
+        low.sky.azimuth,
+        low.sky.elevation,
+        low.sky.sun_size,
+    ) = (SunPlacement::Manual, 140.0, 3.0, 6.0);
     render(low.clone());
     // Fog colored by the sky's air (not by the sun disk behind the bulb).
     let mut foggy = low.clone();
@@ -1539,7 +2352,15 @@ fn gpu_matches_cpu_with_the_sky() {
     // The sea reflects the sky.
     let mut sea = scene;
     sea.sky.hour = 18.5;
-    sea.objects = vec![SceneObject { name: "Sea".into(), shape: Shape::Primitive(Primitive::water()), transform: Transform { position: p(0.0, 0.0, -1.0), ..Default::default() }, ..Default::default() }];
+    sea.objects = vec![SceneObject {
+        name: "Sea".into(),
+        shape: Shape::Primitive(Primitive::water()),
+        transform: Transform {
+            position: p(0.0, 0.0, -1.0),
+            ..Default::default()
+        },
+        ..Default::default()
+    }];
     render(sea);
 }
 
@@ -1553,7 +2374,15 @@ fn gpu_matches_cpu_with_clouds() {
     scene.sky.clouds.enabled = true;
     scene.sky.hour = 14.0;
     scene.march.max_distance = 100.0;
-    scene.objects = vec![SceneObject { name: "Sea".into(), shape: Shape::Primitive(Primitive::water()), transform: Transform { position: p(0.0, 0.0, -1.2), ..Default::default() }, ..Default::default() }];
+    scene.objects = vec![SceneObject {
+        name: "Sea".into(),
+        shape: Shape::Primitive(Primitive::water()),
+        transform: Transform {
+            position: p(0.0, 0.0, -1.2),
+            ..Default::default()
+        },
+        ..Default::default()
+    }];
     scene.camera.position = p(3.0, -3.0, 0.3);
     scene.camera.look_at(p(0.0, 0.0, 1.5), p(0.0, 0.0, 1.0));
     let prog = Program::for_scene(&scene);
@@ -1593,11 +2422,27 @@ fn gpu_matches_cpu_with_lightning() {
     scene.march.max_distance = 100.0;
     scene.sky.clouds.enabled = true;
     scene.sky.clouds.apply_preset("Storm");
-    scene.objects = vec![SceneObject { name: "Sea".into(), shape: Shape::Primitive(Primitive::water()), transform: Transform { position: p(0.0, 0.0, -1.2), ..Default::default() }, ..Default::default() }];
+    scene.objects = vec![SceneObject {
+        name: "Sea".into(),
+        shape: Shape::Primitive(Primitive::water()),
+        transform: Transform {
+            position: p(0.0, 0.0, -1.2),
+            ..Default::default()
+        },
+        ..Default::default()
+    }];
     scene.camera.position = p(3.0, -3.0, 0.3);
     scene.camera.look_at(p(-2.0, 2.0, 1.0), p(0.0, 0.0, 1.0));
     // A bolt beside the bulb, over the sea (its light on the bulb, its reflection).
-    scene.sky.storm = Storm { enabled: true, mode: StrikeMode::Fixed, direction: 125.0, distance: 14.0, ground: -1.2, width: 0.08, ..Storm::default() };
+    scene.sky.storm = Storm {
+        enabled: true,
+        mode: StrikeMode::Fixed,
+        direction: 125.0,
+        distance: 14.0,
+        ground: -1.2,
+        width: 0.08,
+        ..Storm::default()
+    };
     let prog = Program::for_scene(&scene);
     assert!(prog.lightning && prog.clouds);
     validate(&rmb_gpu::codegen::march_shader(&prog), "lightning");
@@ -1617,7 +2462,13 @@ fn gpu_matches_cpu_with_lightning() {
     random.sky.storm.rate = 60.0;
     random.sky.storm.cloud_flashes = 1.0;
     let mut t = 0.0;
-    while rmb_core::storm::strikes(&{ let mut s = random.sky.storm.clone(); s.time = t; s }).is_empty() {
+    while rmb_core::storm::strikes(&{
+        let mut s = random.sky.storm.clone();
+        s.time = t;
+        s
+    })
+    .is_empty()
+    {
         t += 0.05;
     }
     random.sky.storm.time = t;
@@ -1636,7 +2487,15 @@ fn gpu_matches_cpu_with_the_sky_environment() {
     scene.sky.clouds.enabled = true;
     scene.sky.clouds.apply_preset("Cumulus");
     scene.march.max_distance = 30.0;
-    scene.objects = vec![SceneObject { name: "Sea".into(), shape: Shape::Primitive(Primitive::water()), transform: Transform { position: p(0.0, 0.0, -1.2), ..Default::default() }, ..Default::default() }];
+    scene.objects = vec![SceneObject {
+        name: "Sea".into(),
+        shape: Shape::Primitive(Primitive::water()),
+        transform: Transform {
+            position: p(0.0, 0.0, -1.2),
+            ..Default::default()
+        },
+        ..Default::default()
+    }];
     scene.camera.position = p(3.0, -3.0, 0.4);
     scene.camera.look_at(p(0.0, 0.0, 0.3), p(0.0, 0.0, 1.0));
     assert!(rmb_core::sky_env::active(&scene));
@@ -1652,9 +2511,21 @@ fn gpu_matches_cpu_with_the_sky_environment() {
     render(path);
     // Only the sky: a second, strong light is left out.
     let mut only = scene;
-    only.lighting.lights.push(rmb_core::scene::Light { intensity: 3.0, color: [1.0, 0.0, 0.0], ..Default::default() });
+    only.lighting.lights.push(rmb_core::scene::Light {
+        intensity: 3.0,
+        color: [1.0, 0.0, 0.0],
+        ..Default::default()
+    });
     only.sky.sky_only = true;
-    let f = rmb_core::render::Frame::new(&{ let mut s = only.clone(); rmb_core::sky::sync_sun(&mut s); s }, 64, 64);
+    let f = rmb_core::render::Frame::new(
+        &{
+            let mut s = only.clone();
+            rmb_core::sky::sync_sun(&mut s);
+            s
+        },
+        64,
+        64,
+    );
     assert_eq!(f.lights.len(), 1);
     render(only);
 }
@@ -1670,7 +2541,15 @@ fn gpu_matches_cpu_with_weather() {
     scene.sky.hour = 11.0;
     scene.lighting.ambient = 1.0;
     scene.march.max_distance = 40.0;
-    scene.objects = vec![SceneObject { name: "Sea".into(), shape: Shape::Primitive(Primitive::water()), transform: Transform { position: p(0.0, 0.0, -1.2), ..Default::default() }, ..Default::default() }];
+    scene.objects = vec![SceneObject {
+        name: "Sea".into(),
+        shape: Shape::Primitive(Primitive::water()),
+        transform: Transform {
+            position: p(0.0, 0.0, -1.2),
+            ..Default::default()
+        },
+        ..Default::default()
+    }];
     scene.camera.position = p(2.6, -2.6, 0.2);
     scene.camera.look_at(p(0.0, 0.0, -0.2), p(0.0, 0.0, 1.0));
     let with = |name: &str| {
@@ -1707,7 +2586,9 @@ fn gpu_matches_cpu_with_weather() {
 /// the water, under the sky.
 #[test]
 fn gpu_matches_cpu_with_landscape() {
-    use rmb_core::compose::{LandscapePreset, ObjectMaterial, Pattern, Primitive, SceneObject, Shape, Transform};
+    use rmb_core::compose::{
+        LandscapePreset, ObjectMaterial, Pattern, Primitive, SceneObject, Shape, Transform,
+    };
     let p = |x: f64, y: f64, z: f64| rmb_core::v3(x, y, z);
     let mut scene = Scene::default();
     scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
@@ -1718,14 +2599,39 @@ fn gpu_matches_cpu_with_landscape() {
     let land = |preset: LandscapePreset, z: f64| SceneObject {
         name: "Land".into(),
         shape: Shape::Primitive(preset.primitive()),
-        transform: Transform { position: p(0.0, 0.0, z), scale: 0.5, rotation: [0.0, 0.0, 25.0], ..Default::default() },
-        material: ObjectMaterial { gradient: preset.gradient(), pattern: Pattern::Landscape, pattern_size: 1.0, repeat: false, own: true, ..Default::default() },
+        transform: Transform {
+            position: p(0.0, 0.0, z),
+            scale: 0.5,
+            rotation: [0.0, 0.0, 25.0],
+            ..Default::default()
+        },
+        material: ObjectMaterial {
+            gradient: preset.gradient(),
+            pattern: Pattern::Landscape,
+            pattern_size: 1.0,
+            repeat: false,
+            own: true,
+            ..Default::default()
+        },
         ..Default::default()
     };
-    scene.objects = vec![land(LandscapePreset::Mountains, -1.8), SceneObject { name: "Sea".into(), shape: Shape::Primitive(Primitive::water()), transform: Transform { position: p(0.0, 0.0, -1.5), ..Default::default() }, ..Default::default() }];
+    scene.objects = vec![
+        land(LandscapePreset::Mountains, -1.8),
+        SceneObject {
+            name: "Sea".into(),
+            shape: Shape::Primitive(Primitive::water()),
+            transform: Transform {
+                position: p(0.0, 0.0, -1.5),
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    ];
     let prog = Program::for_scene(&scene);
     // The sea level follows the water: 0.3 above the object, in its units (scale 0.5).
-    let rmb_core::fractal::ObjectShape::Primitive(_, a) = &prog.objects[0].shape else { panic!() };
+    let rmb_core::fractal::ObjectShape::Primitive(_, a) = &prog.objects[0].shape else {
+        panic!()
+    };
     assert!((a[7] - 0.6).abs() < 1e-9, "sea level {}", a[7]);
     validate(&rmb_gpu::codegen::march_shader(&prog), "landscape");
     let render = |mut s: Scene| {
@@ -1750,7 +2656,10 @@ fn gpu_matches_cpu_with_landscape() {
     // Plants on the hills: pines above a height, bushes on grass up to a slope, flowers
     // anywhere (no zone test), swaying.
     let mut hills = land(LandscapePreset::Hills, -1.8);
-    hills.plants = ["Pine", "Bush", "Flowers"].iter().filter_map(|n| rmb_core::plants::PlantSpecies::preset(n)).collect();
+    hills.plants = ["Pine", "Bush", "Flowers"]
+        .iter()
+        .filter_map(|n| rmb_core::plants::PlantSpecies::preset(n))
+        .collect();
     for k in &mut hills.plants {
         k.height *= 4.0;
         k.spacing *= 4.0;

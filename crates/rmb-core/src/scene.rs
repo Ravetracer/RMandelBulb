@@ -137,7 +137,13 @@ pub struct Camera {
 
 impl Default for Camera {
     fn default() -> Self {
-        let mut c = Camera { position: v3(1.9, -2.2, 1.25), right: v3(1.0, 0.0, 0.0), up: v3(0.0, 0.0, 1.0), forward: v3(0.0, 1.0, 0.0), fov: 40.0 };
+        let mut c = Camera {
+            position: v3(1.9, -2.2, 1.25),
+            right: v3(1.0, 0.0, 0.0),
+            up: v3(0.0, 0.0, 1.0),
+            forward: v3(0.0, 1.0, 0.0),
+            fov: 40.0,
+        };
         c.look_at(V3::ZERO, v3(0.0, 0.0, 1.0));
         c
     }
@@ -222,7 +228,11 @@ impl Camera {
     pub fn orbit(&mut self, pivot: V3, axis: V3, yaw: f64, pitch: f64) {
         let rel = self.position - pivot;
         let rel = rel.rotate(axis, -yaw);
-        let (r, u, f) = (self.right.rotate(axis, -yaw), self.up.rotate(axis, -yaw), self.forward.rotate(axis, -yaw));
+        let (r, u, f) = (
+            self.right.rotate(axis, -yaw),
+            self.up.rotate(axis, -yaw),
+            self.forward.rotate(axis, -yaw),
+        );
         let rel = rel.rotate(r, pitch);
         self.position = pivot + rel;
         self.right = r;
@@ -258,20 +268,39 @@ pub struct Slot {
 
 impl Default for Slot {
     fn default() -> Self {
-        Slot { formula: "Mandelbulb".into(), iterations: 1, params: BTreeMap::new(), start: 0, stop: None, weight: 1.0, add_c: true, check_bailout: true }
+        Slot {
+            formula: "Mandelbulb".into(),
+            iterations: 1,
+            params: BTreeMap::new(),
+            start: 0,
+            stop: None,
+            weight: 1.0,
+            add_c: true,
+            check_bailout: true,
+        }
     }
 }
 
 impl Slot {
     pub fn new(formula: &str) -> Slot {
-        let iterations = crate::formula::find(formula).map(|f| f.def.iterations).unwrap_or(1);
-        Slot { formula: formula.into(), iterations, ..Slot::default() }
+        let iterations = crate::formula::find(formula)
+            .map(|f| f.def.iterations)
+            .unwrap_or(1);
+        Slot {
+            formula: formula.into(),
+            iterations,
+            ..Slot::default()
+        }
     }
 
     /// Uses one of the Mandelbulber per-slot settings (iteration range, weight, add C, bailout
     /// check).
     pub fn has_extras(&self) -> bool {
-        self.start > 0 || self.stop.is_some() || self.weight != 1.0 || !self.add_c || !self.check_bailout
+        self.start > 0
+            || self.stop.is_some()
+            || self.weight != 1.0
+            || !self.add_c
+            || !self.check_bailout
     }
 
     /// Value of a parameter, falling back to the formula's default.
@@ -296,7 +325,13 @@ pub enum DeMode {
 }
 
 impl DeMode {
-    pub const ALL: [DeMode; 5] = [DeMode::Auto, DeMode::Log, DeMode::Linear, DeMode::NumericLog, DeMode::NumericLinear];
+    pub const ALL: [DeMode; 5] = [
+        DeMode::Auto,
+        DeMode::Log,
+        DeMode::Linear,
+        DeMode::NumericLog,
+        DeMode::NumericLinear,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -366,7 +401,14 @@ pub enum CombineMode {
 }
 
 impl CombineMode {
-    pub const ALL: [CombineMode; 6] = [CombineMode::Min, CombineMode::Max, CombineMode::Subtract, CombineMode::SmoothLinear, CombineMode::Smooth, CombineMode::Mix];
+    pub const ALL: [CombineMode; 6] = [
+        CombineMode::Min,
+        CombineMode::Max,
+        CombineMode::Subtract,
+        CombineMode::SmoothLinear,
+        CombineMode::Smooth,
+        CombineMode::Mix,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -402,7 +444,14 @@ pub struct DeCombine {
 
 impl Default for DeCombine {
     fn default() -> Self {
-        DeCombine { mode: CombineMode::Min, start: 1, repeat_from: 1, max_iterations: 12, smooth: 0.05, mix_pow: 2.0 }
+        DeCombine {
+            mode: CombineMode::Min,
+            start: 1,
+            repeat_from: 1,
+            max_iterations: 12,
+            smooth: 0.05,
+            mix_pow: 2.0,
+        }
     }
 }
 
@@ -471,7 +520,20 @@ fn plant_far_default() -> f64 {
 
 impl Default for March {
     fn default() -> Self {
-        March { detail: 1.0, step: 0.8, max_steps: 400, max_distance: 40.0, refine_steps: 4, near: 0.0, step_limit: 0.0, step_sub: false, plant_detail: 0.0, plant_far: plant_far_default(), smooth_normals: 0, precision: Precision::Auto }
+        March {
+            detail: 1.0,
+            step: 0.8,
+            max_steps: 400,
+            max_distance: 40.0,
+            refine_steps: 4,
+            near: 0.0,
+            step_limit: 0.0,
+            step_sub: false,
+            plant_detail: 0.0,
+            plant_far: plant_far_default(),
+            smooth_normals: 0,
+            precision: Precision::Auto,
+        }
     }
 }
 
@@ -515,7 +577,13 @@ pub enum LightKind {
 }
 
 impl LightKind {
-    pub const ALL: [LightKind; 5] = [LightKind::Directional, LightKind::Point, LightKind::Spot, LightKind::Area, LightKind::Line];
+    pub const ALL: [LightKind; 5] = [
+        LightKind::Directional,
+        LightKind::Point,
+        LightKind::Spot,
+        LightKind::Area,
+        LightKind::Line,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -554,7 +622,12 @@ pub enum DiffuseCurve {
 }
 
 impl DiffuseCurve {
-    pub const ALL: [DiffuseCurve; 4] = [DiffuseCurve::Lambert, DiffuseCurve::Squared, DiffuseCurve::Wrap, DiffuseCurve::WrapSquared];
+    pub const ALL: [DiffuseCurve; 4] = [
+        DiffuseCurve::Lambert,
+        DiffuseCurve::Squared,
+        DiffuseCurve::Wrap,
+        DiffuseCurve::WrapSquared,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -595,7 +668,12 @@ pub enum GlowShape {
 }
 
 impl GlowShape {
-    pub const ALL: [GlowShape; 4] = [GlowShape::Soft, GlowShape::Sharp, GlowShape::Ball, GlowShape::Halo];
+    pub const ALL: [GlowShape; 4] = [
+        GlowShape::Soft,
+        GlowShape::Sharp,
+        GlowShape::Ball,
+        GlowShape::Halo,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -617,12 +695,22 @@ impl GlowShape {
         let r2 = r2.max(1e-30);
         match self {
             GlowShape::Soft => (1.0, (1.0 - u) * 0.1 / ((u + 0.0004) * 25.0).powi(2) / r2),
-            GlowShape::Sharp => (1.0, 0.05 * (1.0 - u.sqrt()).max(0.0).powi(50) / r2 * if point { 1.5 } else { 1.0 }),
+            GlowShape::Sharp => (
+                1.0,
+                0.05 * (1.0 - u.sqrt()).max(0.0).powi(50) / r2 * if point { 1.5 } else { 1.0 },
+            ),
             GlowShape::Ball => {
                 let f = u * 1.05;
                 if f < 1.0 {
-                    let t = if point { (f - 0.95).max(0.0) * 10.0 } else { 0.7 };
-                    (t, 4e-3 * (1.05 - f * f).sqrt() / r2 * if point { 1.0 } else { 0.7 })
+                    let t = if point {
+                        (f - 0.95).max(0.0) * 10.0
+                    } else {
+                        0.7
+                    };
+                    (
+                        t,
+                        4e-3 * (1.05 - f * f).sqrt() / r2 * if point { 1.0 } else { 0.7 },
+                    )
                 } else if point {
                     ((f - 0.95) * 10.0, 17.8e-3 * (1.05 - f) / r2)
                 } else {
@@ -710,7 +798,10 @@ impl Light {
         let (az, el) = (self.azimuth.to_radians(), self.elevation.to_radians());
         if self.camera_relative {
             // Azimuth 0 / elevation 0: the light shines along the view direction (from behind the camera).
-            (-cam.forward * (el.cos() * az.cos()) + cam.right * (el.cos() * az.sin()) + cam.up * el.sin()).normalize()
+            (-cam.forward * (el.cos() * az.cos())
+                + cam.right * (el.cos() * az.sin())
+                + cam.up * el.sin())
+            .normalize()
         } else {
             v3(el.cos() * az.cos(), el.cos() * az.sin(), el.sin()).normalize()
         }
@@ -729,7 +820,11 @@ pub enum DenoiseDevice {
 }
 
 impl DenoiseDevice {
-    pub const ALL: [DenoiseDevice; 3] = [DenoiseDevice::Auto, DenoiseDevice::Cpu, DenoiseDevice::NvidiaGpu];
+    pub const ALL: [DenoiseDevice; 3] = [
+        DenoiseDevice::Auto,
+        DenoiseDevice::Cpu,
+        DenoiseDevice::NvidiaGpu,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -750,7 +845,11 @@ pub enum DenoiseQuality {
 }
 
 impl DenoiseQuality {
-    pub const ALL: [DenoiseQuality; 3] = [DenoiseQuality::High, DenoiseQuality::Balanced, DenoiseQuality::Fast];
+    pub const ALL: [DenoiseQuality; 3] = [
+        DenoiseQuality::High,
+        DenoiseQuality::Balanced,
+        DenoiseQuality::Fast,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -765,7 +864,13 @@ impl Post {
     /// The settings that change what the denoiser makes (to reuse a denoised image while
     /// they stay).
     pub fn denoise_key(&self) -> (u64, DenoiseDevice, DenoiseQuality, u64, u64) {
-        (self.denoise_blend.to_bits(), self.denoise_device, self.denoise_quality, self.denoise_detail.to_bits(), self.denoise_sharpen.to_bits())
+        (
+            self.denoise_blend.to_bits(),
+            self.denoise_device,
+            self.denoise_quality,
+            self.denoise_detail.to_bits(),
+            self.denoise_sharpen.to_bits(),
+        )
     }
 
     /// Whether finished output images are denoised.
@@ -775,7 +880,11 @@ impl Post {
 
     /// Size factor of output renders (2 with supersampling).
     pub fn output_scale(&self) -> u32 {
-        if self.denoises() && self.denoise_supersample { 2 } else { 1 }
+        if self.denoises() && self.denoise_supersample {
+            2
+        } else {
+            1
+        }
     }
 }
 
@@ -920,7 +1029,14 @@ pub enum SecondChoice {
 }
 
 impl SecondChoice {
-    pub const ALL: [SecondChoice; 6] = [SecondChoice::OrbitTrap, SecondChoice::LastLengthIncrease, SecondChoice::AngleXY, SecondChoice::AngleXZ, SecondChoice::AngleYZ, SecondChoice::OutputVector];
+    pub const ALL: [SecondChoice; 6] = [
+        SecondChoice::OrbitTrap,
+        SecondChoice::LastLengthIncrease,
+        SecondChoice::AngleXY,
+        SecondChoice::AngleXZ,
+        SecondChoice::AngleYZ,
+        SecondChoice::OutputVector,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -944,7 +1060,16 @@ impl SecondChoice {
 }
 
 impl ColorMode {
-    pub const ALL: [ColorMode; 8] = [ColorMode::Iterations, ColorMode::IterationsRatio, ColorMode::OrbitTrap, ColorMode::SecondChoice, ColorMode::Radius, ColorMode::Normal, ColorMode::Plane, ColorMode::Sphere];
+    pub const ALL: [ColorMode; 8] = [
+        ColorMode::Iterations,
+        ColorMode::IterationsRatio,
+        ColorMode::OrbitTrap,
+        ColorMode::SecondChoice,
+        ColorMode::Radius,
+        ColorMode::Normal,
+        ColorMode::Plane,
+        ColorMode::Sphere,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -987,7 +1112,13 @@ fn white() -> [f32; 3] {
 
 impl ColorStop {
     pub fn new(pos: f64, color: [f32; 3]) -> ColorStop {
-        ColorStop { pos, color, specular: white(), transparency: 0.0, emission: 0.0 }
+        ColorStop {
+            pos,
+            color,
+            specular: white(),
+            transparency: 0.0,
+            emission: 0.0,
+        }
     }
 }
 
@@ -1006,7 +1137,12 @@ pub enum MapMode {
 }
 
 impl MapMode {
-    pub const ALL: [MapMode; 4] = [MapMode::Orbit, MapMode::Normal, MapMode::Wrap, MapMode::Triplanar];
+    pub const ALL: [MapMode; 4] = [
+        MapMode::Orbit,
+        MapMode::Normal,
+        MapMode::Wrap,
+        MapMode::Triplanar,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -1045,7 +1181,17 @@ pub struct ColorMap {
 
 impl Default for ColorMap {
     fn default() -> Self {
-        ColorMap { image: String::new(), mode: MapMode::Orbit, scale: 1.0, rotation: [0.0; 3], offset: [0.0; 2], luminance_only: false, iter_scale: 0.05, iter_offset: 0.0, emission: 0.0 }
+        ColorMap {
+            image: String::new(),
+            mode: MapMode::Orbit,
+            scale: 1.0,
+            rotation: [0.0; 3],
+            offset: [0.0; 2],
+            luminance_only: false,
+            iter_scale: 0.05,
+            iter_offset: 0.0,
+            emission: 0.0,
+        }
     }
 }
 
@@ -1388,12 +1534,22 @@ impl Fog {
     /// Smooth iteration count of an orbit that ran `iterations` (squared radius `r2`, before the
     /// last iteration `r2_old`, squared bailout `bailout2`): the fraction of the last iteration
     /// comes from how fast the radius grew, which fits any power (march.wgsl `haze_iterations`).
-    pub fn haze_iterations(iterations: u32, r2: f64, r2_old: f64, escaped: bool, bailout2: f64) -> f64 {
+    pub fn haze_iterations(
+        iterations: u32,
+        r2: f64,
+        r2_old: f64,
+        escaped: bool,
+        bailout2: f64,
+    ) -> f64 {
         let mut n = iterations as f64;
         if escaped && r2 > 1.0 {
             let lb = bailout2.max(4.0).sqrt().ln().ln();
             let d = (0.5 * r2.ln()).ln();
-            let dd = if r2_old > 1.0 { d - (0.5 * r2_old.ln()).ln() } else { std::f64::consts::LN_2 };
+            let dd = if r2_old > 1.0 {
+                d - (0.5 * r2_old.ln()).ln()
+            } else {
+                std::f64::consts::LN_2
+            };
             n += ((lb - d) / dd.max(1e-6)).clamp(-1.0, 0.0);
         }
         n
@@ -1412,7 +1568,8 @@ impl Fog {
                 if share > self.haze_end {
                     return 0.0;
                 }
-                let x = ((share - self.haze_start) / (self.haze_end - self.haze_start).max(1e-6)).clamp(0.0, 1.0);
+                let x = ((share - self.haze_start) / (self.haze_end - self.haze_start).max(1e-6))
+                    .clamp(0.0, 1.0);
                 x * x
             }
         }
@@ -1429,7 +1586,11 @@ impl Fog {
                 }
                 let x = ((t - near) / (far - near).max(1e-30)).clamp(0.0, 1.0);
                 let c = self.curve.max(0.0);
-                let u = if c < 1e-6 { x } else { ((1.0 + c * x).sqrt() - 1.0) / ((1.0 + c).sqrt() - 1.0) };
+                let u = if c < 1e-6 {
+                    x
+                } else {
+                    ((1.0 + c * x).sqrt() - 1.0) / ((1.0 + c).sqrt() - 1.0)
+                };
                 let f = (self.strength * (u - self.start)).min(1.0);
                 if self.squared && f > 0.0 { f * f } else { f }
             }
@@ -1440,7 +1601,9 @@ impl Fog {
     /// (light scattering samples the fog in proportion to how much it adds; same on the GPU).
     pub fn distance_for(&self, target: f64, near: f64, far: f64, end: f64) -> f64 {
         match self.mode {
-            FogMode::Exponential => (-(1.0 - target).max(1e-30).ln() / self.density.max(1e-30)).clamp(0.0, end),
+            FogMode::Exponential => {
+                (-(1.0 - target).max(1e-30).ln() / self.density.max(1e-30)).clamp(0.0, end)
+            }
             FogMode::Range => {
                 let (mut lo, mut hi) = (0.0, end);
                 for _ in 0..24 {
@@ -1464,7 +1627,9 @@ impl Fog {
             FogMode::Range => {
                 let h = 1e-3 * (far - near).max(1e-9);
                 let lo = (t - h).max(0.0);
-                (self.amount(t + h, near, far).clamp(0.0, 1.0) - self.amount(lo, near, far).clamp(0.0, 1.0)) / (t + h - lo)
+                (self.amount(t + h, near, far).clamp(0.0, 1.0)
+                    - self.amount(lo, near, far).clamp(0.0, 1.0))
+                    / (t + h - lo)
             }
         }
     }
@@ -1479,8 +1644,13 @@ impl Fog {
     /// Glow amount and the mix toward the second glow color after `steps` ray steps.
     /// `dist`: distance of the hit (or the ray's end) from the camera.
     pub fn glow_at(&self, steps: f64, max_steps: f64, dist: f64) -> (f64, f64) {
-        let g = self.glow * (steps - self.glow_offset - self.glow_offset_depth * dist).max(0.0) / max_steps.max(1.0);
-        let mix = if self.glow_mix_steps > 0.0 { (steps / self.glow_mix_steps).min(1.0) } else { 0.0 };
+        let g = self.glow * (steps - self.glow_offset - self.glow_offset_depth * dist).max(0.0)
+            / max_steps.max(1.0);
+        let mix = if self.glow_mix_steps > 0.0 {
+            (steps / self.glow_mix_steps).min(1.0)
+        } else {
+            0.0
+        };
         (g, mix)
     }
 }
@@ -1500,7 +1670,13 @@ pub struct Dof {
 
 impl Default for Dof {
     fn default() -> Self {
-        Dof { enabled: false, aperture: 0.02, focus_distance: 2.5, blades: 0, blade_rotation: 0.0 }
+        Dof {
+            enabled: false,
+            aperture: 0.02,
+            focus_distance: 2.5,
+            blades: 0,
+            blade_rotation: 0.0,
+        }
     }
 }
 
@@ -1517,7 +1693,10 @@ impl Dof {
         let k = (u1 * n).floor().min(n - 1.0);
         let v = u1 * n - k;
         let rot = self.blade_rotation.to_radians();
-        let (a0, a1) = (rot + std::f64::consts::TAU * k / n, rot + std::f64::consts::TAU * (k + 1.0) / n);
+        let (a0, a1) = (
+            rot + std::f64::consts::TAU * k / n,
+            rot + std::f64::consts::TAU * (k + 1.0) / n,
+        );
         let s = v.sqrt();
         let (p, q) = (s * (1.0 - u2), s * u2);
         (p * a0.cos() + q * a1.cos(), p * a0.sin() + q * a1.sin())
@@ -1541,7 +1720,13 @@ pub enum Projection {
 }
 
 impl Projection {
-    pub const ALL: [Projection; 5] = [Projection::Perspective, Projection::Fisheye, Projection::FisheyeCircle, Projection::Panorama, Projection::HalfPanorama];
+    pub const ALL: [Projection; 5] = [
+        Projection::Perspective,
+        Projection::Fisheye,
+        Projection::FisheyeCircle,
+        Projection::Panorama,
+        Projection::HalfPanorama,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -1583,7 +1768,12 @@ pub enum StereoMode {
 }
 
 impl StereoMode {
-    pub const ALL: [StereoMode; 4] = [StereoMode::Off, StereoMode::Anaglyph, StereoMode::SideBySide, StereoMode::OverUnder];
+    pub const ALL: [StereoMode; 4] = [
+        StereoMode::Off,
+        StereoMode::Anaglyph,
+        StereoMode::SideBySide,
+        StereoMode::OverUnder,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -1623,7 +1813,15 @@ pub struct View {
 
 impl Default for View {
     fn default() -> Self {
-        View { projection: Projection::Perspective, fisheye_fov: 180.0, stereo: StereoMode::Off, convergence: 0.0, eye_ratio: 1.0 / 30.0, swap_eyes: false, anaglyph_color: true }
+        View {
+            projection: Projection::Perspective,
+            fisheye_fov: 180.0,
+            stereo: StereoMode::Off,
+            convergence: 0.0,
+            eye_ratio: 1.0 / 30.0,
+            swap_eyes: false,
+            anaglyph_color: true,
+        }
     }
 }
 
@@ -1763,15 +1961,35 @@ mod lens_tests {
     #[test]
     fn lens_points_fill_the_aperture_evenly() {
         for blades in [0u32, 5, 6] {
-            let dof = Dof { blades, blade_rotation: 10.0, ..Default::default() };
+            let dof = Dof {
+                blades,
+                blade_rotation: 10.0,
+                ..Default::default()
+            };
             let n = 200;
-            let pts: Vec<(f64, f64)> = (0..n * n).map(|i| dof.lens_point((i % n) as f64 / n as f64 + 0.5 / n as f64, (i / n) as f64 / n as f64 + 0.5 / n as f64)).collect();
+            let pts: Vec<(f64, f64)> = (0..n * n)
+                .map(|i| {
+                    dof.lens_point(
+                        (i % n) as f64 / n as f64 + 0.5 / n as f64,
+                        (i / n) as f64 / n as f64 + 0.5 / n as f64,
+                    )
+                })
+                .collect();
             // Inside the unit circle; the polygon's corners lie on it.
             assert!(pts.iter().all(|(x, y)| x * x + y * y <= 1.0 + 1e-9));
             // Even: the inner and outer halves of the area (by radius 1/sqrt 2) get about the same share.
-            let inner = pts.iter().filter(|(x, y)| x * x + y * y < 0.5).count() as f64 / pts.len() as f64;
-            let expect = if blades < 3 { 0.5 } else { 0.5 * std::f64::consts::PI / (blades as f64 / 2.0 * (std::f64::consts::TAU / blades as f64).sin()) };
-            assert!((inner - expect.min(1.0)).abs() < 0.03, "{blades} blades: inner share {inner}, expected {expect}");
+            let inner =
+                pts.iter().filter(|(x, y)| x * x + y * y < 0.5).count() as f64 / pts.len() as f64;
+            let expect = if blades < 3 {
+                0.5
+            } else {
+                0.5 * std::f64::consts::PI
+                    / (blades as f64 / 2.0 * (std::f64::consts::TAU / blades as f64).sin())
+            };
+            assert!(
+                (inner - expect.min(1.0)).abs() < 0.03,
+                "{blades} blades: inner share {inner}, expected {expect}"
+            );
         }
     }
 }

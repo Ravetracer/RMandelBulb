@@ -43,7 +43,14 @@ pub fn emit_iter(f: &FormulaDef, offset: usize, indent: usize) -> String {
 /// [`emit_iter`] (or [`emit_iter_dd`] with `dd`) inside a hybrid chain whose slot iteration
 /// counts are the array `cnt`: `setcount` writes `cnt[slot - 1 - first]` if that is one of the
 /// chain's `n` slots.
-pub fn emit_iter_counts(f: &FormulaDef, offset: usize, indent: usize, dd: bool, first: usize, n: usize) -> String {
+pub fn emit_iter_counts(
+    f: &FormulaDef,
+    offset: usize,
+    indent: usize,
+    dd: bool,
+    first: usize,
+    n: usize,
+) -> String {
     emit_iter_with(f, offset, indent, dd, Some((first, n)))
 }
 
@@ -53,8 +60,21 @@ pub fn emit_iter_dd(f: &FormulaDef, offset: usize, indent: usize) -> String {
     emit_iter_with(f, offset, indent, true, None)
 }
 
-fn emit_iter_with(f: &FormulaDef, offset: usize, indent: usize, dd: bool, counts: Option<(usize, usize)>) -> String {
-    let mut e = Emitter { f, out: String::new(), indent, loops: 0, dd, counts };
+fn emit_iter_with(
+    f: &FormulaDef,
+    offset: usize,
+    indent: usize,
+    dd: bool,
+    counts: Option<(usize, usize)>,
+) -> String {
+    let mut e = Emitter {
+        f,
+        out: String::new(),
+        indent,
+        loops: 0,
+        dd,
+        counts,
+    };
     let mut used = vec![false; f.constant_count()];
     mark_params(&f.iter, &mut used);
     for (k, u) in used.iter().enumerate() {
@@ -64,7 +84,11 @@ fn emit_iter_with(f: &FormulaDef, offset: usize, indent: usize, dd: bool, counts
             let (a, b) = ((offset + k) / 4, (offset + k) % 4);
             if dd {
                 // The low parts follow the high ones from entry 1024 (4096 values) on.
-                let _ = writeln!(e.out, "{pad}let c{k} = dd(prm[{a}u][{b}u], prm[{}u][{b}u]);", a + 1024);
+                let _ = writeln!(
+                    e.out,
+                    "{pad}let c{k} = dd(prm[{a}u][{b}u], prm[{}u][{b}u]);",
+                    a + 1024
+                );
             } else {
                 let _ = writeln!(e.out, "{pad}let c{k} = fl(prm[{a}u][{b}u]);");
             }
@@ -112,7 +136,10 @@ impl Emitter<'_> {
         match v {
             VarRef::State(i) => state_name(i),
             VarRef::Param(k) => format!("c{k}"),
-            VarRef::Local(k) => format!("l{k}_{}", self.f.locals.get(k).map(String::as_str).unwrap_or("v")),
+            VarRef::Local(k) => format!(
+                "l{k}_{}",
+                self.f.locals.get(k).map(String::as_str).unwrap_or("v")
+            ),
         }
     }
 
@@ -127,7 +154,12 @@ impl Emitter<'_> {
     fn stmt(&mut self, s: &Stmt) {
         match s {
             Stmt::Let(v, e) => {
-                let l = format!("var {}: {} = {};", self.var(*v), if self.dd { "dd" } else { "fl" }, self.expr(e));
+                let l = format!(
+                    "var {}: {} = {};",
+                    self.var(*v),
+                    if self.dd { "dd" } else { "fl" },
+                    self.expr(e)
+                );
                 self.line(&l);
             }
             Stmt::Assign(v, e) => {
@@ -161,25 +193,43 @@ impl Emitter<'_> {
             Stmt::Break => self.line("break;"),
             Stmt::Continue => self.line("continue;"),
             Stmt::SetCount(slot, n) => {
-                let Some((first, nslots)) = self.counts else { return };
+                let Some((first, nslots)) = self.counts else {
+                    return;
+                };
                 let (k, v) = if self.dd {
-                    (format!("dd_hi({})", self.expr(slot)), format!("dd_hi({})", self.expr(n)))
+                    (
+                        format!("dd_hi({})", self.expr(slot)),
+                        format!("dd_hi({})", self.expr(n)),
+                    )
                 } else {
-                    (format!("f32({})", self.expr(slot)), format!("f32({})", self.expr(n)))
+                    (
+                        format!("f32({})", self.expr(slot)),
+                        format!("f32({})", self.expr(n)),
+                    )
                 };
                 self.line("{");
                 self.line(&format!("    let ck = i32(round({k})) - {};", first + 1));
                 self.line(&format!("    if (ck >= 0 && ck < {nslots}) {{"));
-                self.line(&format!("        cnt[ck] = u32(clamp(round({v}), 0.0, 1.0e9));"));
+                self.line(&format!(
+                    "        cnt[ck] = u32(clamp(round({v}), 0.0, 1.0e9));"
+                ));
                 self.line("    }");
                 self.line("}");
             }
             Stmt::For(k, a, b, body) => {
                 let n = self.var(VarRef::Local(*k));
                 let l = if self.dd {
-                    format!("for (var {n}: dd = dd_f({}); dd_lt({n}, dd_f({})); {n} = dd_add({n}, dd_f(1.0))) {{", lit(*a as f64), lit(*b as f64))
+                    format!(
+                        "for (var {n}: dd = dd_f({}); dd_lt({n}, dd_f({})); {n} = dd_add({n}, dd_f(1.0))) {{",
+                        lit(*a as f64),
+                        lit(*b as f64)
+                    )
                 } else {
-                    format!("for (var {n}: fl = {}; {n} < {}; {n} += 1.0) {{", lit(*a as f64), lit(*b as f64))
+                    format!(
+                        "for (var {n}: fl = {}; {n} < {}; {n} += 1.0) {{",
+                        lit(*a as f64),
+                        lit(*b as f64)
+                    )
                 };
                 self.line(&l);
                 self.block(body);
@@ -257,11 +307,25 @@ impl Emitter<'_> {
                     Sqr => "sqr_",
                     Single => return format!("fl(f32({}))", a[0]),
                     Select => return format!("select({}, {}, {})", a[2], a[1], a[0]),
-                    MapXY => return format!("fl(map_xy(f32({}), f32({}), f32({}), f32({})))", a[0], a[1], a[2], a[3]),
-                    MapSphere => return format!("fl(map_sph(f32({}), f32({}), f32({}), f32({}), f32({})))", a[0], a[1], a[2], a[3], a[4]),
+                    MapXY => {
+                        return format!(
+                            "fl(map_xy(f32({}), f32({}), f32({}), f32({})))",
+                            a[0], a[1], a[2], a[3]
+                        );
+                    }
+                    MapSphere => {
+                        return format!(
+                            "fl(map_sph(f32({}), f32({}), f32({}), f32({}), f32({})))",
+                            a[0], a[1], a[2], a[3], a[4]
+                        );
+                    }
                 };
                 // Typed first argument: abstract literals alone would make e.g. `abs(2.0)` abstract.
-                format!("{name}(fl({}){})", a[0], a[1..].iter().map(|s| format!(", {s}")).collect::<String>())
+                format!(
+                    "{name}(fl({}){})",
+                    a[0],
+                    a[1..].iter().map(|s| format!(", {s}")).collect::<String>()
+                )
             }
         }
     }
@@ -328,8 +392,18 @@ impl Emitter<'_> {
                     Sqr => "dd_sqr",
                     Single => return format!("dd_f(dd_hi({}))", a[0]),
                     Select => return format!("select({}, {}, {})", a[2], a[1], a[0]),
-                    MapXY => return format!("dd_f(map_xy(dd_hi({}), dd_hi({}), dd_hi({}), dd_hi({})))", a[0], a[1], a[2], a[3]),
-                    MapSphere => return format!("dd_f(map_sph(dd_hi({}), dd_hi({}), dd_hi({}), dd_hi({}), dd_hi({})))", a[0], a[1], a[2], a[3], a[4]),
+                    MapXY => {
+                        return format!(
+                            "dd_f(map_xy(dd_hi({}), dd_hi({}), dd_hi({}), dd_hi({})))",
+                            a[0], a[1], a[2], a[3]
+                        );
+                    }
+                    MapSphere => {
+                        return format!(
+                            "dd_f(map_sph(dd_hi({}), dd_hi({}), dd_hi({}), dd_hi({}), dd_hi({})))",
+                            a[0], a[1], a[2], a[3], a[4]
+                        );
+                    }
                 };
                 format!("{name}({})", a.join(", "))
             }
@@ -339,9 +413,17 @@ impl Emitter<'_> {
 
 /// A double-float literal `dd(hi, lo)`: `v` split into two f32 (within the f32 range).
 pub fn dd_lit(v: f64) -> String {
-    let v = if v.is_finite() { v.clamp(-3.0e38, 3.0e38) } else { v };
+    let v = if v.is_finite() {
+        v.clamp(-3.0e38, 3.0e38)
+    } else {
+        v
+    };
     let hi = v as f32;
-    let lo = if hi.is_finite() { (v - hi as f64) as f32 } else { 0.0 };
+    let lo = if hi.is_finite() {
+        (v - hi as f64) as f32
+    } else {
+        0.0
+    };
     let lo = if lo.abs() < 1.0e-37 { 0.0 } else { lo };
     format!("dd({}, {})", gpu_lit(hi as f64), lit(lo as f64))
 }
@@ -349,16 +431,34 @@ pub fn dd_lit(v: f64) -> String {
 /// A float literal of the formula language / WGSL (abstract, so it adapts to f32 or f64).
 pub fn lit(v: f64) -> String {
     if !v.is_finite() {
-        return if v.is_nan() { "0.0".into() } else if v > 0.0 { "3.0e38".into() } else { "-3.0e38".into() };
+        return if v.is_nan() {
+            "0.0".into()
+        } else if v > 0.0 {
+            "3.0e38".into()
+        } else {
+            "-3.0e38".into()
+        };
     }
     let s = format!("{v:?}");
-    if s.contains('.') || s.contains('e') { s } else { format!("{s}.0") }
+    if s.contains('.') || s.contains('e') {
+        s
+    } else {
+        format!("{s}.0")
+    }
 }
 
 /// A literal that f32 can represent: clamped to its range; tiny epsilons (used against division
 /// by zero) stay tiny but non-zero.
 pub fn gpu_lit(v: f64) -> String {
-    let v = if v.is_finite() { v.clamp(-3.0e38, 3.0e38) } else { v };
-    let v = if v != 0.0 && v.abs() < 1.0e-37 { 1.0e-37f64.copysign(v) } else { v };
+    let v = if v.is_finite() {
+        v.clamp(-3.0e38, 3.0e38)
+    } else {
+        v
+    };
+    let v = if v != 0.0 && v.abs() < 1.0e-37 {
+        1.0e-37f64.copysign(v)
+    } else {
+        v
+    };
     lit(v)
 }

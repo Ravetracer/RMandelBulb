@@ -12,6 +12,11 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- Water: shore spray reworked. Instead of white balls, the waves now throw up see-through
+  plumes of white water that fan out in jets, lean with the wind and thin out, with fine
+  glinting drops around them. Bursts change place from wave to wave; the spray glows when the
+  sun shines through it and lies in the shadow of the objects.
+
 ## [1.6.1] - 2026-11-30
 
 - Animation: while paused, the panels show and edit the current frame (the blended keyframe

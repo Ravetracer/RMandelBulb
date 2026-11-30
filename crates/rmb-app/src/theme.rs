@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-
 //! Flat, dark visual theme. No gradients, few borders, one accent color.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use egui::{Color32, CornerRadius, FontFamily, FontId, Margin, Shadow, Stroke, Style, TextStyle, Visuals, vec2};
+use egui::{
+    Color32, CornerRadius, FontFamily, FontId, Margin, Shadow, Stroke, Style, TextStyle, Visuals,
+    vec2,
+};
 
 pub const BG: Color32 = Color32::from_rgb(0x15, 0x16, 0x1a);
 pub const PANEL: Color32 = Color32::from_rgb(0x1c, 0x1e, 0x23);
@@ -32,7 +34,10 @@ pub fn fs(px: f32) -> f32 {
 
 /// Sets the theme; `font_percent` scales every font of the UI.
 pub fn apply(ctx: &egui::Context, font_percent: u32) {
-    FONT_PERCENT.store(font_percent.clamp(*FONT_PERCENT_RANGE.start(), *FONT_PERCENT_RANGE.end()), Ordering::Relaxed);
+    FONT_PERCENT.store(
+        font_percent.clamp(*FONT_PERCENT_RANGE.start(), *FONT_PERCENT_RANGE.end()),
+        Ordering::Relaxed,
+    );
     let mut style = Style::default();
     let mut v = Visuals::dark();
     let r = CornerRadius::same(6);
@@ -42,8 +47,18 @@ pub fn apply(ctx: &egui::Context, font_percent: u32) {
     v.window_stroke = Stroke::new(1.0, BORDER);
     v.window_corner_radius = CornerRadius::same(10);
     v.menu_corner_radius = CornerRadius::same(8);
-    v.window_shadow = Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(110) };
-    v.popup_shadow = Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(100) };
+    v.window_shadow = Shadow {
+        offset: [0, 8],
+        blur: 24,
+        spread: 0,
+        color: Color32::from_black_alpha(110),
+    };
+    v.popup_shadow = Shadow {
+        offset: [0, 4],
+        blur: 16,
+        spread: 0,
+        color: Color32::from_black_alpha(100),
+    };
     v.extreme_bg_color = BG;
     v.faint_bg_color = SURFACE;
     v.code_bg_color = SURFACE;
@@ -104,11 +119,26 @@ pub fn apply(ctx: &egui::Context, font_percent: u32) {
     style.spacing.scroll = egui::style::ScrollStyle::solid();
 
     style.text_styles = [
-        (TextStyle::Small, FontId::new(fs(11.0), FontFamily::Proportional)),
-        (TextStyle::Body, FontId::new(fs(13.5), FontFamily::Proportional)),
-        (TextStyle::Button, FontId::new(fs(13.5), FontFamily::Proportional)),
-        (TextStyle::Heading, FontId::new(fs(17.0), FontFamily::Proportional)),
-        (TextStyle::Monospace, FontId::new(fs(12.5), FontFamily::Monospace)),
+        (
+            TextStyle::Small,
+            FontId::new(fs(11.0), FontFamily::Proportional),
+        ),
+        (
+            TextStyle::Body,
+            FontId::new(fs(13.5), FontFamily::Proportional),
+        ),
+        (
+            TextStyle::Button,
+            FontId::new(fs(13.5), FontFamily::Proportional),
+        ),
+        (
+            TextStyle::Heading,
+            FontId::new(fs(17.0), FontFamily::Proportional),
+        ),
+        (
+            TextStyle::Monospace,
+            FontId::new(fs(12.5), FontFamily::Monospace),
+        ),
     ]
     .into();
 

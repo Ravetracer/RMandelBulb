@@ -28,7 +28,14 @@ fn saved_path() -> std::path::PathBuf {
 /// The saved palettes, loaded on first use.
 fn saved() -> &'static Mutex<Vec<SavedPalette>> {
     static SAVED: OnceLock<Mutex<Vec<SavedPalette>>> = OnceLock::new();
-    SAVED.get_or_init(|| Mutex::new(std::fs::read_to_string(saved_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()))
+    SAVED.get_or_init(|| {
+        Mutex::new(
+            std::fs::read_to_string(saved_path())
+                .ok()
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default(),
+        )
+    })
 }
 
 /// Writes the saved palettes; returns the error text on failure.
@@ -83,7 +90,11 @@ pub fn gradient_editor(ui: &mut Ui, gradient: &mut Vec<ColorStop>, glass: bool) 
     ui.add_space(4.0);
     toolbar(ui, gradient, &mut st);
     if let Some(m) = &st.message {
-        ui.label(RichText::new(m).size(theme::fs(11.0)).color(theme::TEXT_MUTED));
+        ui.label(
+            RichText::new(m)
+                .size(theme::fs(11.0))
+                .color(theme::TEXT_MUTED),
+        );
     }
     generator(ui, gradient, &mut st);
     adjustments(ui, gradient, &mut st);
@@ -97,38 +108,77 @@ pub fn gradient_editor(ui: &mut Ui, gradient: &mut Vec<ColorStop>, glass: bool) 
 /// its stop in the list.
 fn strip(ui: &mut Ui, gradient: &mut Vec<ColorStop>, st: &mut State) {
     let height = 24.0;
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height + 12.0), egui::Sense::click_and_drag());
+    let (rect, resp) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), height + 12.0),
+        egui::Sense::click_and_drag(),
+    );
     let bar = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), height));
     let lut = rmb_core::gradient::lut(gradient);
     let mut mesh = egui::Mesh::default();
     let w = bar.width() / lut.len() as f32;
     for (i, c) in lut.iter().enumerate() {
-        let r = egui::Rect::from_min_max(egui::pos2(bar.left() + i as f32 * w, bar.top()), egui::pos2(bar.left() + (i + 1) as f32 * w + 0.5, bar.bottom()));
+        let r = egui::Rect::from_min_max(
+            egui::pos2(bar.left() + i as f32 * w, bar.top()),
+            egui::pos2(bar.left() + (i + 1) as f32 * w + 0.5, bar.bottom()),
+        );
         mesh.add_colored_rect(r, widgets::to_color32(*c));
     }
     let painter = ui.painter();
     painter.add(egui::Shape::mesh(mesh));
     // Emissive parts: a thin glow line above the strip.
-    for (i, e) in rmb_core::gradient::lut_emission(gradient).iter().enumerate() {
+    for (i, e) in rmb_core::gradient::lut_emission(gradient)
+        .iter()
+        .enumerate()
+    {
         if *e > 0.0 {
             let x = bar.left() + i as f32 * w;
             let a = (e.min(4.0) / 4.0 * 255.0) as u8;
-            painter.line_segment([egui::pos2(x, bar.top() + 1.0), egui::pos2(x + w, bar.top() + 1.0)], egui::Stroke::new(2.0, egui::Color32::from_rgba_unmultiplied(255, 255, 255, a)));
+            painter.line_segment(
+                [
+                    egui::pos2(x, bar.top() + 1.0),
+                    egui::pos2(x + w, bar.top() + 1.0),
+                ],
+                egui::Stroke::new(2.0, egui::Color32::from_rgba_unmultiplied(255, 255, 255, a)),
+            );
         }
     }
-    painter.rect_stroke(bar, egui::CornerRadius::same(4), egui::Stroke::new(1.0, theme::BORDER), egui::StrokeKind::Outside);
+    painter.rect_stroke(
+        bar,
+        egui::CornerRadius::same(4),
+        egui::Stroke::new(1.0, theme::BORDER),
+        egui::StrokeKind::Outside,
+    );
     let x_of = |pos: f64| bar.left() + pos.clamp(0.0, 1.0) as f32 * bar.width();
     let pos_of = |x: f32| (((x - bar.left()) / bar.width()) as f64).clamp(0.0, 1.0);
     for (i, s) in gradient.iter().enumerate() {
         let x = x_of(s.pos);
         let sel = st.selected == Some(i);
         let top = bar.bottom() - 4.0;
-        let tri = vec![egui::pos2(x, top), egui::pos2(x - 6.0, rect.bottom()), egui::pos2(x + 6.0, rect.bottom())];
-        let stroke = if sel { egui::Stroke::new(2.0, theme::TEXT) } else { egui::Stroke::new(1.0, egui::Color32::BLACK) };
-        painter.add(egui::Shape::convex_polygon(tri, widgets::to_color32(s.color), stroke));
+        let tri = vec![
+            egui::pos2(x, top),
+            egui::pos2(x - 6.0, rect.bottom()),
+            egui::pos2(x + 6.0, rect.bottom()),
+        ];
+        let stroke = if sel {
+            egui::Stroke::new(2.0, theme::TEXT)
+        } else {
+            egui::Stroke::new(1.0, egui::Color32::BLACK)
+        };
+        painter.add(egui::Shape::convex_polygon(
+            tri,
+            widgets::to_color32(s.color),
+            stroke,
+        ));
     }
     let near = |gradient: &[ColorStop], p: egui::Pos2| -> Option<usize> {
-        gradient.iter().enumerate().map(|(i, s)| (i, (x_of(s.pos) - p.x).abs())).filter(|(_, d)| *d < 7.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i).filter(|_| p.y > bar.bottom() - 6.0)
+        gradient
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (i, (x_of(s.pos) - p.x).abs()))
+            .filter(|(_, d)| *d < 7.0)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i)
+            .filter(|_| p.y > bar.bottom() - 6.0)
     };
     let drag_id = ui.id().with("stop-drag");
     if resp.drag_started()
@@ -344,7 +394,9 @@ fn harmony_tip(h: Harmony) -> &'static str {
         Harmony::Triadic => "Three hues a third of the circle apart: colorful but balanced",
         Harmony::Tetradic => "Four hues a quarter of the circle apart",
         Harmony::Monochrome => "One hue in different lightness and saturation",
-        Harmony::DarkNeon => "Mostly very dark, dull colors with a few bright, saturated ones: dark structures with neon lines (raise the emissive share to make them glow)",
+        Harmony::DarkNeon => {
+            "Mostly very dark, dull colors with a few bright, saturated ones: dark structures with neon lines (raise the emissive share to make them glow)"
+        }
     }
 }
 
@@ -393,7 +445,14 @@ fn stops(ui: &mut Ui, gradient: &mut Vec<ColorStop>, st: &mut State, glass: bool
     order.sort_by(|a, b| gradient[*a].pos.total_cmp(&gradient[*b].pos));
     for i in order {
         let selected = st.selected == Some(i);
-        let frame = egui::Frame::new().corner_radius(4).inner_margin(egui::Margin::symmetric(2, 1)).fill(if selected { theme::SURFACE_HOVER } else { egui::Color32::TRANSPARENT });
+        let frame = egui::Frame::new()
+            .corner_radius(4)
+            .inner_margin(egui::Margin::symmetric(2, 1))
+            .fill(if selected {
+                theme::SURFACE_HOVER
+            } else {
+                egui::Color32::TRANSPARENT
+            });
         frame.show(ui, |ui| {
             ui.horizontal(|ui| {
                 let s = &mut gradient[i];
@@ -427,7 +486,13 @@ fn stops(ui: &mut Ui, gradient: &mut Vec<ColorStop>, st: &mut State, glass: bool
         gradient.remove(i);
         st.selected = None;
     }
-    if ui.button(format!("{}  Add color", icons::PLUS)).on_hover_text("Add a color in the middle of the gradient (or click the strip where you want it)").clicked() {
+    if ui
+        .button(format!("{}  Add color", icons::PLUS))
+        .on_hover_text(
+            "Add a color in the middle of the gradient (or click the strip where you want it)",
+        )
+        .clicked()
+    {
         let c = rmb_core::gradient::sample(gradient, 0.5);
         gradient.push(ColorStop::new(0.5, c));
         st.selected = Some(gradient.len() - 1);

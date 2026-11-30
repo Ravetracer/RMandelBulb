@@ -376,15 +376,28 @@ cargo clippy -j 8 --workspace --all-targets
   higher toward the coast, collapsing at it; foam belt and breaking foam in `water_look`.
   The distance bound adds `water_shore_steepness` within reach and blends out beyond it
   (`dz / steep + x (1 - open / steep)`, no min/max switch: a kink there tilts normals).
-  `water_spray`: one drop per cell (3 × 3 cells checked, margin inside the cell, so the
-  bound is ≥ a cell where no drop flies), flight after each crest reaches the coast
-  (`water_shore_phase`), radius falling with `s`, size `a[10]`, variation `a[11]`, stretched
-  along its velocity. Sideways flight: `water_spray_drift` warps the grid by a smooth field
-  (direction and distance from noise, out during the flights and back while none fly), so
-  the bound divides by 1 + `water_spray_warp` (its measured rate of change); its zone bound is combined with `max`, never
-  returned alone near the zone (a bound that goes to 0 at a zone's edge renders as a
-  surface). Parameters `a[8]` shore, `a[9]` spray (`Obj.prim3`); test
+  Parameters `a[8]` shore, `a[9]` spray (`Obj.prim3`); test
   `water_with_a_shore_stays_a_distance_bound` checks balls of the bound for sign changes.
+- Spray (`Program::spray` = first water with shore and spray, GPU switch `SPRAY` /
+  `SPRAY_OBJ`): a volume, not part of the distance. `Evaluator::orbit` stores the distance to
+  everything but the water in `Orbit::dry` (GPU `Orbit.dry`, set at the end of
+  `compose_objects`). The primary march of `trace` (`SteamPick::spray*`, GPU `spray_*`
+  privates, one random number for the jitter) calls `spray_part` after every estimate: the
+  ray part since the last point is skipped when the ends' `water_spray_gap` add up to more
+  than its length, else sampled every `water_spray_spacing` (≤ `SPRAY_SAMPLES`), the shore
+  distance interpolated between the ends (no extra fractal evaluations, hits unchanged).
+  `water_spray_density`: plumes per grid cell (`water_plume_cell`), shot up after each wave
+  where `water_spray_burst` is strong, widening and thinning out, leaning with
+  `water_spray_drift`, jets from value noise over the direction from the plume's foot.
+  Drops: per sample a DDA over the finer drop grid (`water_drop_grid`, rising with the time;
+  `water_spray_drop`, ≤ `SPRAY_DROP_CELLS` cells), counted in the slice holding the closest
+  approach, ≥ 0.7 px wide, `SPRAY_DROP_OPACITY`, glint `render::spray_glint`. Light
+  (`render::SprayLight`, uniform `spray`): ambient from above + the first directional light
+  (`spray_color`, forward lobe `SPRAY_FORWARD`), its shadow from one ray at the volume's
+  weighted mean distance (`Shader::spray_shadow`; GPU: second part of the fog-scatter loop,
+  which has the only `soft_shadow` call there; drops do not move that point, a drop in
+  shadow would darken the whole plume). Composited after the fractal haze. Test
+  `gpu_matches_cpu_*` with the shore scene.
 
 - Water medium (`compose::WaterMedium` in `Primitive::Water::medium`, `Program::medium` =
   the first see-through water, part of the signature; GPU `MEDIUM`, `MEDIUM_OBJ`, uniform

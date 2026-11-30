@@ -55,7 +55,11 @@ pub struct ModelOptions {
 
 impl Default for ModelOptions {
     fn default() -> Self {
-        Self { resolution: 128, up_axis: UpAxis::Auto, keep_units: false }
+        Self {
+            resolution: 128,
+            up_axis: UpAxis::Auto,
+            keep_units: false,
+        }
     }
 }
 
@@ -98,7 +102,11 @@ pub struct Shading {
 
 impl Default for Shading {
     fn default() -> Self {
-        Self { colors: [[1.0; 3]; 3], uv: [[0.0; 2]; 3], material: NO_MATERIAL }
+        Self {
+            colors: [[1.0; 3]; 3],
+            uv: [[0.0; 2]; 3],
+            material: NO_MATERIAL,
+        }
     }
 }
 
@@ -169,19 +177,33 @@ impl Texture {
         let (width, height) = img.dimensions();
         if width.max(height) > MAX_TEXTURE {
             let s = MAX_TEXTURE as f64 / width.max(height) as f64;
-            let (w, h) = (((width as f64 * s).round() as u32).max(1), ((height as f64 * s).round() as u32).max(1));
-            return Texture::from_rgb(image::imageops::resize(&img, w, h, image::imageops::FilterType::Triangle), wrap, v_up);
+            let (w, h) = (
+                ((width as f64 * s).round() as u32).max(1),
+                ((height as f64 * s).round() as u32).max(1),
+            );
+            return Texture::from_rgb(
+                image::imageops::resize(&img, w, h, image::imageops::FilterType::Triangle),
+                wrap,
+                v_up,
+            );
         }
         if width == 0 || height == 0 {
             return None;
         }
         let texels = img.pixels().map(|p| p.0).collect();
-        Some(Texture { width, height, texels, wrap, v_up })
+        Some(Texture {
+            width,
+            height,
+            texels,
+            wrap,
+            v_up,
+        })
     }
 
     fn texel(&self, x: i64, y: i64) -> [f32; 3] {
         let (w, h) = (self.width as i64, self.height as i64);
-        let t = self.texels[(wrap_index(y, h, self.wrap[1]) * w + wrap_index(x, w, self.wrap[0])) as usize];
+        let t = self.texels
+            [(wrap_index(y, h, self.wrap[1]) * w + wrap_index(x, w, self.wrap[0])) as usize];
         let lut = srgb_lut();
         t.map(|c| lut[c as usize])
     }
@@ -205,7 +227,8 @@ impl Texture {
 
     fn raw_texel(&self, x: i64, y: i64) -> [f32; 3] {
         let (w, h) = (self.width as i64, self.height as i64);
-        let t = self.texels[(wrap_index(y, h, self.wrap[1]) * w + wrap_index(x, w, self.wrap[0])) as usize];
+        let t = self.texels
+            [(wrap_index(y, h, self.wrap[1]) * w + wrap_index(x, w, self.wrap[0])) as usize];
         t.map(|c| c as f32 / 255.0)
     }
 
@@ -268,7 +291,10 @@ impl Mesh {
     /// Whether the model has any color information (a material color, texture or vertex color
     /// other than white).
     pub fn has_colors(&self) -> bool {
-        self.materials.iter().any(|m| m.color != [1.0; 3] || m.texture.is_some()) || self.shading.iter().any(|s| s.colors != [[1.0; 3]; 3])
+        self.materials
+            .iter()
+            .any(|m| m.color != [1.0; 3] || m.texture.is_some())
+            || self.shading.iter().any(|s| s.colors != [[1.0; 3]; 3])
     }
 
     /// Converts Y-up coordinates to Z-up: (x, y, z) -> (x, -z, y).
@@ -296,12 +322,20 @@ fn bounds_of(tris: &[[[f64; 3]; 3]]) -> Option<[[f64; 3]; 2]> {
 // Colors
 
 fn srgb_to_linear(c: f64) -> f64 {
-    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
 }
 
 fn linear_to_srgb(c: f64) -> f64 {
     let c = c.clamp(0.0, 1.0);
-    if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
+    if c <= 0.0031308 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    }
 }
 
 /// Linear values of the 8-bit sRGB levels.
@@ -324,7 +358,11 @@ fn linear_to_display_u8(c: [f64; 3]) -> [u8; 4] {
 
 /// Loads a model file (OBJ, STL, PLY, glTF, GLB, FBX by extension) and converts it to Z-up.
 pub fn load(path: &Path, up: UpAxis) -> Result<Mesh, String> {
-    let ext = path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
     let (mut mesh, y_up) = match ext.as_str() {
         "obj" => (load_obj(path)?, true),
         "stl" => (load_stl(path)?, false),
@@ -332,7 +370,12 @@ pub fn load(path: &Path, up: UpAxis) -> Result<Mesh, String> {
         "gltf" | "glb" => (load_gltf(path)?, true),
         // Converted to Y-up when read.
         "fbx" => (load_fbx(path)?, true),
-        _ => return Err(format!("{}: unsupported model format (use OBJ, STL, PLY, glTF, GLB or FBX)", path.display())),
+        _ => {
+            return Err(format!(
+                "{}: unsupported model format (use OBJ, STL, PLY, glTF, GLB or FBX)",
+                path.display()
+            ));
+        }
     };
     if mesh.triangles.is_empty() {
         return Err(format!("{}: the model has no triangles", path.display()));
@@ -354,7 +397,12 @@ fn err_at(path: &Path) -> impl Fn(&dyn std::fmt::Display) -> String + '_ {
 
 fn load_obj(path: &Path) -> Result<Mesh, String> {
     let err = err_at(path);
-    let opts = tobj::LoadOptions { triangulate: true, single_index: true, ignore_points: true, ignore_lines: true };
+    let opts = tobj::LoadOptions {
+        triangulate: true,
+        single_index: true,
+        ignore_points: true,
+        ignore_lines: true,
+    };
     let (models, materials) = tobj::load_obj(path, &opts).map_err(|e| err(&e))?;
     // A missing or broken MTL file only loses the colors.
     let materials = materials.unwrap_or_default();
@@ -372,15 +420,30 @@ fn load_obj(path: &Path) -> Result<Mesh, String> {
             name: mat.name.clone(),
             color: mat.diffuse.map(display_to_linear).unwrap_or([1.0; 3]),
             texture,
-            texture_file: mat.diffuse_texture.as_deref().map(texture_name).unwrap_or_default(),
-            bump_file: mat.normal_texture.as_deref().map(texture_name).unwrap_or_default(),
-            specular_file: mat.specular_texture.as_deref().map(texture_name).unwrap_or_default(),
+            texture_file: mat
+                .diffuse_texture
+                .as_deref()
+                .map(texture_name)
+                .unwrap_or_default(),
+            bump_file: mat
+                .normal_texture
+                .as_deref()
+                .map(texture_name)
+                .unwrap_or_default(),
+            specular_file: mat
+                .specular_texture
+                .as_deref()
+                .map(texture_name)
+                .unwrap_or_default(),
             // Emission ("Ke", written by Blender).
             emissive: mat
                 .unknown_param
                 .get("Ke")
                 .and_then(|v| {
-                    let c: Vec<f32> = v.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+                    let c: Vec<f32> = v
+                        .split_whitespace()
+                        .filter_map(|x| x.parse().ok())
+                        .collect();
                     (c.len() == 3).then(|| display_to_linear([c[0], c[1], c[2]]))
                 })
                 .unwrap_or([0.0; 3]),
@@ -392,9 +455,16 @@ fn load_obj(path: &Path) -> Result<Mesh, String> {
         let m = &model.mesh;
         let pos = |i: u32| {
             let i = i as usize * 3;
-            [m.positions[i] as f64, m.positions[i + 1] as f64, m.positions[i + 2] as f64]
+            [
+                m.positions[i] as f64,
+                m.positions[i + 1] as f64,
+                m.positions[i + 2] as f64,
+            ]
         };
-        let material = m.material_id.filter(|&i| i < materials.len()).map_or(NO_MATERIAL, |i| i as u32);
+        let material = m
+            .material_id
+            .filter(|&i| i < materials.len())
+            .map_or(NO_MATERIAL, |i| i as u32);
         let has_uv = m.texcoords.len() >= m.positions.len() / 3 * 2;
         let vertex_colors = !m.vertex_color.is_empty() && m.vertex_color.len() >= m.positions.len();
         detailed |= vertex_colors;
@@ -402,11 +472,18 @@ fn load_obj(path: &Path) -> Result<Mesh, String> {
             if f.iter().any(|&i| i as usize * 3 + 2 >= m.positions.len()) {
                 continue;
             }
-            let mut s = Shading { material, ..Shading::default() };
+            let mut s = Shading {
+                material,
+                ..Shading::default()
+            };
             for (c, &i) in f.iter().enumerate() {
                 let i = i as usize;
                 if vertex_colors {
-                    s.colors[c] = display_to_linear([m.vertex_color[i * 3], m.vertex_color[i * 3 + 1], m.vertex_color[i * 3 + 2]]);
+                    s.colors[c] = display_to_linear([
+                        m.vertex_color[i * 3],
+                        m.vertex_color[i * 3 + 1],
+                        m.vertex_color[i * 3 + 2],
+                    ]);
                 }
                 if has_uv {
                     s.uv[c] = [m.texcoords[i * 2], m.texcoords[i * 2 + 1]];
@@ -425,7 +502,11 @@ fn load_obj(path: &Path) -> Result<Mesh, String> {
 /// skipped; backslashes become slashes).
 fn texture_name(spec: &str) -> String {
     let spec = spec.trim();
-    let name = if spec.starts_with('-') { spec.split_whitespace().last().unwrap_or("") } else { spec };
+    let name = if spec.starts_with('-') {
+        spec.split_whitespace().last().unwrap_or("")
+    } else {
+        spec
+    };
     name.replace('\\', "/")
 }
 
@@ -448,20 +529,37 @@ pub fn find_image(model: &Path, name: &str) -> Option<PathBuf> {
         }
     }
     let file = file.to_string_lossy().to_lowercase();
-    nearby_images(model).into_iter().find(|p| p.file_name().is_some_and(|f| f.to_string_lossy().to_lowercase() == file))
+    nearby_images(model).into_iter().find(|p| {
+        p.file_name()
+            .is_some_and(|f| f.to_string_lossy().to_lowercase() == file)
+    })
 }
 
 /// Image extensions the texture loader reads.
-pub const IMAGE_EXTENSIONS: [&str; 9] = ["png", "jpg", "jpeg", "bmp", "tga", "webp", "ppm", "pgm", "pnm"];
+pub const IMAGE_EXTENSIONS: [&str; 9] = [
+    "png", "jpg", "jpeg", "bmp", "tga", "webp", "ppm", "pgm", "pnm",
+];
 
 fn is_image(p: &Path) -> bool {
-    p.is_file() && p.extension().and_then(|e| e.to_str()).is_some_and(|e| IMAGE_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+    p.is_file()
+        && p.extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| IMAGE_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 /// Images near a model file: in its folder, in the folders inside it (two levels deep) and in
 /// a `textures` folder next to the model's folder. Sorted by path.
 pub fn nearby_images(model: &Path) -> Vec<PathBuf> {
-    let dir = model.parent().map(|d| if d.as_os_str().is_empty() { Path::new(".") } else { d }).unwrap_or(Path::new("."));
+    let dir = model
+        .parent()
+        .map(|d| {
+            if d.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                d
+            }
+        })
+        .unwrap_or(Path::new("."));
     let mut out = Vec::new();
     collect_images(dir, 2, &mut out);
     if let Some(parent) = dir.parent() {
@@ -507,7 +605,10 @@ fn load_stl(path: &Path) -> Result<Mesh, String> {
     let mut mesh = Mesh::default();
     for t in reader {
         let t = t.map_err(|e| err(&e))?;
-        mesh.push(t.vertices.map(|v| v.0.map(|c| c as f64)), Shading::default());
+        mesh.push(
+            t.vertices.map(|v| v.0.map(|c| c as f64)),
+            Shading::default(),
+        );
     }
     mesh.shading.clear();
     Ok(mesh)
@@ -559,24 +660,40 @@ fn load_ply(path: &Path) -> Result<Mesh, String> {
     let mut file = BufReader::new(std::fs::File::open(path).map_err(|e| err(&e))?);
     let parser = ply_rs_bw::parser::Parser::<ply_rs_bw::ply::DefaultElement>::new();
     let ply = parser.read_ply(&mut file).map_err(|e| err(&e))?;
-    let vertices = ply.payload.get("vertex").ok_or_else(|| err(&"no vertex element"))?;
+    let vertices = ply
+        .payload
+        .get("vertex")
+        .ok_or_else(|| err(&"no vertex element"))?;
     let mut pos = Vec::with_capacity(vertices.len());
     let mut colors = Vec::with_capacity(vertices.len());
     for v in vertices {
         let coord = |k: &str| v.get(k).and_then(ply_scalar).unwrap_or(f64::NAN);
         pos.push([coord("x"), coord("y"), coord("z")]);
         let channel = |names: [&str; 2]| names.iter().find_map(|k| v.get(*k)).and_then(ply_channel);
-        let rgb = [channel(["red", "diffuse_red"]), channel(["green", "diffuse_green"]), channel(["blue", "diffuse_blue"])];
+        let rgb = [
+            channel(["red", "diffuse_red"]),
+            channel(["green", "diffuse_green"]),
+            channel(["blue", "diffuse_blue"]),
+        ];
         colors.push(match rgb {
             [Some(r), Some(g), Some(b)] => Some(display_to_linear([r, g, b])),
             _ => None,
         });
     }
     let colored = colors.iter().any(|c| c.is_some());
-    let faces = ply.payload.get("face").ok_or_else(|| err(&"no face element"))?;
+    let faces = ply
+        .payload
+        .get("face")
+        .ok_or_else(|| err(&"no face element"))?;
     let mut mesh = Mesh::default();
     for f in faces {
-        let Some(idx) = ["vertex_indices", "vertex_index"].iter().find_map(|k| f.get(*k)).and_then(ply_list) else { continue };
+        let Some(idx) = ["vertex_indices", "vertex_index"]
+            .iter()
+            .find_map(|k| f.get(*k))
+            .and_then(ply_list)
+        else {
+            continue;
+        };
         if idx.len() < 3 || idx.iter().any(|&i| i < 0 || i as usize >= pos.len()) {
             continue;
         }
@@ -584,7 +701,13 @@ fn load_ply(path: &Path) -> Result<Mesh, String> {
         for k in 1..idx.len() - 1 {
             let c = [idx[0], idx[k], idx[k + 1]].map(|i| i as usize);
             let colors = c.map(|i| colors[i].unwrap_or([1.0; 3]));
-            mesh.push(c.map(|i| pos[i]), Shading { colors, ..Shading::default() });
+            mesh.push(
+                c.map(|i| pos[i]),
+                Shading {
+                    colors,
+                    ..Shading::default()
+                },
+            );
         }
     }
     if !colored {
@@ -630,7 +753,11 @@ fn gltf_image_rgb(d: &gltf::image::Data) -> Option<image::RgbImage> {
     let px = &d.pixels;
     let n = d.width as usize * d.height as usize;
     let u16_at = |i: usize| (u16::from_ne_bytes([px[i], px[i + 1]]) >> 8) as u8;
-    let f32_at = |i: usize| (linear_to_srgb(f32::from_ne_bytes([px[i], px[i + 1], px[i + 2], px[i + 3]]) as f64) * 255.0).round() as u8;
+    let f32_at = |i: usize| {
+        (linear_to_srgb(f32::from_ne_bytes([px[i], px[i + 1], px[i + 2], px[i + 3]]) as f64)
+            * 255.0)
+            .round() as u8
+    };
     let (stride, get): (usize, &dyn Fn(usize) -> [u8; 3]) = match d.format {
         F::R8 => (1, &|i| [px[i]; 3]),
         F::R8G8 => (2, &|i| [px[i]; 3]),
@@ -663,14 +790,17 @@ impl GltfLoader<'_> {
             .images()
             .nth(image)
             .and_then(|img| {
-                gltf::image::Data::from_source(img.source(), self.base, &self.buffers).ok().and_then(|data| gltf_image_rgb(&data)).or_else(|| match img.source() {
-                    // A file that is not where the model says: look for it near the model.
-                    gltf::image::Source::Uri { uri, .. } if !uri.starts_with("data:") => {
-                        let name = percent_decode(uri);
-                        Some(image::open(find_image(self.path, &name)?).ok()?.to_rgb8())
-                    }
-                    _ => None,
-                })
+                gltf::image::Data::from_source(img.source(), self.base, &self.buffers)
+                    .ok()
+                    .and_then(|data| gltf_image_rgb(&data))
+                    .or_else(|| match img.source() {
+                        // A file that is not where the model says: look for it near the model.
+                        gltf::image::Source::Uri { uri, .. } if !uri.starts_with("data:") => {
+                            let name = percent_decode(uri);
+                            Some(image::open(find_image(self.path, &name)?).ok()?.to_rgb8())
+                        }
+                        _ => None,
+                    })
             })
             .and_then(|rgb| Texture::from_rgb(rgb, wrap, false))
             .map(|t| {
@@ -687,13 +817,17 @@ impl GltfLoader<'_> {
             let pbr = m.pbr_metallic_roughness();
             let f = pbr.base_color_factor();
             let file = |t: Option<gltf::Texture>| match t.map(|t| t.source().source()) {
-                Some(gltf::image::Source::Uri { uri, .. }) if !uri.starts_with("data:") => percent_decode(uri),
+                Some(gltf::image::Source::Uri { uri, .. }) if !uri.starts_with("data:") => {
+                    percent_decode(uri)
+                }
                 Some(_) => "(embedded)".to_string(),
                 None => String::new(),
             };
             let texture_file = file(pbr.base_color_texture().map(|t| t.texture()));
             self.mesh.materials.push(MeshMaterial {
-                name: m.name().map_or_else(|| format!("Material {}", i + 1), str::to_string),
+                name: m
+                    .name()
+                    .map_or_else(|| format!("Material {}", i + 1), str::to_string),
                 color: [f[0], f[1], f[2]],
                 texture: None,
                 texture_file,
@@ -723,23 +857,34 @@ impl GltfLoader<'_> {
         use gltf::mesh::Mode;
         for prim in mesh.primitives() {
             let mode = prim.mode();
-            if !matches!(mode, Mode::Triangles | Mode::TriangleStrip | Mode::TriangleFan) {
+            if !matches!(
+                mode,
+                Mode::Triangles | Mode::TriangleStrip | Mode::TriangleFan
+            ) {
                 continue;
             }
             let buffers = &self.buffers;
             let reader = prim.reader(|b| buffers.get(b.index()).map(|d| &d.0[..]));
-            let Some(positions) = reader.read_positions() else { continue };
+            let Some(positions) = reader.read_positions() else {
+                continue;
+            };
             let pos: Vec<[f64; 3]> = positions.map(|p| mat_apply(m, p)).collect();
             let indices: Vec<u32> = match reader.read_indices() {
                 Some(i) => i.into_u32().collect(),
                 None => (0..pos.len() as u32).collect(),
             };
-            let vcolors: Option<Vec<[f32; 4]>> = reader.read_colors(0).map(|c| c.into_rgba_f32().collect());
+            let vcolors: Option<Vec<[f32; 4]>> =
+                reader.read_colors(0).map(|c| c.into_rgba_f32().collect());
             let material = prim.material();
-            let mat_index = material.index().filter(|&i| i < self.mesh.materials.len()).map_or(NO_MATERIAL, |i| i as u32);
+            let mat_index = material
+                .index()
+                .filter(|&i| i < self.mesh.materials.len())
+                .map_or(NO_MATERIAL, |i| i as u32);
             let tex_info = material.pbr_metallic_roughness().base_color_texture();
             let uv_set = tex_info.as_ref().map_or(0, |info| info.tex_coord());
-            let uvs: Option<Vec<[f32; 2]>> = reader.read_tex_coords(uv_set).map(|t| t.into_f32().collect());
+            let uvs: Option<Vec<[f32; 2]>> = reader
+                .read_tex_coords(uv_set)
+                .map(|t| t.into_f32().collect());
             if let Some(info) = &tex_info
                 && uvs.is_some()
                 && mat_index != NO_MATERIAL
@@ -751,11 +896,17 @@ impl GltfLoader<'_> {
             // Normal and emissive maps (on the same texture coordinates).
             if uvs.is_some() && mat_index != NO_MATERIAL {
                 let mi = mat_index as usize;
-                if let Some(nt) = material.normal_texture().filter(|_| self.mesh.materials[mi].normal.is_none()) {
+                if let Some(nt) = material
+                    .normal_texture()
+                    .filter(|_| self.mesh.materials[mi].normal.is_none())
+                {
                     let t = self.texture(doc, &nt.texture());
                     self.mesh.materials[mi].normal = t;
                 }
-                if let Some(et) = material.emissive_texture().filter(|_| self.mesh.materials[mi].emissive_texture.is_none()) {
+                if let Some(et) = material
+                    .emissive_texture()
+                    .filter(|_| self.mesh.materials[mi].emissive_texture.is_none())
+                {
                     let t = self.texture(doc, &et.texture());
                     self.mesh.materials[mi].emissive_texture = t;
                 }
@@ -765,7 +916,15 @@ impl GltfLoader<'_> {
             self.detailed |= vcolors.is_some();
             let n = indices.len();
             let corners: Vec<[usize; 3]> = match mode {
-                Mode::TriangleStrip => (0..n.saturating_sub(2)).map(|i| if i % 2 == 0 { [i, i + 1, i + 2] } else { [i + 1, i, i + 2] }).collect(),
+                Mode::TriangleStrip => (0..n.saturating_sub(2))
+                    .map(|i| {
+                        if i % 2 == 0 {
+                            [i, i + 1, i + 2]
+                        } else {
+                            [i + 1, i, i + 2]
+                        }
+                    })
+                    .collect(),
                 Mode::TriangleFan => (1..n.saturating_sub(1)).map(|i| [0, i, i + 1]).collect(),
                 _ => (0..n / 3).map(|i| [3 * i, 3 * i + 1, 3 * i + 2]).collect(),
             };
@@ -774,7 +933,10 @@ impl GltfLoader<'_> {
                 if v.iter().any(|&i| i >= pos.len()) {
                     continue;
                 }
-                let mut s = Shading { material: mat_index, ..Shading::default() };
+                let mut s = Shading {
+                    material: mat_index,
+                    ..Shading::default()
+                };
                 for (k, &i) in v.iter().enumerate() {
                     if let Some(c) = &vcolors {
                         s.colors[k] = [c[i][0], c[i][1], c[i][2]];
@@ -794,8 +956,14 @@ impl GltfLoader<'_> {
 /// and emission textures (embedded or as files), the names of bump and specular images.
 fn load_fbx(path: &Path) -> Result<Mesh, String> {
     let err = err_at(path);
-    let name = path.to_str().ok_or_else(|| err(&"the path is not valid UTF-8"))?;
-    let opts = ufbx::LoadOpts { target_axes: ufbx::CoordinateAxes::right_handed_y_up(), space_conversion: ufbx::SpaceConversion::ModifyGeometry, ..Default::default() };
+    let name = path
+        .to_str()
+        .ok_or_else(|| err(&"the path is not valid UTF-8"))?;
+    let opts = ufbx::LoadOpts {
+        target_axes: ufbx::CoordinateAxes::right_handed_y_up(),
+        space_conversion: ufbx::SpaceConversion::ModifyGeometry,
+        ..Default::default()
+    };
     let scene = ufbx::load_file(name, opts).map_err(|e| err(&e.description.to_string()))?;
     let mut mesh = Mesh::default();
     let mut textures: HashMap<u32, Option<u32>> = HashMap::new();
@@ -814,32 +982,86 @@ fn load_fbx(path: &Path) -> Result<Mesh, String> {
                     .filter(|f| !f.is_empty())
                     .find_map(|f| {
                         let p = Path::new(f);
-                        let full = if p.is_absolute() { p.to_path_buf() } else { path.parent().unwrap_or(Path::new(".")).join(p) };
-                        let found = if full.is_file() { Some(full) } else { find_image(path, &f.replace('\\', "/")) };
+                        let full = if p.is_absolute() {
+                            p.to_path_buf()
+                        } else {
+                            path.parent().unwrap_or(Path::new(".")).join(p)
+                        };
+                        let found = if full.is_file() {
+                            Some(full)
+                        } else {
+                            find_image(path, &f.replace('\\', "/"))
+                        };
                         image::open(found?).ok()
                     })
             });
-        let wrap = |w: ufbx::WrapMode| if w == ufbx::WrapMode::Clamp { Wrap::Clamp } else { Wrap::Repeat };
+        let wrap = |w: ufbx::WrapMode| {
+            if w == ufbx::WrapMode::Clamp {
+                Wrap::Clamp
+            } else {
+                Wrap::Repeat
+            }
+        };
         // FBX texture coordinates count v from the bottom row.
-        let index = img.and_then(|img| Texture::from_rgb(img.to_rgb8(), [wrap(t.wrap_u), wrap(t.wrap_v)], true)).map(|tex| {
-            mesh.textures.push(tex);
-            mesh.textures.len() as u32 - 1
-        });
+        let index = img
+            .and_then(|img| {
+                Texture::from_rgb(img.to_rgb8(), [wrap(t.wrap_u), wrap(t.wrap_v)], true)
+            })
+            .map(|tex| {
+                mesh.textures.push(tex);
+                mesh.textures.len() as u32 - 1
+            });
         textures.insert(t.element.element_id, index);
         index
     };
-    let file_name = |map: &ufbx::MaterialMap| map.texture.as_ref().map(|t| t.relative_filename.to_string()).filter(|f| !f.is_empty()).unwrap_or_default();
-    let rgb = |m: &ufbx::MaterialMap| [m.value_vec4.x as f32, m.value_vec4.y as f32, m.value_vec4.z as f32];
+    let file_name = |map: &ufbx::MaterialMap| {
+        map.texture
+            .as_ref()
+            .map(|t| t.relative_filename.to_string())
+            .filter(|f| !f.is_empty())
+            .unwrap_or_default()
+    };
+    let rgb = |m: &ufbx::MaterialMap| {
+        [
+            m.value_vec4.x as f32,
+            m.value_vec4.y as f32,
+            m.value_vec4.z as f32,
+        ]
+    };
     for m in scene.materials.iter() {
         let f = &m.fbx;
-        let diffuse = if m.pbr.base_color.has_value { &m.pbr.base_color } else { &f.diffuse_color };
-        let factor = if f.diffuse_factor.has_value { f.diffuse_factor.value_vec4.x as f32 } else { 1.0 };
+        let diffuse = if m.pbr.base_color.has_value {
+            &m.pbr.base_color
+        } else {
+            &f.diffuse_color
+        };
+        let factor = if f.diffuse_factor.has_value {
+            f.diffuse_factor.value_vec4.x as f32
+        } else {
+            1.0
+        };
         let color = display_to_linear(rgb(diffuse).map(|c| c * factor));
-        let emission_factor = if f.emission_factor.has_value { f.emission_factor.value_vec4.x as f32 } else { 1.0 };
-        let emissive = if f.emission_color.has_value { rgb(&f.emission_color).map(|c| (c * emission_factor).max(0.0)) } else { [0.0; 3] };
-        let normal_map = if m.pbr.normal_map.texture.is_some() { &m.pbr.normal_map } else { &f.normal_map };
+        let emission_factor = if f.emission_factor.has_value {
+            f.emission_factor.value_vec4.x as f32
+        } else {
+            1.0
+        };
+        let emissive = if f.emission_color.has_value {
+            rgb(&f.emission_color).map(|c| (c * emission_factor).max(0.0))
+        } else {
+            [0.0; 3]
+        };
+        let normal_map = if m.pbr.normal_map.texture.is_some() {
+            &m.pbr.normal_map
+        } else {
+            &f.normal_map
+        };
         let material = MeshMaterial {
-            name: if m.element.name.is_empty() { format!("Material {}", mesh.materials.len() + 1) } else { m.element.name.to_string() },
+            name: if m.element.name.is_empty() {
+                format!("Material {}", mesh.materials.len() + 1)
+            } else {
+                m.element.name.to_string()
+            },
             color,
             texture: texture(&mut mesh, diffuse),
             texture_file: file_name(diffuse),
@@ -847,14 +1069,20 @@ fn load_fbx(path: &Path) -> Result<Mesh, String> {
             specular_file: file_name(&f.specular_color),
             normal: texture(&mut mesh, normal_map),
             emissive,
-            emissive_texture: if emissive.iter().any(|c| *c > 0.0) { texture(&mut mesh, &f.emission_color) } else { None },
+            emissive_texture: if emissive.iter().any(|c| *c > 0.0) {
+                texture(&mut mesh, &f.emission_color)
+            } else {
+                None
+            },
             ..MeshMaterial::default()
         };
         mesh.materials.push(material);
     }
     let mut corners = Vec::new();
     for node in scene.nodes.iter() {
-        let Some(fm) = node.mesh.as_ref() else { continue };
+        let Some(fm) = node.mesh.as_ref() else {
+            continue;
+        };
         let to_world = &node.geometry_to_world;
         corners.resize(fm.max_face_triangles * 3, 0u32);
         let world = |i: usize| {
@@ -863,10 +1091,21 @@ fn load_fbx(path: &Path) -> Result<Mesh, String> {
         };
         for (fi, face) in fm.faces.iter().enumerate() {
             let n = ufbx::triangulate_face(&mut corners, fm, *face) as usize;
-            let material = fm.face_material.get(fi).and_then(|&k| fm.materials.get(k as usize)).map_or(NO_MATERIAL, |m| m.element.typed_id);
+            let material = fm
+                .face_material
+                .get(fi)
+                .and_then(|&k| fm.materials.get(k as usize))
+                .map_or(NO_MATERIAL, |m| m.element.typed_id);
             for t in 0..n {
-                let c = [corners[3 * t] as usize, corners[3 * t + 1] as usize, corners[3 * t + 2] as usize];
-                let mut s = Shading { material, ..Shading::default() };
+                let c = [
+                    corners[3 * t] as usize,
+                    corners[3 * t + 1] as usize,
+                    corners[3 * t + 2] as usize,
+                ];
+                let mut s = Shading {
+                    material,
+                    ..Shading::default()
+                };
                 for (k, &i) in c.iter().enumerate() {
                     if fm.vertex_uv.exists {
                         let uv = fm.vertex_uv[i];
@@ -889,10 +1128,25 @@ fn load_gltf(path: &Path) -> Result<Mesh, String> {
     let gltf::Gltf { document, blob } = gltf::Gltf::open(path).map_err(|e| err(&e))?;
     let base = path.parent();
     let buffers = gltf::import_buffers(&document, base, blob).map_err(|e| err(&e))?;
-    let mut l = GltfLoader { buffers, base, path, textures: HashMap::new(), mesh: Mesh::default(), detailed: false };
+    let mut l = GltfLoader {
+        buffers,
+        base,
+        path,
+        textures: HashMap::new(),
+        mesh: Mesh::default(),
+        detailed: false,
+    };
     l.materials(&document);
-    const IDENTITY: Mat4 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
-    match document.default_scene().or_else(|| document.scenes().next()) {
+    const IDENTITY: Mat4 = [
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    match document
+        .default_scene()
+        .or_else(|| document.scenes().next())
+    {
         Some(scene) => {
             for node in scene.nodes() {
                 l.node(&document, &node, &IDENTITY, 0);
@@ -920,7 +1174,8 @@ fn percent_decode(uri: &str) -> String {
     while i < b.len() {
         if b[i] == b'%'
             && i + 2 < b.len()
-            && let Ok(v) = u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("zz"), 16)
+            && let Ok(v) =
+                u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("zz"), 16)
         {
             out.push(v);
             i += 3;
@@ -944,7 +1199,11 @@ fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
 }
 
 fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 
 /// Distance from `q` to the box `b` (0 inside).
@@ -971,7 +1230,11 @@ struct Tri {
 
 impl Tri {
     fn new(t: &[[f64; 3]; 3]) -> Tri {
-        Tri { a: t[0], ab: sub(t[1], t[0]), ac: sub(t[2], t[0]) }
+        Tri {
+            a: t[0],
+            ab: sub(t[1], t[0]),
+            ac: sub(t[2], t[0]),
+        }
     }
 
     /// Squared distance from `p` to the triangle and the barycentric weights (v, w) of the
@@ -1008,7 +1271,11 @@ impl Tri {
                 break 'region (1.0 - w, w);
             }
             let s = va + vb + vc;
-            if s > 0.0 { (vb / s, vc / s) } else { (0.0, 0.0) }
+            if s > 0.0 {
+                (vb / s, vc / s)
+            } else {
+                (0.0, 0.0)
+            }
         };
         let d = [0, 1, 2].map(|k| ap[k] - v * ab[k] - w * ac[k]);
         (dot(d, d), v, w)
@@ -1052,7 +1319,12 @@ impl Bvh {
         let mut order = ids;
         let mut nodes = Vec::new();
         if !order.is_empty() {
-            nodes.push(Node { lo: [0.0; 3], hi: [0.0; 3], start: 0, count: 0 });
+            nodes.push(Node {
+                lo: [0.0; 3],
+                hi: [0.0; 3],
+                start: 0,
+                count: 0,
+            });
             let mut stack = vec![(0usize, 0usize, order.len())];
             while let Some((ni, s, e)) = stack.pop() {
                 let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
@@ -1070,14 +1342,22 @@ impl Bvh {
                 nodes[ni].lo = lo;
                 nodes[ni].hi = hi;
                 let ext = [0, 1, 2].map(|k| chi[k] - clo[k]);
-                let axis = if ext[0] >= ext[1] && ext[0] >= ext[2] { 0 } else if ext[1] >= ext[2] { 1 } else { 2 };
+                let axis = if ext[0] >= ext[1] && ext[0] >= ext[2] {
+                    0
+                } else if ext[1] >= ext[2] {
+                    1
+                } else {
+                    2
+                };
                 if e - s <= LEAF_SIZE || ext[axis] <= 0.0 {
                     nodes[ni].start = s as u32;
                     nodes[ni].count = (e - s) as u32;
                     continue;
                 }
                 let mid = (s + e) / 2;
-                order[s..e].select_nth_unstable_by(mid - s, |&a, &b| centroid(a)[axis].total_cmp(&centroid(b)[axis]));
+                order[s..e].select_nth_unstable_by(mid - s, |&a, &b| {
+                    centroid(a)[axis].total_cmp(&centroid(b)[axis])
+                });
                 let l = nodes.len();
                 nodes.push(nodes[ni]);
                 nodes.push(nodes[ni]);
@@ -1088,13 +1368,19 @@ impl Bvh {
             }
         }
         let tris = order.iter().map(|&i| Tri::new(&tris[i as usize])).collect();
-        Bvh { nodes, tris, ids: order }
+        Bvh {
+            nodes,
+            tris,
+            ids: order,
+        }
     }
 
     /// Nearest triangle (index into `tris`) closer than `sqrt(best_d2)`, starting from the
     /// candidate `best` (or NONE). Returns the squared distance and the triangle.
     fn nearest(&self, p: [f64; 3], mut best_d2: f64, mut best: u32) -> (f64, u32) {
-        let Some(root) = self.nodes.first() else { return (best_d2, best) };
+        let Some(root) = self.nodes.first() else {
+            return (best_d2, best);
+        };
         let d = box_d2(p, &root.lo, &root.hi);
         if d >= best_d2 {
             return (best_d2, best);
@@ -1122,7 +1408,11 @@ impl Bvh {
             let (l, r) = (n.start, n.start + 1);
             let (ln, rn) = (&self.nodes[l as usize], &self.nodes[r as usize]);
             let (dl, dr) = (box_d2(p, &ln.lo, &ln.hi), box_d2(p, &rn.lo, &rn.hi));
-            let ((near, dn), (far, df)) = if dl <= dr { ((l, dl), (r, dr)) } else { ((r, dr), (l, dl)) };
+            let ((near, dn), (far, df)) = if dl <= dr {
+                ((l, dl), (r, dr))
+            } else {
+                ((r, dr), (l, dl))
+            };
             if df < best_d2 && sp < stack.len() {
                 stack[sp] = (far, df);
                 sp += 1;
@@ -1165,25 +1455,40 @@ struct LineHits {
 /// for opposite orientation). Returns the value in the canonical frame and the orientation
 /// factor (+1 if `a`-`b` is canonical).
 fn edge_fn(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> (f64, f64) {
-    let (s, e, f) = if (a[0], a[1]) <= (b[0], b[1]) { (a, b, 1.0) } else { (b, a, -1.0) };
-    ((e[0] - s[0]) * (p[1] - s[1]) - (e[1] - s[1]) * (p[0] - s[0]), f)
+    let (s, e, f) = if (a[0], a[1]) <= (b[0], b[1]) {
+        (a, b, 1.0)
+    } else {
+        (b, a, -1.0)
+    };
+    (
+        (e[0] - s[0]) * (p[1] - s[1]) - (e[1] - s[1]) * (p[0] - s[0]),
+        f,
+    )
 }
 
 /// Casts one ray along `axis` (toward +) per grid line and records where it crosses the
 /// triangles. Lines are offset by a tiny irrational fraction of a voxel to avoid hitting
 /// vertices and edges exactly; remaining exact edge hits are assigned to exactly one of the two
 /// triangles sharing the edge.
-fn cast_lines(tris: &[[[f64; 3]; 3]], axis: usize, res: [u32; 3], min: [f64; 3], voxel: f64) -> LineHits {
+fn cast_lines(
+    tris: &[[[f64; 3]; 3]],
+    axis: usize,
+    res: [u32; 3],
+    min: [f64; 3],
+    voxel: f64,
+) -> LineHits {
     let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
     let (nu, nv) = (res[u] as usize, res[v] as usize);
-    let jitter = [0.000_013_7, 0.000_021_3, 0.000_017_9].map(|j| j * voxel * std::f64::consts::SQRT_2);
+    let jitter =
+        [0.000_013_7, 0.000_021_3, 0.000_017_9].map(|j| j * voxel * std::f64::consts::SQRT_2);
     let ou = min[u] + jitter[u];
     let ov = min[v] + jitter[v];
     let mut hits: Vec<(u32, f64)> = tris
         .par_iter()
         .fold(Vec::new, |mut out, t| {
             let p = t.map(|c| [c[u], c[v]]);
-            let area = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0]);
+            let area = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1])
+                - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0]);
             if area == 0.0 || !area.is_finite() {
                 return out;
             }
@@ -1237,7 +1542,10 @@ fn cast_lines(tris: &[[[f64; 3]; 3]], axis: usize, res: [u32; 3], min: [f64; 3],
     for i in 0..nu * nv {
         starts[i + 1] += starts[i];
     }
-    LineHits { starts, t: hits.into_iter().map(|h| h.1).collect() }
+    LineHits {
+        starts,
+        t: hits.into_iter().map(|h| h.1).collect(),
+    }
 }
 
 impl LineHits {
@@ -1248,7 +1556,11 @@ impl LineHits {
         if hits.len() % 2 == 1 {
             return 0;
         }
-        if hits.partition_point(|&t| t < x) % 2 == 1 { 1 } else { -1 }
+        if hits.partition_point(|&t| t < x) % 2 == 1 {
+            1
+        } else {
+            -1
+        }
     }
 }
 
@@ -1325,7 +1637,9 @@ fn lattice(res: [u32; 3], min: [f64; 3], voxel: f64, q: [f64; 3]) -> ([usize; 3]
 /// Trilinear interpolation of `value(index)` over the cell at `i0` with fractions `f`.
 fn trilinear(res: [u32; 3], i0: [usize; 3], f: [f64; 3], value: impl Fn(usize) -> f64) -> f64 {
     let (nx, ny) = (res[0] as usize, res[1] as usize);
-    let at = |dx: usize, dy: usize, dz: usize| value(i0[0] + dx + (i0[1] + dy) * nx + (i0[2] + dz) * nx * ny);
+    let at = |dx: usize, dy: usize, dz: usize| {
+        value(i0[0] + dx + (i0[1] + dy) * nx + (i0[2] + dz) * nx * ny)
+    };
     let lerp = |a: f64, b: f64, t: f64| a + (b - a) * t;
     let x00 = lerp(at(0, 0, 0), at(1, 0, 0), f[0]);
     let x10 = lerp(at(0, 1, 0), at(1, 1, 0), f[0]);
@@ -1347,7 +1661,11 @@ pub struct Nearest {
 /// sRGB RGBA8 (r in the low byte) as linear RGB.
 fn unpack_linear(c: u32) -> [f64; 3] {
     let lut = srgb_lut();
-    [lut[(c & 255) as usize] as f64, lut[(c >> 8 & 255) as usize] as f64, lut[(c >> 16 & 255) as usize] as f64]
+    [
+        lut[(c & 255) as usize] as f64,
+        lut[(c >> 8 & 255) as usize] as f64,
+        lut[(c >> 16 & 255) as usize] as f64,
+    ]
 }
 
 impl Volume {
@@ -1373,7 +1691,11 @@ impl Volume {
     fn tri(&self, i: u32) -> Tri {
         let t = &self.tris[i as usize];
         let f = |k: usize| [t[k] as f64, t[k + 1] as f64, t[k + 2] as f64];
-        Tri { a: f(0), ab: f(3), ac: f(6) }
+        Tri {
+            a: f(0),
+            ab: f(3),
+            ac: f(6),
+        }
     }
 
     /// The nearest triangle closer than `limit` (None if there is none). Traversal: a stack of
@@ -1406,8 +1728,15 @@ impl Volume {
                 continue;
             }
             let (l, r) = (n.start, n.start + 1);
-            let (dl, dr) = (node_d2(&self.nodes[l as usize]), node_d2(&self.nodes[r as usize]));
-            let ((near, dn), (far, df)) = if dl <= dr { ((l, dl), (r, dr)) } else { ((r, dr), (l, dl)) };
+            let (dl, dr) = (
+                node_d2(&self.nodes[l as usize]),
+                node_d2(&self.nodes[r as usize]),
+            );
+            let ((near, dn), (far, df)) = if dl <= dr {
+                ((l, dl), (r, dr))
+            } else {
+                ((r, dr), (l, dl))
+            };
             if df < best_d2 && sp < STACK {
                 stack[sp] = (far, df);
                 sp += 1;
@@ -1443,18 +1772,27 @@ impl Volume {
         let hi = self.grid_max();
         let g = self.grid_distance(q);
         let e = GRID_ERROR * self.voxel;
-        let far = if g > 0.0 { (g - e).max(0.0) } else { (g + e).min(0.0) };
+        let far = if g > 0.0 {
+            (g - e).max(0.0)
+        } else {
+            (g + e).min(0.0)
+        };
         if (0..3).any(|k| !(q[k] >= self.min[k] && q[k] <= hi[k])) {
             // Continuous at the grid faces, so soft shadows and occlusion see no box edges.
             let c: [f64; 3] = std::array::from_fn(|k| q[k].clamp(self.min[k], hi[k]));
-            let away = (0..3).map(|k| (q[k] - c[k]) * (q[k] - c[k])).sum::<f64>().sqrt();
+            let away = (0..3)
+                .map(|k| (q[k] - c[k]) * (q[k] - c[k]))
+                .sum::<f64>()
+                .sqrt();
             return box_distance(q, &self.bounds).max(far - away);
         }
         if g.abs() >= NEAR * self.voxel {
             return far;
         }
         let range = SEARCH_RANGE * self.voxel;
-        let Some(n) = self.nearest(q, range) else { return if g < -self.voxel { -range } else { range } };
+        let Some(n) = self.nearest(q, range) else {
+            return if g < -self.voxel { -range } else { range };
+        };
         let d = n.d2.sqrt();
         let inside = g < -self.voxel || (g < 0.0 && self.behind(q, &n));
         if inside { -d } else { d }
@@ -1482,7 +1820,12 @@ impl Volume {
         let tu = uv[0] as f64 * u + uv[2] as f64 * near.v + uv[4] as f64 * near.w;
         let tv = uv[1] as f64 * u + uv[3] as f64 * near.v + uv[5] as f64 * near.w;
         let tex = |i: Option<u32>| i.and_then(|i| look.textures.get(i as usize));
-        let mut out = Surface { color: None, specular: 1.0, normal: n.unwrap_or([0.0; 3]), emission: [0.0; 3] };
+        let mut out = Surface {
+            color: None,
+            specular: 1.0,
+            normal: n.unwrap_or([0.0; 3]),
+            emission: [0.0; 3],
+        };
         if look.colored {
             let mut c = m.map_or([1.0; 3], |m| m.color.map(|v| v as f64));
             if let Some(vc) = self.tri_colors.get(t) {
@@ -1507,7 +1850,8 @@ impl Volume {
             out.normal = self.bump(near.tri, tx, m.bump_height as f64, tu, tv, n);
         }
         if let (Some(_), Some(tx)) = (n, tex(m.normal)) {
-            out.normal = self.normal_map(near.tri, tx, m.normal_strength as f64, tu, tv, out.normal);
+            out.normal =
+                self.normal_map(near.tri, tx, m.normal_strength as f64, tu, tv, out.normal);
         }
         if m.emits() {
             let e = tex(m.emissive_texture).map_or([1.0; 3], |tx| tx.sample(tu, tv));
@@ -1518,7 +1862,15 @@ impl Volume {
 
     /// Normal `n` bent by the tangent-space normal map `tex` at `u`, `v` on triangle `tri`
     /// (red along u, green up the image, blue along `n`; `strength` scales red and green).
-    fn normal_map(&self, tri: u32, tex: &Texture, strength: f64, u: f64, v: f64, n: [f64; 3]) -> [f64; 3] {
+    fn normal_map(
+        &self,
+        tri: u32,
+        tex: &Texture,
+        strength: f64,
+        u: f64,
+        v: f64,
+        n: [f64; 3],
+    ) -> [f64; 3] {
         let t = self.tri(tri);
         let uv = &self.tri_uv[tri as usize];
         let (du1, dv1) = (uv[2] as f64 - uv[0] as f64, uv[3] as f64 - uv[1] as f64);
@@ -1536,10 +1888,16 @@ impl Volume {
             let len = dot(o, o).sqrt();
             (len > 1e-30).then(|| o.map(|c| c / len))
         };
-        let (Some(tu), Some(tv)) = (ortho(dpdu), ortho(dpdv)) else { return n };
+        let (Some(tu), Some(tv)) = (ortho(dpdu), ortho(dpdv)) else {
+            return n;
+        };
         let up = if tex.v_up { 1.0 } else { -1.0 };
         let c = tex.raw(u, v);
-        let (x, y, z) = ((c[0] as f64 * 2.0 - 1.0) * strength, (c[1] as f64 * 2.0 - 1.0) * strength * up, (c[2] as f64 * 2.0 - 1.0).max(0.0));
+        let (x, y, z) = (
+            (c[0] as f64 * 2.0 - 1.0) * strength,
+            (c[1] as f64 * 2.0 - 1.0) * strength * up,
+            (c[2] as f64 * 2.0 - 1.0).max(0.0),
+        );
         let b: [f64; 3] = std::array::from_fn(|k| tu[k] * x + tv[k] * y + n[k] * z);
         let len = dot(b, b).sqrt();
         if len > 0.0 { b.map(|c| c / len) } else { n }
@@ -1578,9 +1936,22 @@ impl Volume {
         let materials: Vec<LookMaterial> = self
             .materials
             .iter()
-            .map(|m| LookMaterial { color: m.color, texture: m.texture, normal: m.normal, normal_strength: m.normal_scale, emissive: m.emissive, emissive_texture: m.emissive_texture, ..LookMaterial::default() })
+            .map(|m| LookMaterial {
+                color: m.color,
+                texture: m.texture,
+                normal: m.normal,
+                normal_strength: m.normal_scale,
+                emissive: m.emissive,
+                emissive_texture: m.emissive_texture,
+                ..LookMaterial::default()
+            })
             .collect();
-        let mut look = Look { materials, textures: self.textures.clone(), colored: false, maps: false };
+        let mut look = Look {
+            materials,
+            textures: self.textures.clone(),
+            colored: false,
+            maps: false,
+        };
         look.update_flags(!self.tri_colors.is_empty());
         look
     }
@@ -1601,10 +1972,19 @@ impl Model {
         type Entry = (std::sync::Weak<Volume>, String, Arc<Look>);
         static LOOKS: OnceLock<Mutex<Vec<Entry>>> = OnceLock::new();
         let (look, fingerprint) = build_look(&vol, m, false);
-        let mut looks = LOOKS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+        let mut looks = LOOKS
+            .get_or_init(Default::default)
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         looks.retain(|(w, _, _)| w.strong_count() > 0);
-        if let Some((_, _, look)) = looks.iter().find(|(w, f, _)| w.as_ptr() == Arc::as_ptr(&vol) && *f == fingerprint) {
-            return Model { look: look.clone(), vol };
+        if let Some((_, _, look)) = looks
+            .iter()
+            .find(|(w, f, _)| w.as_ptr() == Arc::as_ptr(&vol) && *f == fingerprint)
+        {
+            return Model {
+                look: look.clone(),
+                vol,
+            };
         }
         let look = Arc::new(look);
         looks.push((Arc::downgrade(&vol), fingerprint, look.clone()));
@@ -1626,8 +2006,15 @@ pub struct Look {
 impl Look {
     /// Sets `colored` and `maps` from the materials (`vertex_colors`: the model has some).
     fn update_flags(&mut self, vertex_colors: bool) {
-        self.colored = vertex_colors || self.materials.iter().any(|m| m.color != [1.0; 3] || m.texture.is_some());
-        self.maps = self.materials.iter().any(|m| m.bump.is_some() || m.specular.is_some() || m.normal.is_some() || m.emits());
+        self.colored = vertex_colors
+            || self
+                .materials
+                .iter()
+                .any(|m| m.color != [1.0; 3] || m.texture.is_some());
+        self.maps = self
+            .materials
+            .iter()
+            .any(|m| m.bump.is_some() || m.specular.is_some() || m.normal.is_some() || m.emits());
     }
 }
 
@@ -1664,7 +2051,17 @@ pub struct LookMaterial {
 
 impl Default for LookMaterial {
     fn default() -> Self {
-        Self { color: [1.0; 3], texture: None, bump: None, bump_height: 0.0, specular: None, normal: None, normal_strength: 1.0, emissive: [0.0; 3], emissive_texture: None }
+        Self {
+            color: [1.0; 3],
+            texture: None,
+            bump: None,
+            bump_height: 0.0,
+            specular: None,
+            normal: None,
+            normal_strength: 1.0,
+            emissive: [0.0; 3],
+            emissive_texture: None,
+        }
     }
 }
 
@@ -1693,7 +2090,12 @@ pub fn bake(mesh: &Mesh, opts: &ModelOptions, progress: &(dyn Fn(f32) + Sync)) -
 
 /// [`bake`] that reads the distance grid from the file `cache` when it holds the grid of this
 /// mesh and these options, and writes it there after baking.
-pub fn bake_cached(mesh: &Mesh, opts: &ModelOptions, progress: &(dyn Fn(f32) + Sync), cache: Option<&Path>) -> Volume {
+pub fn bake_cached(
+    mesh: &Mesh,
+    opts: &ModelOptions,
+    progress: &(dyn Fn(f32) + Sync),
+    cache: Option<&Path>,
+) -> Volume {
     let resolution = opts.clamped_resolution();
     progress(0.0);
 
@@ -1703,10 +2105,16 @@ pub fn bake_cached(mesh: &Mesh, opts: &ModelOptions, progress: &(dyn Fn(f32) + S
         ([0.0; 3], 1.0)
     } else {
         let c: [f64; 3] = std::array::from_fn(|k| 0.5 * (raw_bounds[0][k] + raw_bounds[1][k]));
-        let longest = (0..3).map(|k| raw_bounds[1][k] - raw_bounds[0][k]).fold(0.0, f64::max);
+        let longest = (0..3)
+            .map(|k| raw_bounds[1][k] - raw_bounds[0][k])
+            .fold(0.0, f64::max);
         (c, if longest > 0.0 { 2.0 / longest } else { 1.0 })
     };
-    let tris: Vec<[[f64; 3]; 3]> = mesh.triangles.iter().map(|t| t.map(|p| std::array::from_fn(|k| (p[k] - center[k]) * scale))).collect();
+    let tris: Vec<[[f64; 3]; 3]> = mesh
+        .triangles
+        .iter()
+        .map(|t| t.map(|p| std::array::from_fn(|k| (p[k] - center[k]) * scale)))
+        .collect();
     let bounds = bounds_of(&tris).unwrap_or([[0.0; 3]; 2]);
 
     // Grid: `resolution` points along the longest side including the padding, the other axes
@@ -1723,7 +2131,9 @@ pub fn bake_cached(mesh: &Mesh, opts: &ModelOptions, progress: &(dyn Fn(f32) + S
             (inner + 1 + 2 * PADDING as u32).clamp(4, resolution)
         }
     });
-    let min: [f64; 3] = std::array::from_fn(|k| 0.5 * (bounds[0][k] + bounds[1][k]) - 0.5 * (res[k] as f64 - 1.0) * voxel);
+    let min: [f64; 3] = std::array::from_fn(|k| {
+        0.5 * (bounds[0][k] + bounds[1][k]) - 0.5 * (res[k] as f64 - 1.0) * voxel
+    });
 
     // Triangles with an area (degenerate ones add nothing to the surface).
     let eps = (longest * 1e-12).powi(2);
@@ -1751,23 +2161,76 @@ pub fn bake_cached(mesh: &Mesh, opts: &ModelOptions, progress: &(dyn Fn(f32) + S
     };
 
     // Triangles in the hierarchy's leaf order, the hierarchy and the shading.
-    let tris_f32: Vec<[f32; 9]> = bvh.tris.iter().map(|t| [t.a[0], t.a[1], t.a[2], t.ab[0], t.ab[1], t.ab[2], t.ac[0], t.ac[1], t.ac[2]].map(|v| v as f32)).collect();
-    let nodes: Vec<TreeNode> = bvh.nodes.iter().map(|n| TreeNode { lo: n.lo.map(round_down), hi: n.hi.map(round_up), start: n.start, count: n.count }).collect();
+    let tris_f32: Vec<[f32; 9]> = bvh
+        .tris
+        .iter()
+        .map(|t| {
+            [
+                t.a[0], t.a[1], t.a[2], t.ab[0], t.ab[1], t.ab[2], t.ac[0], t.ac[1], t.ac[2],
+            ]
+            .map(|v| v as f32)
+        })
+        .collect();
+    let nodes: Vec<TreeNode> = bvh
+        .nodes
+        .iter()
+        .map(|n| TreeNode {
+            lo: n.lo.map(round_down),
+            hi: n.hi.map(round_up),
+            start: n.start,
+            count: n.count,
+        })
+        .collect();
     let shading = |i: u32| mesh.shading.get(i as usize).copied().unwrap_or_default();
     let ids = &bvh.ids;
     let tri_material = ids.iter().map(|&i| shading(i).material).collect();
-    let tri_uv = ids.iter().map(|&i| shading(i).uv.as_flattened().try_into().unwrap_or([0.0; 6])).collect();
+    let tri_uv = ids
+        .iter()
+        .map(|&i| shading(i).uv.as_flattened().try_into().unwrap_or([0.0; 6]))
+        .collect();
     let vertex_colors = mesh.shading.iter().any(|s| s.colors != [[1.0; 3]; 3]);
-    let tri_colors = if vertex_colors { ids.iter().map(|&i| shading(i).colors.map(|c| u32::from_le_bytes(linear_to_display_u8(c.map(|v| v as f64))))).collect() } else { Vec::new() };
+    let tri_colors = if vertex_colors {
+        ids.iter()
+            .map(|&i| {
+                shading(i)
+                    .colors
+                    .map(|c| u32::from_le_bytes(linear_to_display_u8(c.map(|v| v as f64))))
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     progress(1.0);
-    Volume { res, min, voxel, bounds, dist, tris: tris_f32, nodes, tri_material, tri_uv, tri_colors, materials: mesh.materials.clone(), textures: mesh.textures.iter().cloned().map(Arc::new).collect() }
+    Volume {
+        res,
+        min,
+        voxel,
+        bounds,
+        dist,
+        tris: tris_f32,
+        nodes,
+        tri_material,
+        tri_uv,
+        tri_colors,
+        materials: mesh.materials.clone(),
+        textures: mesh.textures.iter().cloned().map(Arc::new).collect(),
+    }
 }
 
 /// The signed distance grid (see [`Volume::dist`]): sign by ray parity along every axis,
 /// distances to the nearest triangle, z-slices in parallel.
-fn distance_grid(valid: &[[[f64; 3]; 3]], bvh: &Bvh, res: [u32; 3], min: [f64; 3], voxel: f64, progress: &(dyn Fn(f32) + Sync)) -> Vec<i16> {
+fn distance_grid(
+    valid: &[[[f64; 3]; 3]],
+    bvh: &Bvh,
+    res: [u32; 3],
+    min: [f64; 3],
+    voxel: f64,
+    progress: &(dyn Fn(f32) + Sync),
+) -> Vec<i16> {
     let (nx, ny, nz) = (res[0] as usize, res[1] as usize, res[2] as usize);
-    let lines: Vec<LineHits> = (0..3).map(|a| cast_lines(valid, a, res, min, voxel)).collect();
+    let lines: Vec<LineHits> = (0..3)
+        .map(|a| cast_lines(valid, a, res, min, voxel))
+        .collect();
     let (p_sign, p_dist) = (0.05, 0.8);
     progress(p_sign as f32);
 
@@ -1776,44 +2239,49 @@ fn distance_grid(valid: &[[[f64; 3]; 3]], bvh: &Bvh, res: [u32; 3], min: [f64; 3
     let cap2 = cap * cap * (1.0 + 1e-9);
     let done = AtomicUsize::new(0);
     let mut dist = vec![0i16; nx * ny * nz];
-    dist.par_chunks_mut(nx * ny).enumerate().for_each(|(k, slice)| {
-        let z = min[2] + k as f64 * voxel;
-        let mut row_hint = NONE;
-        for j in 0..ny {
-            let y = min[1] + j as f64 * voxel;
-            let mut hint = row_hint;
-            for i in 0..nx {
-                let p = [min[0] + i as f64 * voxel, y, z];
-                let (d2, tri) = bvh.nearest_from(p, hint, cap2);
-                if tri != NONE {
-                    hint = tri;
-                    if i == 0 {
-                        row_hint = tri;
-                    }
-                }
-                let votes = lines[0].vote(j + k * ny, p[0]) + lines[1].vote(k + i * nz, p[1]) + lines[2].vote(i + j * nx, p[2]);
-                let inside = match votes.signum() {
-                    1 => true,
-                    -1 => false,
-                    // Undecided (all lines through holes or a tie): side of the nearest
-                    // triangle's face normal.
-                    _ => {
-                        tri != NONE && {
-                            let t = &bvh.tris[tri as usize];
-                            let (_, v, w) = t.closest(p);
-                            let q: [f64; 3] = std::array::from_fn(|c| t.a[c] + v * t.ab[c] + w * t.ac[c]);
-                            dot(sub(p, q), cross(t.ab, t.ac)) < 0.0
+    dist.par_chunks_mut(nx * ny)
+        .enumerate()
+        .for_each(|(k, slice)| {
+            let z = min[2] + k as f64 * voxel;
+            let mut row_hint = NONE;
+            for j in 0..ny {
+                let y = min[1] + j as f64 * voxel;
+                let mut hint = row_hint;
+                for i in 0..nx {
+                    let p = [min[0] + i as f64 * voxel, y, z];
+                    let (d2, tri) = bvh.nearest_from(p, hint, cap2);
+                    if tri != NONE {
+                        hint = tri;
+                        if i == 0 {
+                            row_hint = tri;
                         }
                     }
-                };
-                let d = if tri == NONE { cap } else { d2.sqrt() };
-                let d = if inside { -d } else { d };
-                slice[i + j * nx] = ((d / cap).clamp(-1.0, 1.0) * 32767.0).round() as i16;
+                    let votes = lines[0].vote(j + k * ny, p[0])
+                        + lines[1].vote(k + i * nz, p[1])
+                        + lines[2].vote(i + j * nx, p[2]);
+                    let inside = match votes.signum() {
+                        1 => true,
+                        -1 => false,
+                        // Undecided (all lines through holes or a tie): side of the nearest
+                        // triangle's face normal.
+                        _ => {
+                            tri != NONE && {
+                                let t = &bvh.tris[tri as usize];
+                                let (_, v, w) = t.closest(p);
+                                let q: [f64; 3] =
+                                    std::array::from_fn(|c| t.a[c] + v * t.ab[c] + w * t.ac[c]);
+                                dot(sub(p, q), cross(t.ab, t.ac)) < 0.0
+                            }
+                        }
+                    };
+                    let d = if tri == NONE { cap } else { d2.sqrt() };
+                    let d = if inside { -d } else { d };
+                    slice[i + j * nx] = ((d / cap).clamp(-1.0, 1.0) * 32767.0).round() as i16;
+                }
             }
-        }
-        let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-        progress((p_sign + (p_dist - p_sign) * n as f64 / nz as f64) as f32);
-    });
+            let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+            progress((p_sign + (p_dist - p_sign) * n as f64 / nz as f64) as f32);
+        });
 
     dist
 }
@@ -1843,14 +2311,27 @@ fn grid_header(res: [u32; 3], min: [f64; 3], voxel: f64, checksum: u64, len: usi
 }
 
 /// The cached grid at `path` if it was baked for exactly this grid and mesh.
-fn read_grid(path: &Path, res: [u32; 3], min: [f64; 3], voxel: f64, checksum: u64) -> Option<Vec<i16>> {
+fn read_grid(
+    path: &Path,
+    res: [u32; 3],
+    min: [f64; 3],
+    voxel: f64,
+    checksum: u64,
+) -> Option<Vec<i16>> {
     let len = res.iter().map(|v| *v as usize).product::<usize>();
     let header = grid_header(res, min, voxel, checksum, len);
     let bytes = std::fs::read(path).ok()?;
     if bytes.len() != header.len() + 2 * len || bytes[..header.len()] != header[..] {
         return None;
     }
-    Some(bytes[header.len()..].as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes(*c)).collect())
+    Some(
+        bytes[header.len()..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| i16::from_le_bytes(*c))
+            .collect(),
+    )
 }
 
 /// Writes a grid to the cache (best effort: a temporary file renamed into place), then keeps
@@ -1868,7 +2349,9 @@ fn write_grid(path: &Path, res: [u32; 3], min: [f64; 3], voxel: f64, checksum: u
         let _ = std::fs::remove_file(&tmp);
         return;
     }
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     let mut files: Vec<(SystemTime, u64, PathBuf)> = entries
         .flatten()
         .filter(|e| e.path().extension().is_some_and(|x| x == "grid"))
@@ -1904,8 +2387,17 @@ pub fn grid_cache_dir() -> Option<PathBuf> {
 /// The cache file of a model's grid (file, its time, the bake options).
 fn grid_cache_file(key: &Key) -> Option<PathBuf> {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
-    let mtime = key.1.duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-    let text = format!("{}|{mtime}|{}|{:?}|{}", key.0.display(), key.2, key.3, key.4);
+    let mtime = key
+        .1
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let text = format!(
+        "{}|{mtime}|{}|{:?}|{}",
+        key.0.display(),
+        key.2,
+        key.3,
+        key.4
+    );
     for b in text.bytes() {
         h = (h ^ b as u64).wrapping_mul(0x0100_0000_01b3);
     }
@@ -1939,13 +2431,29 @@ pub struct MaterialOverride {
 
 impl Default for MaterialOverride {
     fn default() -> Self {
-        Self { name: String::new(), color: None, texture: None, bump: String::new(), bump_strength: 1.0, specular: String::new(), normal: String::new(), normal_strength: 1.0, emission: None }
+        Self {
+            name: String::new(),
+            color: None,
+            texture: None,
+            bump: String::new(),
+            bump_strength: 1.0,
+            specular: String::new(),
+            normal: String::new(),
+            normal_strength: 1.0,
+            emission: None,
+        }
     }
 }
 
 impl MaterialOverride {
     pub fn is_empty(&self) -> bool {
-        self.color.is_none() && self.texture.is_none() && self.bump.is_empty() && self.specular.is_empty() && self.normal.is_empty() && self.normal_strength == 1.0 && self.emission.is_none()
+        self.color.is_none()
+            && self.texture.is_none()
+            && self.bump.is_empty()
+            && self.specular.is_empty()
+            && self.normal.is_empty()
+            && self.normal_strength == 1.0
+            && self.emission.is_none()
     }
 }
 
@@ -1953,13 +2461,21 @@ impl MaterialOverride {
 /// folder unless absolute).
 pub fn image_path(model: &str, name: &str) -> PathBuf {
     let p = Path::new(name);
-    if p.is_absolute() { p.to_path_buf() } else { Path::new(model).parent().unwrap_or(Path::new(".")).join(p) }
+    if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        Path::new(model).parent().unwrap_or(Path::new(".")).join(p)
+    }
 }
 
 /// `image` as a name relative to the model's folder when it lies inside it, else absolute.
 pub fn image_name(model: &str, image: &Path) -> String {
     let dir = Path::new(model).parent().unwrap_or(Path::new("."));
-    image.strip_prefix(dir).unwrap_or(image).to_string_lossy().replace('\\', "/")
+    image
+        .strip_prefix(dir)
+        .unwrap_or(image)
+        .to_string_lossy()
+        .replace('\\', "/")
 }
 
 enum TexEntry {
@@ -1985,7 +2501,10 @@ fn texture_key(path: &Path, v_up: bool) -> Option<TexKey> {
 /// Whether texture coordinates of the model file count v from the bottom row (OBJ) or the top
 /// row (glTF).
 pub fn v_up_for(model: &str) -> bool {
-    Path::new(model).extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("obj"))
+    Path::new(model)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("obj"))
 }
 
 /// The texture in image file `path` (`v_up`: see [`Texture::v_up`]): from the cache, or None
@@ -2004,21 +2523,32 @@ pub fn texture_file(path: &Path, v_up: bool, wait: bool) -> Option<Arc<Texture>>
         }
     }
     let store = move |key: TexKey| {
-        let t = image::open(&key.0).ok().and_then(|img| Texture::from_rgb(img.to_rgb8(), [Wrap::Repeat; 2], key.2)).map(Arc::new);
-        cache.lock().unwrap_or_else(|e| e.into_inner()).insert(key, t.clone().map_or(TexEntry::Failed, TexEntry::Ready));
+        let t = image::open(&key.0)
+            .ok()
+            .and_then(|img| Texture::from_rgb(img.to_rgb8(), [Wrap::Repeat; 2], key.2))
+            .map(Arc::new);
+        cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key, t.clone().map_or(TexEntry::Failed, TexEntry::Ready));
         GENERATION.fetch_add(1, Ordering::Relaxed);
         t
     };
     if wait {
         return store(key);
     }
-    cache.lock().unwrap_or_else(|e| e.into_inner()).insert(key.clone(), TexEntry::Loading);
-    let spawned = std::thread::Builder::new().name("rmb-model-texture".into()).spawn({
-        let key = key.clone();
-        move || {
-            store(key);
-        }
-    });
+    cache
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(key.clone(), TexEntry::Loading);
+    let spawned = std::thread::Builder::new()
+        .name("rmb-model-texture".into())
+        .spawn({
+            let key = key.clone();
+            move || {
+                store(key);
+            }
+        });
     if spawned.is_err() {
         return store(key);
     }
@@ -2031,7 +2561,9 @@ fn build_look(vol: &Volume, m: &crate::compose::ModelRef, wait: bool) -> (Look, 
     let mut look = vol.file_look();
     let mut fingerprint = String::new();
     let mut files: Vec<(PathBuf, Option<u32>)> = Vec::new();
-    let size = (0..3).map(|k| vol.bounds[1][k] - vol.bounds[0][k]).fold(0.0, f64::max);
+    let size = (0..3)
+        .map(|k| vol.bounds[1][k] - vol.bounds[0][k])
+        .fold(0.0, f64::max);
     let mut texture = |name: &str, look: &mut Look, fingerprint: &mut String| {
         let path = image_path(&m.path, name);
         if let Some((_, t)) = files.iter().find(|(p, _)| *p == path) {
@@ -2046,7 +2578,9 @@ fn build_look(vol: &Volume, m: &crate::compose::ModelRef, wait: bool) -> (Look, 
         t
     };
     for o in m.materials.iter().filter(|o| !o.is_empty()) {
-        let Some(i) = vol.materials.iter().position(|mm| mm.name == o.name) else { continue };
+        let Some(i) = vol.materials.iter().position(|mm| mm.name == o.name) else {
+            continue;
+        };
         if let Some(c) = o.color {
             look.materials[i].color = c;
         }
@@ -2127,17 +2661,24 @@ fn words(s: &str) -> Vec<String> {
 
 /// The kind of an image file and its name without the kind words (lowercase, alphanumerics).
 pub fn image_kind(path: &Path) -> (ImageKind, String) {
-    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let mut kind = None;
     let mut key = String::new();
     for w in words(&stem) {
         let base = w.trim_end_matches(|c: char| c.is_ascii_digit());
         let k = match base {
-            "diffuse" | "diff" | "color" | "colour" | "col" | "albedo" | "basecolor" | "base_color" | "dif" | "tex" => Some(ImageKind::Color),
+            "diffuse" | "diff" | "color" | "colour" | "col" | "albedo" | "basecolor"
+            | "base_color" | "dif" | "tex" => Some(ImageKind::Color),
             "bump" | "height" | "disp" | "displacement" | "displace" => Some(ImageKind::Bump),
-            "spec" | "specular" | "gloss" | "glossiness" | "rough" | "roughness" | "refl" | "reflection" | "metal" | "metallic" => Some(ImageKind::Specular),
+            "spec" | "specular" | "gloss" | "glossiness" | "rough" | "roughness" | "refl"
+            | "reflection" | "metal" | "metallic" => Some(ImageKind::Specular),
             "normal" | "nrm" | "norm" | "nor" => Some(ImageKind::Normal),
-            "alpha" | "opacity" | "mask" | "ao" | "occlusion" | "emission" | "emissive" => Some(ImageKind::Other),
+            "alpha" | "opacity" | "mask" | "ao" | "occlusion" | "emission" | "emissive" => {
+                Some(ImageKind::Other)
+            }
             _ => None,
         };
         match k {
@@ -2176,7 +2717,11 @@ const MATCH_SCORE: f64 = 0.6;
 /// Assigns the images near the model (`images`) to the materials by name: per material the best
 /// matching color, bump, specular and normal map image. Materials whose file brings a texture keep it.
 /// Returns the overrides (only materials with a match).
-pub fn auto_assign(model: &str, materials: &[MeshMaterial], images: &[PathBuf]) -> Vec<MaterialOverride> {
+pub fn auto_assign(
+    model: &str,
+    materials: &[MeshMaterial],
+    images: &[PathBuf],
+) -> Vec<MaterialOverride> {
     let kinds: Vec<(ImageKind, String)> = images.iter().map(|p| image_kind(p)).collect();
     let mut out = Vec::new();
     for m in materials {
@@ -2193,10 +2738,18 @@ pub fn auto_assign(model: &str, materials: &[MeshMaterial], images: &[PathBuf]) 
         };
         let o = MaterialOverride {
             name: m.name.clone(),
-            texture: if m.texture.is_some() { None } else { best(ImageKind::Color) },
+            texture: if m.texture.is_some() {
+                None
+            } else {
+                best(ImageKind::Color)
+            },
             bump: best(ImageKind::Bump).unwrap_or_default(),
             specular: best(ImageKind::Specular).unwrap_or_default(),
-            normal: if m.normal.is_some() { String::new() } else { best(ImageKind::Normal).unwrap_or_default() },
+            normal: if m.normal.is_some() {
+                String::new()
+            } else {
+                best(ImageKind::Normal).unwrap_or_default()
+            },
             ..MaterialOverride::default()
         };
         if !o.is_empty() {
@@ -2243,7 +2796,10 @@ struct Cache {
 
 fn cache() -> &'static Cache {
     static CACHE: OnceLock<Cache> = OnceLock::new();
-    CACHE.get_or_init(|| Cache { map: Mutex::new(HashMap::new()), done: Condvar::new() })
+    CACHE.get_or_init(|| Cache {
+        map: Mutex::new(HashMap::new()),
+        done: Condvar::new(),
+    })
 }
 
 fn lock(c: &Cache) -> MutexGuard<'_, HashMap<Key, Entry>> {
@@ -2252,8 +2808,16 @@ fn lock(c: &Cache) -> MutexGuard<'_, HashMap<Key, Entry>> {
 
 fn cache_key(path: &str, opts: &ModelOptions) -> Result<Key, String> {
     let canonical = std::fs::canonicalize(path).map_err(|e| format!("{path}: {e}"))?;
-    let mtime = std::fs::metadata(&canonical).and_then(|m| m.modified()).map_err(|e| format!("{path}: {e}"))?;
-    Ok((canonical, mtime, opts.clamped_resolution(), opts.up_axis, opts.keep_units))
+    let mtime = std::fs::metadata(&canonical)
+        .and_then(|m| m.modified())
+        .map_err(|e| format!("{path}: {e}"))?;
+    Ok((
+        canonical,
+        mtime,
+        opts.clamped_resolution(),
+        opts.up_axis,
+        opts.keep_units,
+    ))
 }
 
 /// Inserts a `Baking` entry for `key`, dropping finished entries of older versions of the file.
@@ -2271,9 +2835,15 @@ fn run_bake(key: &Key, opts: &ModelOptions, progress: &AtomicU32) -> Result<Arc<
         let report = |f: f32| {
             progress.fetch_max((0.05 + 0.95 * f).to_bits(), Ordering::Relaxed);
         };
-        Ok(Arc::new(bake_cached(&mesh, opts, &report, grid_cache_file(key).as_deref())))
+        Ok(Arc::new(bake_cached(
+            &mesh,
+            opts,
+            &report,
+            grid_cache_file(key).as_deref(),
+        )))
     }));
-    let result = result.unwrap_or_else(|_| Err(format!("{}: baking the model failed", key.0.display())));
+    let result =
+        result.unwrap_or_else(|_| Err(format!("{}: baking the model failed", key.0.display())));
     let mut map = lock(cache());
     map.insert(
         key.clone(),
@@ -2305,12 +2875,14 @@ pub fn request(path: &str, opts: &ModelOptions) -> Status {
     let progress = start_entry(&mut map, &key);
     drop(map);
     let opts = opts.clone();
-    let spawned = std::thread::Builder::new().name("rmb-model-bake".into()).spawn({
-        let key = key.clone();
-        move || {
-            let _ = run_bake(&key, &opts, &progress);
-        }
-    });
+    let spawned = std::thread::Builder::new()
+        .name("rmb-model-bake".into())
+        .spawn({
+            let key = key.clone();
+            move || {
+                let _ = run_bake(&key, &opts, &progress);
+            }
+        });
     if let Err(e) = spawned {
         let msg = format!("cannot start the model bake: {e}");
         lock(cache()).insert(key, Entry::Failed(msg.clone()));
@@ -2351,7 +2923,10 @@ mod tests {
     use super::*;
 
     fn opts(resolution: u32) -> ModelOptions {
-        ModelOptions { resolution, ..ModelOptions::default() }
+        ModelOptions {
+            resolution,
+            ..ModelOptions::default()
+        }
     }
 
     fn no_progress(_: f32) {}
@@ -2360,7 +2935,10 @@ mod tests {
     struct Lcg(u64);
     impl Lcg {
         fn next(&mut self) -> f64 {
-            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             (self.0 >> 11) as f64 / (1u64 << 53) as f64
         }
     }
@@ -2399,7 +2977,14 @@ mod tests {
         })
     }
 
-    const BOX_FACES: [[usize; 4]; 6] = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+    const BOX_FACES: [[usize; 4]; 6] = [
+        [0, 2, 3, 1],
+        [4, 5, 7, 6],
+        [0, 1, 5, 4],
+        [2, 6, 7, 3],
+        [0, 4, 6, 2],
+        [1, 3, 7, 5],
+    ];
 
     /// Corner `i` of the box (bit 0: x, bit 1: y, bit 2: z).
     fn box_corner(h: [f64; 3], i: usize) -> [f64; 3] {
@@ -2432,7 +3017,8 @@ mod tests {
         let v = vol.voxel;
         for i in 0..6000 {
             // Half of the points close to the surface.
-            let mut p: [f64; 3] = std::array::from_fn(|k| vol.min[k] + rng.next() * (hi[k] - vol.min[k]));
+            let mut p: [f64; 3] =
+                std::array::from_fn(|k| vol.min[k] + rng.next() * (hi[k] - vol.min[k]));
             if i % 2 == 0 {
                 for _ in 0..40 {
                     if sdf(p).abs() < 2.0 * v {
@@ -2443,13 +3029,26 @@ mod tests {
             }
             let want = sdf(p).clamp(-cap, cap);
             let got = vol.distance(p);
-            assert!(got.abs() <= want.abs() + slack + 1e-5, "not a lower bound at {p:?}: got {got}, want {want}, voxel {v}");
-            assert!((got - want).abs() < (2.0 * GRID_ERROR + 1.0) * v + slack, "at {p:?}: got {got}, want {want}, voxel {v}");
+            assert!(
+                got.abs() <= want.abs() + slack + 1e-5,
+                "not a lower bound at {p:?}: got {got}, want {want}, voxel {v}"
+            );
+            assert!(
+                (got - want).abs() < (2.0 * GRID_ERROR + 1.0) * v + slack,
+                "at {p:?}: got {got}, want {want}, voxel {v}"
+            );
             if want.abs() < NEAR * v - GRID_ERROR * v {
-                assert!((got.abs() - want.abs()).abs() < slack + 1e-5, "not exact at {p:?}: got {got}, want {want}");
+                assert!(
+                    (got.abs() - want.abs()).abs() < slack + 1e-5,
+                    "not exact at {p:?}: got {got}, want {want}"
+                );
             }
             if want > 0.0 || want < -(NEAR + GRID_ERROR) * v {
-                assert_eq!(got < 0.0, want < 0.0, "sign at {p:?}: got {got}, want {want}");
+                assert_eq!(
+                    got < 0.0,
+                    want < 0.0,
+                    "sign at {p:?}: got {got}, want {want}"
+                );
             }
         }
     }
@@ -2493,11 +3092,23 @@ mod tests {
     fn thin_parts_are_exact() {
         // A plate much thinner than a voxel and an open quad above it.
         let mut m = box_mesh([1.0, 1.0, 0.002]);
-        let q = [[-1.0, -1.0, 0.5], [1.0, -1.0, 0.5], [1.0, 1.0, 0.5], [-1.0, 1.0, 0.5]];
+        let q = [
+            [-1.0, -1.0, 0.5],
+            [1.0, -1.0, 0.5],
+            [1.0, 1.0, 0.5],
+            [-1.0, 1.0, 0.5],
+        ];
         m.push([q[0], q[1], q[2]], Shading::default());
         m.push([q[0], q[2], q[3]], Shading::default());
         m.shading.clear();
-        let vol = bake(&m, &ModelOptions { keep_units: true, ..opts(32) }, &no_progress);
+        let vol = bake(
+            &m,
+            &ModelOptions {
+                keep_units: true,
+                ..opts(32)
+            },
+            &no_progress,
+        );
         assert!(vol.voxel > 0.05);
         for z in [0.0025, 0.004, 0.01, 0.05] {
             let d = vol.distance([0.2, 0.1, z]);
@@ -2519,13 +3130,27 @@ mod tests {
         let mut m = sphere(32, 16);
         // Remove the triangles at the top pole and one near the equator.
         let before = m.triangles.len();
-        let keep: Vec<bool> = m.triangles.iter().map(|t| !(t.iter().all(|p| p[2] > 0.95 && p[0] >= 0.0) || t.iter().all(|p| p[0] > 0.97 && p[1] > 0.0 && p[1] < 0.25 && p[2].abs() < 0.25))).collect();
+        let keep: Vec<bool> = m
+            .triangles
+            .iter()
+            .map(|t| {
+                !(t.iter().all(|p| p[2] > 0.95 && p[0] >= 0.0)
+                    || t.iter()
+                        .all(|p| p[0] > 0.97 && p[1] > 0.0 && p[1] < 0.25 && p[2].abs() < 0.25))
+            })
+            .collect();
         let mut i = 0;
         m.triangles.retain(|_| {
             i += 1;
             keep[i - 1]
         });
-        assert!(m.triangles.len() < before && m.triangles.len() + 40 > before && before - m.triangles.len() > 4, "removed {}", before - m.triangles.len());
+        assert!(
+            m.triangles.len() < before
+                && m.triangles.len() + 40 > before
+                && before - m.triangles.len() > 4,
+            "removed {}",
+            before - m.triangles.len()
+        );
         let vol = bake(&m, &opts(40), &no_progress);
         assert!(vol.distance([0.0; 3]) < -0.75);
         assert!(vol.distance([0.0, 0.0, 0.5]) < -0.3);
@@ -2533,7 +3158,9 @@ mod tests {
         // Every grid point away from the surface has the right sign.
         let (nx, ny) = (vol.res[0] as usize, vol.res[1] as usize);
         for (n, &v) in vol.dist.iter().enumerate() {
-            let p: [f64; 3] = std::array::from_fn(|k| vol.min[k] + [n % nx, n / nx % ny, n / (nx * ny)][k] as f64 * vol.voxel);
+            let p: [f64; 3] = std::array::from_fn(|k| {
+                vol.min[k] + [n % nx, n / nx % ny, n / (nx * ny)][k] as f64 * vol.voxel
+            });
             let want = dot(p, p).sqrt() - 1.0;
             if want.abs() > 2.0 * vol.voxel {
                 assert_eq!(v < 0, want < 0.0, "sign at {p:?}");
@@ -2548,7 +3175,10 @@ mod tests {
         for _ in 0..500 {
             let p: [f64; 3] = std::array::from_fn(|_| (rng.next() - 0.5) * 8.0);
             let d = vol.distance(p);
-            assert!(d.abs() <= (dot(p, p).sqrt() - 1.0).abs() + vol.voxel, "at {p:?}: {d}");
+            assert!(
+                d.abs() <= (dot(p, p).sqrt() - 1.0).abs() + vol.voxel,
+                "at {p:?}: {d}"
+            );
         }
         assert!((vol.distance([3.0, 0.0, 0.0]) - 2.0).abs() < 1e-9);
     }
@@ -2567,21 +3197,36 @@ mod tests {
         assert_eq!(b, [[1.0, -4.0, 2.0], [5.0, -3.0, 4.0]]);
         let vol = bake(&m, &opts(32), &no_progress);
         let size: [f64; 3] = std::array::from_fn(|k| vol.bounds[1][k] - vol.bounds[0][k]);
-        assert!((size[0] - 2.0).abs() < 1e-12 && (size[1] - 0.5).abs() < 1e-12 && (size[2] - 1.0).abs() < 1e-12);
+        assert!(
+            (size[0] - 2.0).abs() < 1e-12
+                && (size[1] - 0.5).abs() < 1e-12
+                && (size[2] - 1.0).abs() < 1e-12
+        );
         for k in 0..3 {
             assert!((vol.bounds[0][k] + vol.bounds[1][k]).abs() < 1e-12);
             // Grid box covers the bounds with two voxels of padding.
             assert!(vol.min[k] <= vol.bounds[0][k] - 2.0 * vol.voxel + 1e-9);
             assert!(vol.grid_max()[k] >= vol.bounds[1][k] + 2.0 * vol.voxel - 1e-9);
         }
-        let kept = bake(&m, &ModelOptions { keep_units: true, ..opts(32) }, &no_progress);
+        let kept = bake(
+            &m,
+            &ModelOptions {
+                keep_units: true,
+                ..opts(32)
+            },
+            &no_progress,
+        );
         assert_eq!(kept.bounds, b);
         assert!(kept.distance([3.0, -3.5, 3.0]) < 0.0);
     }
 
     fn temp_dir(name: &str) -> PathBuf {
         static N: AtomicUsize = AtomicUsize::new(0);
-        let d = std::env::temp_dir().join(format!("rmb-mesh-test-{}-{}-{name}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+        let d = std::env::temp_dir().join(format!(
+            "rmb-mesh-test-{}-{}-{name}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -2609,13 +3254,29 @@ mod tests {
         }
         obj += "vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n";
         for (n, q) in f.iter().enumerate() {
-            obj += if n < 3 { "usemtl red\n" } else { "usemtl tex\n" };
-            obj += &format!("f {}/1 {}/2 {}/3 {}/4\n", q[0] + 1, q[1] + 1, q[2] + 1, q[3] + 1);
+            obj += if n < 3 {
+                "usemtl red\n"
+            } else {
+                "usemtl tex\n"
+            };
+            obj += &format!(
+                "f {}/1 {}/2 {}/3 {}/4\n",
+                q[0] + 1,
+                q[1] + 1,
+                q[2] + 1,
+                q[3] + 1
+            );
         }
         std::fs::write(dir.join("cube.obj"), obj).unwrap();
-        std::fs::write(dir.join("m.mtl"), "newmtl red\nKd 1 0 0\nnewmtl tex\nKd 1 1 1\nmap_Kd tex/green.png\n").unwrap();
+        std::fs::write(
+            dir.join("m.mtl"),
+            "newmtl red\nKd 1 0 0\nnewmtl tex\nKd 1 1 1\nmap_Kd tex/green.png\n",
+        )
+        .unwrap();
         std::fs::create_dir_all(dir.join("tex")).unwrap();
-        image::RgbImage::from_pixel(4, 4, image::Rgb([0, 255, 0])).save(dir.join("tex/green.png")).unwrap();
+        image::RgbImage::from_pixel(4, 4, image::Rgb([0, 255, 0]))
+            .save(dir.join("tex/green.png"))
+            .unwrap();
 
         let mesh = load(&dir.join("CUBE.obj").with_file_name("cube.obj"), UpAxis::Z).unwrap();
         assert_eq!(mesh.triangles.len(), 12);
@@ -2633,7 +3294,10 @@ mod tests {
         let dir = temp_dir("objup");
         std::fs::write(dir.join("t.OBJ"), "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
         let m = load(&dir.join("t.OBJ"), UpAxis::Auto).unwrap();
-        assert_eq!(m.triangles, vec![[[0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]]);
+        assert_eq!(
+            m.triangles,
+            vec![[[0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]]
+        );
         assert!(!m.has_colors());
         let m = load(&dir.join("t.OBJ"), UpAxis::Z).unwrap();
         assert_eq!(m.triangles[0][2], [0.0, 1.0, 0.0]);
@@ -2648,7 +3312,10 @@ mod tests {
         let tris: Vec<stl_io::Triangle> = src
             .triangles
             .iter()
-            .map(|t| stl_io::Triangle { normal: stl_io::Vector([0.0; 3]), vertices: t.map(|p| stl_io::Vector(p.map(|c| c as f32))) })
+            .map(|t| stl_io::Triangle {
+                normal: stl_io::Vector([0.0; 3]),
+                vertices: t.map(|p| stl_io::Vector(p.map(|c| c as f32))),
+            })
             .collect();
         let mut f = std::fs::File::create(dir.join("box.stl")).unwrap();
         stl_io::write_stl(&mut f, tris.iter()).unwrap();
@@ -2665,7 +3332,9 @@ mod tests {
     fn ply_with_vertex_colors() {
         let dir = temp_dir("ply");
         let (v, f) = cube_quads();
-        let mut s = String::from("ply\nformat ascii 1.0\nelement vertex 8\nproperty float x\nproperty float y\nproperty float z\n");
+        let mut s = String::from(
+            "ply\nformat ascii 1.0\nelement vertex 8\nproperty float x\nproperty float y\nproperty float z\n",
+        );
         s += "property uchar red\nproperty uchar green\nproperty uchar blue\nelement face 6\nproperty list uchar int vertex_indices\nend_header\n";
         for p in v {
             s += &format!("{} {} {} 0 0 255\n", p[0], p[1], p[2]);
@@ -2686,9 +3355,15 @@ mod tests {
         const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         let mut out = String::new();
         for c in data.chunks(3) {
-            let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+            let n = (c[0] as u32) << 16
+                | (*c.get(1).unwrap_or(&0) as u32) << 8
+                | *c.get(2).unwrap_or(&0) as u32;
             for k in 0..4 {
-                out.push(if k <= c.len() { A[(n >> (18 - 6 * k) & 63) as usize] as char } else { '=' });
+                out.push(if k <= c.len() {
+                    A[(n >> (18 - 6 * k) & 63) as usize] as char
+                } else {
+                    '='
+                });
             }
         }
         out
@@ -2725,22 +3400,56 @@ mod tests {
         let mesh = load(&dir.join("cube.gltf"), UpAxis::Auto).unwrap();
         assert_eq!(mesh.triangles.len(), 12);
         // Scaled by 2 in x, moved by 10 in x; Y-up to Z-up keeps x.
-        assert_eq!(mesh.bounds().unwrap(), [[8.0, -1.0, -1.0], [12.0, 1.0, 1.0]]);
-        let vol = bake(&mesh, &ModelOptions { keep_units: true, ..opts(24) }, &no_progress);
+        assert_eq!(
+            mesh.bounds().unwrap(),
+            [[8.0, -1.0, -1.0], [12.0, 1.0, 1.0]]
+        );
+        let vol = bake(
+            &mesh,
+            &ModelOptions {
+                keep_units: true,
+                ..opts(24)
+            },
+            &no_progress,
+        );
         assert_color(&vol, [10.0, 0.0, 1.05], [0.214041, 0.0, 1.0]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn images_match_materials_by_name() {
-        assert_eq!(words("doorBackPanel_spec2"), ["door", "back", "panel", "spec2"]);
-        assert_eq!(image_kind(Path::new("t/doorBackPanel_spec2.jpg")), (ImageKind::Specular, "doorbackpanel".to_string()));
-        assert_eq!(image_kind(Path::new("DoorSign2010.jpg")), (ImageKind::Color, "doorsign2010".to_string()));
-        assert_eq!(image_kind(Path::new("lamp_base_bump.jpg")).0, ImageKind::Bump);
+        assert_eq!(
+            words("doorBackPanel_spec2"),
+            ["door", "back", "panel", "spec2"]
+        );
+        assert_eq!(
+            image_kind(Path::new("t/doorBackPanel_spec2.jpg")),
+            (ImageKind::Specular, "doorbackpanel".to_string())
+        );
+        assert_eq!(
+            image_kind(Path::new("DoorSign2010.jpg")),
+            (ImageKind::Color, "doorsign2010".to_string())
+        );
+        assert_eq!(
+            image_kind(Path::new("lamp_base_bump.jpg")).0,
+            ImageKind::Bump
+        );
         assert_eq!(image_kind(Path::new("x_normal.png")).0, ImageKind::Normal);
         assert_eq!(image_kind(Path::new("x_mask.png")).0, ImageKind::Other);
-        let images: Vec<PathBuf> = ["m/textures/DoorSign2010.jpg", "m/textures/lamp_base_bump.jpg", "m/textures/base_spec3.jpg", "m/textures/x_normal.png"].map(PathBuf::from).to_vec();
-        let mats: Vec<MeshMaterial> = ["Door Sign", "Lamp Base", "Base", "Glass"].map(|n| MeshMaterial { name: n.into(), ..MeshMaterial::default() }).to_vec();
+        let images: Vec<PathBuf> = [
+            "m/textures/DoorSign2010.jpg",
+            "m/textures/lamp_base_bump.jpg",
+            "m/textures/base_spec3.jpg",
+            "m/textures/x_normal.png",
+        ]
+        .map(PathBuf::from)
+        .to_vec();
+        let mats: Vec<MeshMaterial> = ["Door Sign", "Lamp Base", "Base", "Glass"]
+            .map(|n| MeshMaterial {
+                name: n.into(),
+                ..MeshMaterial::default()
+            })
+            .to_vec();
         let o = auto_assign("m/model.glb", &mats, &images);
         assert_eq!(o.len(), 3);
         assert_eq!(o[0].texture.as_deref(), Some("textures/DoorSign2010.jpg"));
@@ -2760,23 +3469,42 @@ mod tests {
         obj += "vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n";
         for (n, q) in f.iter().enumerate() {
             obj += if n < 3 { "usemtl a\n" } else { "usemtl b\n" };
-            obj += &format!("f {}/1 {}/2 {}/3 {}/4\n", q[0] + 1, q[1] + 1, q[2] + 1, q[3] + 1);
+            obj += &format!(
+                "f {}/1 {}/2 {}/3 {}/4\n",
+                q[0] + 1,
+                q[1] + 1,
+                q[2] + 1,
+                q[3] + 1
+            );
         }
         std::fs::write(dir.join("cube.obj"), obj).unwrap();
         std::fs::write(dir.join("m.mtl"), "newmtl a\nnewmtl b\n").unwrap();
         std::fs::create_dir_all(dir.join("textures")).unwrap();
-        image::RgbImage::from_pixel(4, 4, image::Rgb([0, 255, 0])).save(dir.join("textures/b_diffuse.png")).unwrap();
+        image::RgbImage::from_pixel(4, 4, image::Rgb([0, 255, 0]))
+            .save(dir.join("textures/b_diffuse.png"))
+            .unwrap();
         let path = dir.join("cube.obj").to_string_lossy().into_owned();
-        let mut m = crate::compose::ModelRef { path: path.clone(), options: opts(24), ..Default::default() };
+        let mut m = crate::compose::ModelRef {
+            path: path.clone(),
+            options: opts(24),
+            ..Default::default()
+        };
         let vol = get(&path, &m.options).unwrap();
         // White materials without textures: no colors of their own.
         assert!(!Model::new(vol.clone(), &m).look.colored);
         m.materials = auto_assign(&path, &vol.materials, &nearby_images(Path::new(&path)));
         assert_eq!(m.materials.len(), 1);
-        m.materials.push(MaterialOverride { name: "a".into(), color: Some([1.0, 0.0, 0.0]), ..Default::default() });
+        m.materials.push(MaterialOverride {
+            name: "a".into(),
+            color: Some([1.0, 0.0, 0.0]),
+            ..Default::default()
+        });
         load_textures(&m);
         let model = Model::new(vol.clone(), &m);
-        assert!(Arc::ptr_eq(&model.look, &Model::new(vol.clone(), &m).look), "looks are cached");
+        assert!(
+            Arc::ptr_eq(&model.look, &Model::new(vol.clone(), &m).look),
+            "looks are cached"
+        );
         // OBJ is Y-up: the file's -z face (material a) is at +y, its +y face (b) at +z.
         let c = vol.color([0.0, 1.05, 0.0], &model.look).unwrap();
         assert!((c[0] - 1.0).abs() < 1e-6 && c[1].abs() < 1e-6);
@@ -2789,14 +3517,42 @@ mod tests {
     fn bump_maps_bend_the_normal() {
         // A quad z = 0 over (-1..1)², u along x, v along y, and a height ramp rising along u.
         let mut m = Mesh::default();
-        let p = [[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [-1.0, 1.0, 0.0]];
+        let p = [
+            [-1.0, -1.0, 0.0],
+            [1.0, -1.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [-1.0, 1.0, 0.0],
+        ];
         let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
-        m.materials.push(MeshMaterial { name: "m".into(), ..MeshMaterial::default() });
+        m.materials.push(MeshMaterial {
+            name: "m".into(),
+            ..MeshMaterial::default()
+        });
         for f in [[0, 1, 2], [0, 2, 3]] {
-            m.push(f.map(|i| p[i]), Shading { uv: f.map(|i| uv[i]), material: 0, ..Shading::default() });
+            m.push(
+                f.map(|i| p[i]),
+                Shading {
+                    uv: f.map(|i| uv[i]),
+                    material: 0,
+                    ..Shading::default()
+                },
+            );
         }
-        let vol = bake(&m, &ModelOptions { keep_units: true, ..opts(24) }, &no_progress);
-        let ramp = Texture { width: 64, height: 4, texels: (0..256).map(|i| [(i % 64 * 4) as u8; 3]).collect(), wrap: [Wrap::Clamp; 2], v_up: false };
+        let vol = bake(
+            &m,
+            &ModelOptions {
+                keep_units: true,
+                ..opts(24)
+            },
+            &no_progress,
+        );
+        let ramp = Texture {
+            width: 64,
+            height: 4,
+            texels: (0..256).map(|i| [(i % 64 * 4) as u8; 3]).collect(),
+            wrap: [Wrap::Clamp; 2],
+            v_up: false,
+        };
         let mut look = vol.file_look();
         look.textures.push(Arc::new(ramp));
         look.materials[0].bump = Some(0);
@@ -2804,11 +3560,17 @@ mod tests {
         look.materials[0].specular = Some(0);
         look.update_flags(false);
         assert!(look.maps && !look.colored);
-        let s = vol.surface([0.0, 0.3, 0.01], &look, Some([0.0, 0.0, 1.0])).unwrap();
+        let s = vol
+            .surface([0.0, 0.3, 0.01], &look, Some([0.0, 0.0, 1.0]))
+            .unwrap();
         assert!(s.color.is_none());
         // Height rises by 0.1 * 252/255 over 2 units along x: the normal leans toward -x.
         let slope: f64 = 0.1 * (252.0 / 255.0) / 2.0 * 64.0 / 63.0;
-        assert!((s.normal[0] + slope / (1.0 + slope * slope).sqrt()).abs() < 2e-3, "{:?}", s.normal);
+        assert!(
+            (s.normal[0] + slope / (1.0 + slope * slope).sqrt()).abs() < 2e-3,
+            "{:?}",
+            s.normal
+        );
         assert!(s.normal[1].abs() < 1e-9 && s.normal[2] > 0.99);
         // The specular map at u = 0.5 is about half.
         assert!((s.specular - 0.5).abs() < 0.02, "{}", s.specular);
@@ -2824,7 +3586,10 @@ mod tests {
         // the file's -z), z spans 0..2 (the file's y).
         assert_eq!(m.triangles.len(), 12);
         let b = m.bounds().unwrap();
-        assert!((b[0][0] + 1.0).abs() < 1e-9 && (b[1][2] - 2.0).abs() < 1e-9 && b[0][2].abs() < 1e-9, "{b:?}");
+        assert!(
+            (b[0][0] + 1.0).abs() < 1e-9 && (b[1][2] - 2.0).abs() < 1e-9 && b[0][2].abs() < 1e-9,
+            "{b:?}"
+        );
         assert_eq!(m.materials.len(), 1);
         let mat = &m.materials[0];
         assert_eq!(mat.name, "Red");
@@ -2902,15 +3667,49 @@ Connections:  {
         // The quad of `bump_maps_bend_the_normal` with a normal map leaning toward +u (+x) and
         // toward the top of the image (v counts down the image: -y).
         let mut m = Mesh::default();
-        let p = [[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [-1.0, 1.0, 0.0]];
+        let p = [
+            [-1.0, -1.0, 0.0],
+            [1.0, -1.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [-1.0, 1.0, 0.0],
+        ];
         let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
-        m.materials.push(MeshMaterial { name: "m".into(), ..MeshMaterial::default() });
+        m.materials.push(MeshMaterial {
+            name: "m".into(),
+            ..MeshMaterial::default()
+        });
         for f in [[0, 1, 2], [0, 2, 3]] {
-            m.push(f.map(|i| p[i]), Shading { uv: f.map(|i| uv[i]), material: 0, ..Shading::default() });
+            m.push(
+                f.map(|i| p[i]),
+                Shading {
+                    uv: f.map(|i| uv[i]),
+                    material: 0,
+                    ..Shading::default()
+                },
+            );
         }
-        let vol = bake(&m, &ModelOptions { keep_units: true, ..opts(24) }, &no_progress);
-        let normals = Texture { width: 2, height: 2, texels: vec![[191, 191, 255]; 4], wrap: [Wrap::Repeat; 2], v_up: false };
-        let glow = Texture { width: 2, height: 2, texels: vec![[255, 128, 0]; 4], wrap: [Wrap::Repeat; 2], v_up: false };
+        let vol = bake(
+            &m,
+            &ModelOptions {
+                keep_units: true,
+                ..opts(24)
+            },
+            &no_progress,
+        );
+        let normals = Texture {
+            width: 2,
+            height: 2,
+            texels: vec![[191, 191, 255]; 4],
+            wrap: [Wrap::Repeat; 2],
+            v_up: false,
+        };
+        let glow = Texture {
+            width: 2,
+            height: 2,
+            texels: vec![[255, 128, 0]; 4],
+            wrap: [Wrap::Repeat; 2],
+            v_up: false,
+        };
         let mut look = vol.file_look();
         look.textures.push(Arc::new(normals));
         look.textures.push(Arc::new(glow));
@@ -2919,14 +3718,29 @@ Connections:  {
         look.materials[0].emissive_texture = Some(1);
         look.update_flags(false);
         assert!(look.maps);
-        let s = vol.surface([0.0, 0.3, 0.01], &look, Some([0.0, 0.0, 1.0])).unwrap();
-        assert!(s.normal[0] > 0.3 && s.normal[1] < -0.3 && s.normal[2] > 0.5, "{:?}", s.normal);
+        let s = vol
+            .surface([0.0, 0.3, 0.01], &look, Some([0.0, 0.0, 1.0]))
+            .unwrap();
+        assert!(
+            s.normal[0] > 0.3 && s.normal[1] < -0.3 && s.normal[2] > 0.5,
+            "{:?}",
+            s.normal
+        );
         assert!((s.normal[0] + s.normal[1]).abs() < 1e-6);
         // Emission: the factor times the (linear) texture.
-        assert!((s.emission[0] - 2.0).abs() < 1e-6 && s.emission[1] > 0.3 && s.emission[1] < 0.5 && s.emission[2] == 0.0, "{:?}", s.emission);
+        assert!(
+            (s.emission[0] - 2.0).abs() < 1e-6
+                && s.emission[1] > 0.3
+                && s.emission[1] < 0.5
+                && s.emission[2] == 0.0,
+            "{:?}",
+            s.emission
+        );
         // Half the strength bends half as far (in the tangent plane).
         look.materials[0].normal_strength = 0.5;
-        let h = vol.surface([0.0, 0.3, 0.01], &look, Some([0.0, 0.0, 1.0])).unwrap();
+        let h = vol
+            .surface([0.0, 0.3, 0.01], &look, Some([0.0, 0.0, 1.0]))
+            .unwrap();
         assert!((h.normal[0] / h.normal[2] - 0.5 * s.normal[0] / s.normal[2]).abs() < 1e-6);
     }
 
@@ -2934,7 +3748,13 @@ Connections:  {
     fn texture_sampling_wraps_and_flips() {
         let mut texels = vec![[0u8; 3]; 4];
         texels[0] = [255, 0, 0]; // top left
-        let t = Texture { width: 2, height: 2, texels, wrap: [Wrap::Repeat; 2], v_up: false };
+        let t = Texture {
+            width: 2,
+            height: 2,
+            texels,
+            wrap: [Wrap::Repeat; 2],
+            v_up: false,
+        };
         assert!((t.sample(0.25, 0.25)[0] - 1.0).abs() < 1e-6);
         assert!((t.sample(1.25, -0.75)[0] - 1.0).abs() < 1e-6);
         let t = Texture { v_up: true, ..t };
@@ -2950,7 +3770,10 @@ Connections:  {
         let tris: Vec<stl_io::Triangle> = src
             .triangles
             .iter()
-            .map(|t| stl_io::Triangle { normal: stl_io::Vector([0.0; 3]), vertices: t.map(|p| stl_io::Vector(p.map(|c| c as f32))) })
+            .map(|t| stl_io::Triangle {
+                normal: stl_io::Vector([0.0; 3]),
+                vertices: t.map(|p| stl_io::Vector(p.map(|c| c as f32))),
+            })
             .collect();
         stl_io::write_stl(&mut std::fs::File::create(&file).unwrap(), tris.iter()).unwrap();
         let path = file.to_str().unwrap();
@@ -2972,7 +3795,10 @@ Connections:  {
         };
         assert_eq!(v.res[0], 24);
         assert!(Arc::ptr_eq(&v, &get(path, &o).unwrap()));
-        assert!(matches!(request(dir.join("missing.stl").to_str().unwrap(), &o), Status::Failed(_)));
+        assert!(matches!(
+            request(dir.join("missing.stl").to_str().unwrap(), &o),
+            Status::Failed(_)
+        ));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -3000,10 +3826,21 @@ Connections:  {
     #[ignore]
     fn bake_timing() {
         let mut m = sphere(100, 100);
-        m.shading = vec![Shading { colors: [[0.5, 0.2, 0.1]; 3], ..Shading::default() }; m.triangles.len()];
+        m.shading = vec![
+            Shading {
+                colors: [[0.5, 0.2, 0.1]; 3],
+                ..Shading::default()
+            };
+            m.triangles.len()
+        ];
         let start = std::time::Instant::now();
         let vol = bake(&m, &opts(128), &no_progress);
-        eprintln!("{} triangles, {:?} grid: {:.2?}", m.triangles.len(), vol.res, start.elapsed());
+        eprintln!(
+            "{} triangles, {:?} grid: {:.2?}",
+            m.triangles.len(),
+            vol.res,
+            start.elapsed()
+        );
         check_sdf(&vol, |p| dot(p, p).sqrt() - 1.0, 0.01);
     }
 }

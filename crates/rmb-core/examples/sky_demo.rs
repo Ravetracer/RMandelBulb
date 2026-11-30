@@ -9,7 +9,9 @@ use rmb_core::scene::{BackgroundMode, ColorStop};
 use rmb_core::{Scene, v3};
 
 fn main() {
-    let out = std::env::args().nth(1).unwrap_or_else(|| "sunset-sea.rmb".into());
+    let out = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| "sunset-sea.rmb".into());
     let clouds = std::env::args().any(|a| a == "--clouds");
     let storm = std::env::args().any(|a| a == "--storm");
     let rain = std::env::args().any(|a| a == "--rain");
@@ -25,12 +27,27 @@ fn main() {
     }
     s.fog.density = 0.02;
     s.fog.from_background = true;
-    let sea_color = vec![ColorStop::new(0.0, [0.03, 0.08, 0.1]), ColorStop::new(1.0, [0.03, 0.08, 0.1])];
+    let sea_color = vec![
+        ColorStop::new(0.0, [0.03, 0.08, 0.1]),
+        ColorStop::new(1.0, [0.03, 0.08, 0.1]),
+    ];
     let mut sea = Primitive::water();
     if let Primitive::Water { spray, .. } = &mut sea {
         *spray = 0.0;
     }
-    s.objects = vec![SceneObject { name: "Sea".into(), shape: Shape::Primitive(sea), transform: Transform { position: v3(0.0, 0.0, -1.35), ..Default::default() }, material: ObjectMaterial { gradient: sea_color, ..Default::default() }, ..Default::default() }];
+    s.objects = vec![SceneObject {
+        name: "Sea".into(),
+        shape: Shape::Primitive(sea),
+        transform: Transform {
+            position: v3(0.0, 0.0, -1.35),
+            ..Default::default()
+        },
+        material: ObjectMaterial {
+            gradient: sea_color,
+            ..Default::default()
+        },
+        ..Default::default()
+    }];
     s.march.max_distance = 200.0;
     // Low over the water, the setting sun beside the bulb.
     let sun = s.sky.sun_dir();
@@ -46,14 +63,24 @@ fn main() {
         // Night, a bolt beside the bulb behind it, at the first stroke.
         s.sky.hour = 22.5;
         let f = s.camera.forward;
-        s.sky.storm = rmb_core::storm::Storm { enabled: true, mode: rmb_core::storm::StrikeMode::Fixed, direction: f.y.atan2(f.x).to_degrees() + 17.0, distance: 30.0, variant: 3, ground: -1.35, ..Default::default() };
+        s.sky.storm = rmb_core::storm::Storm {
+            enabled: true,
+            mode: rmb_core::storm::StrikeMode::Fixed,
+            direction: f.y.atan2(f.x).to_degrees() + 17.0,
+            distance: 30.0,
+            variant: 3,
+            ground: -1.35,
+            ..Default::default()
+        };
     }
     if rain || snow {
         s.sky.hour = 11.0;
         s.sky.clouds.enabled = true;
         s.sky.clouds.apply_preset("Overcast");
         s.lighting.ambient = 1.0;
-        s.sky.weather.apply_preset(if rain { "Downpour" } else { "Snowfall" });
+        s.sky
+            .weather
+            .apply_preset(if rain { "Downpour" } else { "Snowfall" });
         s.sky.weather.time = 1.3;
         if snow {
             s.sky.weather.snow_cover = 0.9;

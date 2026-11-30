@@ -5,7 +5,10 @@
 //! operation and material.
 
 use egui::{Color32, RichText, Ui};
-use rmb_core::compose::{BoolOp, MAX_OBJECTS, ModelRef, ObjectMaterial, Pattern, Primitive, SceneObject, Shape, Transform};
+use rmb_core::compose::{
+    BoolOp, MAX_OBJECTS, ModelRef, ObjectMaterial, Pattern, Primitive, SceneObject, Shape,
+    Transform,
+};
 use rmb_core::formula::{ParamKind, find, library};
 use rmb_core::mesh::MaterialOverride;
 use rmb_core::scene::{ColorMode, DeMode, Fractal, MAX_SLOTS, Scene, Slot};
@@ -31,46 +34,60 @@ impl FormulasPanel {
         // The plants of the selected surface: their bake state.
         let cover_status = rmb_core::plant_cover::request(scene, selected.map_or(0, |k| k + 1));
         if baking {
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(150));
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(150));
         }
         auto_assign_textures(scene);
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            let before = *selected;
-            self.objects(ui, scene, selected);
-            if *selected != before {
-                self.selected = 0;
-            }
-            ui.separator();
-            match *selected {
-                None => {
-                    self.chain(ui, &mut scene.fractal);
-                    ui.add_space(4.0);
-                    ui.separator();
-                    self.params(ui, &mut scene.fractal);
-                    if let Some(slot) = scene.fractal.slots.get_mut(self.selected) {
-                        slot_settings(ui, slot, self.selected);
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                let before = *selected;
+                self.objects(ui, scene, selected);
+                if *selected != before {
+                    self.selected = 0;
+                }
+                ui.separator();
+                match *selected {
+                    None => {
+                        self.chain(ui, &mut scene.fractal);
+                        ui.add_space(4.0);
+                        ui.separator();
+                        self.params(ui, &mut scene.fractal);
+                        if let Some(slot) = scene.fractal.slots.get_mut(self.selected) {
+                            slot_settings(ui, slot, self.selected);
+                        }
+                        ui.separator();
+                        iteration(ui, &mut scene.fractal, true);
+                        let cam = scene.camera.clone();
+                        let t = &mut scene.fractal.transform;
+                        let sec = widgets::section(ui, "Placement", !t.is_identity());
+                        if sec.reset {
+                            *t = Transform::default();
+                        }
+                        if sec.open {
+                            placement(ui, t, &cam, "main-place", false);
+                        }
+                        if widgets::section(ui, "Plants", false).open {
+                            crate::plants_editor::cover_editor(
+                                ui,
+                                &mut scene.plant_cover,
+                                cover_status.as_ref(),
+                                "main",
+                            );
+                        }
                     }
-                    ui.separator();
-                    iteration(ui, &mut scene.fractal, true);
-                    let cam = scene.camera.clone();
-                    let t = &mut scene.fractal.transform;
-                    let sec = widgets::section(ui, "Placement", !t.is_identity());
-                    if sec.reset {
-                        *t = Transform::default();
-                    }
-                    if sec.open {
-                        placement(ui, t, &cam, "main-place", false);
-                    }
-                    if widgets::section(ui, "Plants", false).open {
-                        crate::plants_editor::cover_editor(ui, &mut scene.plant_cover, cover_status.as_ref(), "main");
+                    Some(k) => {
+                        let glass = scene.material.transmission;
+                        self.object(
+                            ui,
+                            &mut scene.objects[k],
+                            &scene.camera,
+                            glass,
+                            cover_status.as_ref(),
+                        );
                     }
                 }
-                Some(k) => {
-                    let glass = scene.material.transmission;
-                    self.object(ui, &mut scene.objects[k], &scene.camera, glass, cover_status.as_ref());
-                }
-            }
-        });
+            });
         // The formula editor works on the selected slot of the fractal being edited.
         if let Some(crate::formula_editor::EditorAction::Use(name)) = self.editor.show(ui.ctx()) {
             let fractal = match *selected {
@@ -155,16 +172,27 @@ impl FormulasPanel {
             });
         });
         let mut action: Option<(usize, i32)> = None;
-        let row = |ui: &mut Ui, sel: bool, icon: &str, name: &str, badge: &str, tip: &str| -> bool {
-            let text = format!("{icon}  {name}");
-            let r = ui.add(egui::Button::selectable(sel, RichText::new(text)).min_size(egui::vec2(ui.available_width() - 70.0, 24.0)));
-            if !badge.is_empty() {
-                ui.label(RichText::new(badge).color(theme::TEXT_MUTED).monospace());
-            }
-            r.on_hover_text(tip).clicked()
-        };
+        let row =
+            |ui: &mut Ui, sel: bool, icon: &str, name: &str, badge: &str, tip: &str| -> bool {
+                let text = format!("{icon}  {name}");
+                let r = ui.add(
+                    egui::Button::selectable(sel, RichText::new(text))
+                        .min_size(egui::vec2(ui.available_width() - 70.0, 24.0)),
+                );
+                if !badge.is_empty() {
+                    ui.label(RichText::new(badge).color(theme::TEXT_MUTED).monospace());
+                }
+                r.on_hover_text(tip).clicked()
+            };
         ui.horizontal(|ui| {
-            if row(ui, selected.is_none(), icons::ATOM, "Main fractal", "", "The main fractal (formulas, colors and all settings of the inspector)") {
+            if row(
+                ui,
+                selected.is_none(),
+                icons::ATOM,
+                "Main fractal",
+                "",
+                "The main fractal (formulas, colors and all settings of the inspector)",
+            ) {
                 *selected = None;
             }
         });
@@ -184,13 +212,27 @@ impl FormulasPanel {
                     BoolOp::SmoothIntersect => "~∩",
                 };
                 let label = format!("{icon}  {}", o.name);
-                let name = if o.enabled { RichText::new(label) } else { RichText::new(label).color(theme::TEXT_MUTED) };
-                let r = ui.add(egui::Button::selectable(*selected == Some(k), name).min_size(egui::vec2(ui.available_width() - 70.0, 24.0)));
-                if r.on_hover_text(format!("{} ({})", o.name, o.op.label())).clicked() {
+                let name = if o.enabled {
+                    RichText::new(label)
+                } else {
+                    RichText::new(label).color(theme::TEXT_MUTED)
+                };
+                let r = ui.add(
+                    egui::Button::selectable(*selected == Some(k), name)
+                        .min_size(egui::vec2(ui.available_width() - 70.0, 24.0)),
+                );
+                if r.on_hover_text(format!("{} ({})", o.name, o.op.label()))
+                    .clicked()
+                {
                     *selected = Some(k);
                 }
-                ui.label(RichText::new(badge).color(theme::TEXT_MUTED).monospace()).on_hover_text(o.op.label());
-                let eye = if o.enabled { egui_phosphor::regular::EYE } else { egui_phosphor::regular::EYE_SLASH };
+                ui.label(RichText::new(badge).color(theme::TEXT_MUTED).monospace())
+                    .on_hover_text(o.op.label());
+                let eye = if o.enabled {
+                    egui_phosphor::regular::EYE
+                } else {
+                    egui_phosphor::regular::EYE_SLASH
+                };
                 if widgets::icon_button(ui, eye, "Show or hide this object").clicked() {
                     o.enabled = !o.enabled;
                 }
@@ -198,14 +240,31 @@ impl FormulasPanel {
         }
         if let Some(k) = *selected {
             ui.horizontal(|ui| {
-                if widgets::icon_button(ui, icons::CARET_UP, "Move up (the order decides what is cut from what)").clicked() && k > 0 {
+                if widgets::icon_button(
+                    ui,
+                    icons::CARET_UP,
+                    "Move up (the order decides what is cut from what)",
+                )
+                .clicked()
+                    && k > 0
+                {
                     action = Some((k, -1));
                 }
-                if widgets::icon_button(ui, icons::CARET_DOWN, "Move down").clicked() && k + 1 < scene.objects.len() {
+                if widgets::icon_button(ui, icons::CARET_DOWN, "Move down").clicked()
+                    && k + 1 < scene.objects.len()
+                {
                     action = Some((k, 1));
                 }
                 let single = matches!(&scene.objects[k].shape, Shape::Primitive(p) if p.single());
-                if scene.objects.len() < MAX_OBJECTS && !single && widgets::icon_button(ui, egui_phosphor::regular::COPY, "Duplicate this object").clicked() {
+                if scene.objects.len() < MAX_OBJECTS
+                    && !single
+                    && widgets::icon_button(
+                        ui,
+                        egui_phosphor::regular::COPY,
+                        "Duplicate this object",
+                    )
+                    .clicked()
+                {
                     action = Some((k, 2));
                 }
                 if widgets::icon_button(ui, icons::TRASH, "Remove this object").clicked() {
@@ -237,24 +296,54 @@ impl FormulasPanel {
     }
 
     /// Editor of a composed object.
-    fn object(&mut self, ui: &mut Ui, o: &mut SceneObject, cam: &rmb_core::scene::Camera, glass: bool, cover: Option<&rmb_core::plant_cover::Status>) {
+    fn object(
+        &mut self,
+        ui: &mut Ui,
+        o: &mut SceneObject,
+        cam: &rmb_core::scene::Camera,
+        glass: bool,
+        cover: Option<&rmb_core::plant_cover::Status>,
+    ) {
         widgets::grid(ui, "object", |ui| {
             widgets::label(ui, "Name", "Name of the object");
             ui.text_edit_singleline(&mut o.name);
             ui.end_row();
-            widgets::checkbox(ui, "Visible", "Include this object in the scene", &mut o.enabled);
+            widgets::checkbox(
+                ui,
+                "Visible",
+                "Include this object in the scene",
+                &mut o.enabled,
+            );
             if !matches!(&o.shape, Shape::Primitive(Primitive::Water { .. })) {
-                widgets::checkbox(ui, "Bubble source", "Bubbles rise from this object in a plume (needs see-through water with Bubbles from: Vents and sources)", &mut o.bubble_source);
+                widgets::checkbox(
+                    ui,
+                    "Bubble source",
+                    "Bubbles rise from this object in a plume (needs see-through water with Bubbles from: Vents and sources)",
+                    &mut o.bubble_source,
+                );
             }
-            widgets::label(ui, "Operation", "How the object is combined with everything above it in the list");
-            egui::ComboBox::from_id_salt("obj-op").selected_text(o.op.label()).show_ui(ui, |ui| {
-                for op in BoolOp::ALL {
-                    ui.selectable_value(&mut o.op, op, op.label());
-                }
-            });
+            widgets::label(
+                ui,
+                "Operation",
+                "How the object is combined with everything above it in the list",
+            );
+            egui::ComboBox::from_id_salt("obj-op")
+                .selected_text(o.op.label())
+                .show_ui(ui, |ui| {
+                    for op in BoolOp::ALL {
+                        ui.selectable_value(&mut o.op, op, op.label());
+                    }
+                });
             ui.end_row();
             if o.op.smooth() {
-                widgets::slider_log(ui, "Blend", "Distance over which the object melts into the others (world units)", &mut o.smooth, 0.0001..=2.0, 0.1);
+                widgets::slider_log(
+                    ui,
+                    "Blend",
+                    "Distance over which the object melts into the others (world units)",
+                    &mut o.smooth,
+                    0.0001..=2.0,
+                    0.1,
+                );
             }
         });
         if widgets::section(ui, "Placement", false).open {
@@ -268,13 +357,28 @@ impl FormulasPanel {
                     );
                     widgets::label(ui, &format!("Spacing {axis}"), &tip);
                     ui.horizontal(|ui| {
-                        let r = ui.add(egui::DragValue::new(&mut o.repeat[k]).speed(0.01).range(0.0..=1.0e6).max_decimals(4)).on_hover_text(&tip);
+                        let r = ui
+                            .add(
+                                egui::DragValue::new(&mut o.repeat[k])
+                                    .speed(0.01)
+                                    .range(0.0..=1.0e6)
+                                    .max_decimals(4),
+                            )
+                            .on_hover_text(&tip);
                         if r.double_clicked() {
                             o.repeat[k] = 0.0;
                         }
                         if o.repeat[k] > 0.0 {
-                            let tip = "Copies on each side of the original (0: endless). Double click: 0";
-                            let r = ui.add(egui::DragValue::new(&mut o.repeat_limit[k]).speed(0.1).range(0..=10000).prefix("× ")).on_hover_text(tip);
+                            let tip =
+                                "Copies on each side of the original (0: endless). Double click: 0";
+                            let r = ui
+                                .add(
+                                    egui::DragValue::new(&mut o.repeat_limit[k])
+                                        .speed(0.1)
+                                        .range(0..=10000)
+                                        .prefix("× "),
+                                )
+                                .on_hover_text(tip);
                             if r.double_clicked() {
                                 o.repeat_limit[k] = 0;
                             }
@@ -290,7 +394,11 @@ impl FormulasPanel {
                     if let Primitive::Landscape { seed, .. } = p {
                         let seed = *seed;
                         widgets::grid(ui, "land-preset", |ui| {
-                            widgets::label(ui, "Preset", "Start settings for the relief and the colors (keeps the seed)");
+                            widgets::label(
+                                ui,
+                                "Preset",
+                                "Start settings for the relief and the colors (keeps the seed)",
+                            );
                             ui.menu_button("Choose…", |ui| {
                                 for pr in rmb_core::compose::LandscapePreset::ALL {
                                     if ui.button(pr.label()).on_hover_text(pr.hover()).clicked() {
@@ -314,17 +422,43 @@ impl FormulasPanel {
                 {
                     water_medium_params(ui, medium);
                 }
-                if matches!(p, Primitive::Seabed { .. }) && widgets::section(ui, "Plants", false).open {
-                    crate::plants_editor::plants_editor(ui, &mut o.plants, crate::plants_editor::Place::Seabed);
+                if matches!(p, Primitive::Seabed { .. })
+                    && widgets::section(ui, "Plants", false).open
+                {
+                    crate::plants_editor::plants_editor(
+                        ui,
+                        &mut o.plants,
+                        crate::plants_editor::Place::Seabed,
+                    );
                 }
-                if let Primitive::Landscape { sway_speed, phase, .. } = p
+                if let Primitive::Landscape {
+                    sway_speed, phase, ..
+                } = p
                     && widgets::section(ui, "Plants", false).open
                 {
                     widgets::grid(ui, "land-sway", |ui| {
-                        widgets::slider_log(ui, "Sway speed", "How fast the plants sway in the wind in animations", sway_speed, 0.0..=20.0, 1.0);
-                        widgets::slider(ui, "Sway time", "The moment of the swaying: another value shows the plants in another position in a still image (animations advance it)", phase, -1000.0..=1000.0, 0.0);
+                        widgets::slider_log(
+                            ui,
+                            "Sway speed",
+                            "How fast the plants sway in the wind in animations",
+                            sway_speed,
+                            0.0..=20.0,
+                            1.0,
+                        );
+                        widgets::slider(
+                            ui,
+                            "Sway time",
+                            "The moment of the swaying: another value shows the plants in another position in a still image (animations advance it)",
+                            phase,
+                            -1000.0..=1000.0,
+                            0.0,
+                        );
                     });
-                    crate::plants_editor::plants_editor(ui, &mut o.plants, crate::plants_editor::Place::Land);
+                    crate::plants_editor::plants_editor(
+                        ui,
+                        &mut o.plants,
+                        crate::plants_editor::Place::Land,
+                    );
                 }
             }
             Shape::Fractal(f) => {
@@ -338,7 +472,8 @@ impl FormulasPanel {
             }
             Shape::Model(m) => model_editor(ui, m),
         }
-        if rmb_core::plant_cover::can_carry(&o.shape) && widgets::section(ui, "Plants", false).open {
+        if rmb_core::plant_cover::can_carry(&o.shape) && widgets::section(ui, "Plants", false).open
+        {
             crate::plants_editor::cover_editor(ui, &mut o.cover, cover, "obj");
         }
         let patterns: &[Pattern] = match o.shape {
@@ -377,9 +512,20 @@ impl FormulasPanel {
             let selected = self.selected == i;
             let slot = &mut f.slots[i];
             let known = find(&slot.formula).is_some();
-            let fill = if selected { theme::SURFACE_HOVER } else { theme::SURFACE };
-            let frame = egui::Frame::new().fill(fill).corner_radius(8).inner_margin(egui::Margin::symmetric(8, 6));
-            let stroke = if selected { egui::Stroke::new(1.0, theme::ACCENT) } else { egui::Stroke::NONE };
+            let fill = if selected {
+                theme::SURFACE_HOVER
+            } else {
+                theme::SURFACE
+            };
+            let frame = egui::Frame::new()
+                .fill(fill)
+                .corner_radius(8)
+                .inner_margin(egui::Margin::symmetric(8, 6));
+            let stroke = if selected {
+                egui::Stroke::new(1.0, theme::ACCENT)
+            } else {
+                egui::Stroke::NONE
+            };
             let resp = frame.stroke(stroke).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let num = RichText::new(format!("{}", i + 1)).color(if slot.iterations == 0 { theme::TEXT_MUTED } else { theme::ACCENT }).strong();
@@ -459,7 +605,9 @@ impl FormulasPanel {
     }
 
     fn params(&mut self, ui: &mut Ui, f: &mut Fractal) {
-        let Some(slot) = f.slots.get_mut(self.selected) else { return };
+        let Some(slot) = f.slots.get_mut(self.selected) else {
+            return;
+        };
         let Some(fm) = find(&slot.formula) else {
             if widgets::section(ui, &slot.formula, false).open {
                 ui.label(RichText::new("This formula is not in the library. Mandelbulb3D formulas are added over time; you can also write your own (Help › Formulas).").color(theme::TEXT_MUTED));
@@ -467,13 +615,21 @@ impl FormulasPanel {
             return;
         };
         let def = &fm.def;
-        let sec = widgets::section(ui, &format!("{} · slot {}", def.name, self.selected + 1), true);
+        let sec = widgets::section(
+            ui,
+            &format!("{} · slot {}", def.name, self.selected + 1),
+            true,
+        );
         if sec.reset {
             slot.params.clear();
         }
         if sec.open {
             if !def.description.is_empty() {
-                ui.label(RichText::new(&def.description).size(theme::fs(11.5)).color(theme::TEXT_MUTED));
+                ui.label(
+                    RichText::new(&def.description)
+                        .size(theme::fs(11.5))
+                        .color(theme::TEXT_MUTED),
+                );
                 ui.add_space(4.0);
             }
             ui.horizontal(|ui| {
@@ -505,7 +661,12 @@ impl FormulasPanel {
                         }
                         ParamKind::Int => {
                             widgets::label(ui, &p.label, &tip);
-                            let r = ui.add(egui::DragValue::new(&mut v).speed(0.05).range(p.min..=p.max).fixed_decimals(0));
+                            let r = ui.add(
+                                egui::DragValue::new(&mut v)
+                                    .speed(0.05)
+                                    .range(p.min..=p.max)
+                                    .fixed_decimals(0),
+                            );
                             widgets::reset_on_double_click(r, &mut v, p.default);
                             v = v.round();
                             ui.end_row();
@@ -532,106 +693,262 @@ impl FormulasPanel {
 /// Mandelbulber's per-slot settings of the main fractal: iteration range, weight, adding the
 /// constant, escape test.
 fn slot_settings(ui: &mut Ui, slot: &mut Slot, index: usize) {
-    let sec = widgets::section(ui, &format!("Slot {} settings", index + 1), slot.has_extras());
+    let sec = widgets::section(
+        ui,
+        &format!("Slot {} settings", index + 1),
+        slot.has_extras(),
+    );
     if sec.reset {
-        let (formula, iterations, params) = (slot.formula.clone(), slot.iterations, slot.params.clone());
-        *slot = Slot { formula, iterations, params, ..Slot::default() };
+        let (formula, iterations, params) =
+            (slot.formula.clone(), slot.iterations, slot.params.clone());
+        *slot = Slot {
+            formula,
+            iterations,
+            params,
+            ..Slot::default()
+        };
     }
     if !sec.open {
         return;
     }
     widgets::grid(ui, "slot-settings", |ui| {
-        widgets::slider_u32(ui, "From iteration", "The slot runs only from this iteration on (0: from the start; transforms do not count). Before it the chain skips the slot (Mandelbulber's start iteration)", &mut slot.start, 0..=100, 0);
-        widgets::label(ui, "To iteration", "The slot runs only up to this iteration (inclusive); after it the chain skips the slot (Mandelbulber's stop iteration). Off: to the end");
+        widgets::slider_u32(
+            ui,
+            "From iteration",
+            "The slot runs only from this iteration on (0: from the start; transforms do not count). Before it the chain skips the slot (Mandelbulber's start iteration)",
+            &mut slot.start,
+            0..=100,
+            0,
+        );
+        widgets::label(
+            ui,
+            "To iteration",
+            "The slot runs only up to this iteration (inclusive); after it the chain skips the slot (Mandelbulber's stop iteration). Off: to the end",
+        );
         ui.horizontal(|ui| {
             let mut limited = slot.stop.is_some();
-            if ui.checkbox(&mut limited, "").on_hover_text("Limit the slot to a last iteration").changed() {
+            if ui
+                .checkbox(&mut limited, "")
+                .on_hover_text("Limit the slot to a last iteration")
+                .changed()
+            {
                 slot.stop = limited.then_some(slot.start.max(5));
             }
             if let Some(stop) = &mut slot.stop {
-                widgets::reset_on_double_click(ui.add(egui::DragValue::new(stop).range(0..=1000).speed(0.1)).on_hover_text("Last iteration of the slot. Double click: 5"), stop, 5);
+                widgets::reset_on_double_click(
+                    ui.add(egui::DragValue::new(stop).range(0..=1000).speed(0.1))
+                        .on_hover_text("Last iteration of the slot. Double click: 5"),
+                    stop,
+                    5,
+                );
             }
         });
         ui.end_row();
-        widgets::slider(ui, "Weight", "Share of the formula's result (Mandelbulber's formula weight): below 1 the point blends with where it was before the formula, for soft hybrids", &mut slot.weight, 0.0..=1.0, 1.0);
-        widgets::checkbox(ui, "Add C", "The formula adds the constant (the point's position, or the Julia constant). Off: it runs as if the constant were zero (Mandelbulber's \"don't add c\")", &mut slot.add_c);
-        widgets::checkbox(ui, "Escape test", "Test for escape after this slot. Off: points may grow past the bailout here and come back in later slots (Mandelbulber's \"check for bailout\")", &mut slot.check_bailout);
+        widgets::slider(
+            ui,
+            "Weight",
+            "Share of the formula's result (Mandelbulber's formula weight): below 1 the point blends with where it was before the formula, for soft hybrids",
+            &mut slot.weight,
+            0.0..=1.0,
+            1.0,
+        );
+        widgets::checkbox(
+            ui,
+            "Add C",
+            "The formula adds the constant (the point's position, or the Julia constant). Off: it runs as if the constant were zero (Mandelbulber's \"don't add c\")",
+            &mut slot.add_c,
+        );
+        widgets::checkbox(
+            ui,
+            "Escape test",
+            "Test for escape after this slot. Off: points may grow past the bailout here and come back in later slots (Mandelbulber's \"check for bailout\")",
+            &mut slot.check_bailout,
+        );
     });
 }
 
 /// Button with the formula name that opens a searchable list. Returns true if a formula was chosen.
-fn formula_picker(ui: &mut Ui, name: &mut String, search: &mut String, idx: usize, color: Color32) -> bool {
+fn formula_picker(
+    ui: &mut Ui,
+    name: &mut String,
+    search: &mut String,
+    idx: usize,
+    color: Color32,
+) -> bool {
     let mut chosen = false;
     let id = ui.id().with(("formula-picker", idx));
-    let btn = ui.add(egui::Button::new(RichText::new(format!("{name}  {}", icons::CARET_DOWN)).color(color)).frame(false)).on_hover_text(find(name).map(|f| f.def.description.clone()).unwrap_or_else(|| "Choose a formula".into()));
-    egui::Popup::from_toggle_button_response(&btn).id(id).width(300.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-        ui.set_min_width(300.0);
-        let r = ui.add(egui::TextEdit::singleline(search).hint_text(format!("{}  Search formulas", icons::MAGNIFYING_GLASS)).desired_width(f32::INFINITY));
-        if search.is_empty() {
-            r.request_focus();
-        }
-        ui.add_space(4.0);
-        let q = search.to_lowercase();
-        egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
-            let lib = library();
-            for cat in lib.categories() {
-                let items: Vec<_> = lib
-                    .all()
-                    .iter()
-                    .filter(|f| f.def.category == cat)
-                    .filter(|f| q.is_empty() || f.def.name.to_lowercase().contains(&q) || f.def.aliases.iter().any(|a| a.name.to_lowercase().contains(&q)) || f.def.description.to_lowercase().contains(&q))
-                    .collect();
-                if items.is_empty() {
-                    continue;
-                }
-                ui.label(RichText::new(cat.to_uppercase()).size(theme::fs(10.0)).color(theme::TEXT_MUTED).strong());
-                ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
-                    for f in items {
-                        let sel = f.def.name == *name;
-                        let r = ui.selectable_label(sel, &f.def.name).on_hover_text(&f.def.description);
-                        if r.clicked() {
-                            *name = f.def.name.clone();
-                            chosen = true;
-                            search.clear();
-                            ui.close();
+    let btn = ui
+        .add(
+            egui::Button::new(RichText::new(format!("{name}  {}", icons::CARET_DOWN)).color(color))
+                .frame(false),
+        )
+        .on_hover_text(
+            find(name)
+                .map(|f| f.def.description.clone())
+                .unwrap_or_else(|| "Choose a formula".into()),
+        );
+    egui::Popup::from_toggle_button_response(&btn)
+        .id(id)
+        .width(300.0)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_min_width(300.0);
+            let r = ui.add(
+                egui::TextEdit::singleline(search)
+                    .hint_text(format!("{}  Search formulas", icons::MAGNIFYING_GLASS))
+                    .desired_width(f32::INFINITY),
+            );
+            if search.is_empty() {
+                r.request_focus();
+            }
+            ui.add_space(4.0);
+            let q = search.to_lowercase();
+            egui::ScrollArea::vertical()
+                .max_height(420.0)
+                .show(ui, |ui| {
+                    let lib = library();
+                    for cat in lib.categories() {
+                        let items: Vec<_> = lib
+                            .all()
+                            .iter()
+                            .filter(|f| f.def.category == cat)
+                            .filter(|f| {
+                                q.is_empty()
+                                    || f.def.name.to_lowercase().contains(&q)
+                                    || f.def
+                                        .aliases
+                                        .iter()
+                                        .any(|a| a.name.to_lowercase().contains(&q))
+                                    || f.def.description.to_lowercase().contains(&q)
+                            })
+                            .collect();
+                        if items.is_empty() {
+                            continue;
                         }
+                        ui.label(
+                            RichText::new(cat.to_uppercase())
+                                .size(theme::fs(10.0))
+                                .color(theme::TEXT_MUTED)
+                                .strong(),
+                        );
+                        ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
+                            for f in items {
+                                let sel = f.def.name == *name;
+                                let r = ui
+                                    .selectable_label(sel, &f.def.name)
+                                    .on_hover_text(&f.def.description);
+                                if r.clicked() {
+                                    *name = f.def.name.clone();
+                                    chosen = true;
+                                    search.clear();
+                                    ui.close();
+                                }
+                            }
+                        });
+                        ui.add_space(4.0);
                     }
                 });
-                ui.add_space(4.0);
-            }
         });
-    });
     chosen
 }
 
 /// Position, rotation, scale and stretch of an object (`gizmos`: it has handles in the view)
 /// or the main fractal.
-fn placement(ui: &mut Ui, t: &mut Transform, cam: &rmb_core::scene::Camera, id: &str, gizmos: bool) {
-    let hint = |text: &str, handles: &str| if gizmos { format!("{text}; or {handles}") } else { text.to_string() };
+fn placement(
+    ui: &mut Ui,
+    t: &mut Transform,
+    cam: &rmb_core::scene::Camera,
+    id: &str,
+    gizmos: bool,
+) {
+    let hint = |text: &str, handles: &str| {
+        if gizmos {
+            format!("{text}; or {handles}")
+        } else {
+            text.to_string()
+        }
+    };
     widgets::grid(ui, id, |ui| {
         let speed = (t.position.length() * 0.002).max(1e-4);
-        widgets::drag(ui, "X", &hint("Position along the world x axis (red)", "drag the arrows in the view"), &mut t.position.x, speed, 0.0);
-        widgets::drag(ui, "Y", "Position along the world y axis (green)", &mut t.position.y, speed, 0.0);
-        widgets::drag(ui, "Z", "Position along the world z axis (blue, up)", &mut t.position.z, speed, 0.0);
+        widgets::drag(
+            ui,
+            "X",
+            &hint(
+                "Position along the world x axis (red)",
+                "drag the arrows in the view",
+            ),
+            &mut t.position.x,
+            speed,
+            0.0,
+        );
+        widgets::drag(
+            ui,
+            "Y",
+            "Position along the world y axis (green)",
+            &mut t.position.y,
+            speed,
+            0.0,
+        );
+        widgets::drag(
+            ui,
+            "Z",
+            "Position along the world z axis (blue, up)",
+            &mut t.position.z,
+            speed,
+            0.0,
+        );
         widgets::label(ui, "", "");
-        if ui.small_button("In front of the camera").on_hover_text("Moves it to the middle of the view").clicked() {
+        if ui
+            .small_button("In front of the camera")
+            .on_hover_text("Moves it to the middle of the view")
+            .clicked()
+        {
             t.position = cam.position + cam.forward * 2.0;
         }
         ui.end_row();
         for (k, axis) in ["Turn X", "Turn Y", "Turn Z"].iter().enumerate() {
-            let tip = hint("Rotation in degrees (about x, then y, then z)", "drag the rings in the view (Rotate in the toolbar)") + ". Double click: 0";
+            let tip = hint(
+                "Rotation in degrees (about x, then y, then z)",
+                "drag the rings in the view (Rotate in the toolbar)",
+            ) + ". Double click: 0";
             widgets::label(ui, axis, &tip);
-            let r = ui.add(egui::DragValue::new(&mut t.rotation[k]).speed(0.5).max_decimals(2).suffix("°")).on_hover_text(&tip);
+            let r = ui
+                .add(
+                    egui::DragValue::new(&mut t.rotation[k])
+                        .speed(0.5)
+                        .max_decimals(2)
+                        .suffix("°"),
+                )
+                .on_hover_text(&tip);
             if r.double_clicked() {
                 t.rotation[k] = 0.0;
             }
             ui.end_row();
         }
-        widgets::slider_log(ui, "Scale", &hint("Size as a whole", "drag its center in the view (Scale in the toolbar)"), &mut t.scale, 0.0001..=100.0, 1.0);
+        widgets::slider_log(
+            ui,
+            "Scale",
+            &hint(
+                "Size as a whole",
+                "drag its center in the view (Scale in the toolbar)",
+            ),
+            &mut t.scale,
+            0.0001..=100.0,
+            1.0,
+        );
         for (k, axis) in ["Stretch X", "Stretch Y", "Stretch Z"].iter().enumerate() {
-            let tip = hint("Extra size along its own axis (1: none)", "drag the axis handles in the view (Scale in the toolbar)") + ". Double click: 1";
+            let tip = hint(
+                "Extra size along its own axis (1: none)",
+                "drag the axis handles in the view (Scale in the toolbar)",
+            ) + ". Double click: 1";
             widgets::label(ui, axis, &tip);
-            let r = ui.add(egui::DragValue::new(&mut t.stretch[k]).speed(0.005).max_decimals(3)).on_hover_text(&tip);
+            let r = ui
+                .add(
+                    egui::DragValue::new(&mut t.stretch[k])
+                        .speed(0.005)
+                        .max_decimals(3),
+                )
+                .on_hover_text(&tip);
             if r.double_clicked() {
                 t.stretch[k] = 1.0;
             }
@@ -643,14 +960,21 @@ fn placement(ui: &mut Ui, t: &mut Transform, cam: &rmb_core::scene::Camera, id: 
 
 /// A new primitive object at `at` (planes and water at the ground below it).
 fn primitive_object(p: Primitive, at: rmb_core::V3) -> SceneObject {
-    let mut material = ObjectMaterial { color_scale: 1.0, repeat: false, ..Default::default() };
+    let mut material = ObjectMaterial {
+        color_scale: 1.0,
+        repeat: false,
+        ..Default::default()
+    };
     let mut pos = at;
     match p {
         Primitive::Plane => {
             pos = rmb_core::v3(0.0, 0.0, -1.2);
             material.pattern = Pattern::Checker;
             material.pattern_size = 0.5;
-            material.gradient = vec![rmb_core::scene::ColorStop::new(0.0, [0.8, 0.8, 0.78]), rmb_core::scene::ColorStop::new(1.0, [0.12, 0.12, 0.15])];
+            material.gradient = vec![
+                rmb_core::scene::ColorStop::new(0.0, [0.8, 0.8, 0.78]),
+                rmb_core::scene::ColorStop::new(1.0, [0.12, 0.12, 0.15]),
+            ];
         }
         Primitive::Seabed { .. } => {
             pos = rmb_core::v3(0.0, 0.0, -2.5);
@@ -666,108 +990,594 @@ fn primitive_object(p: Primitive, at: rmb_core::V3) -> SceneObject {
         }
         Primitive::Water { .. } => {
             pos = rmb_core::v3(0.0, 0.0, -1.0);
-            material.gradient = vec![rmb_core::scene::ColorStop::new(0.0, [0.0, 0.04, 0.09]), rmb_core::scene::ColorStop::new(1.0, [0.02, 0.1, 0.16])];
+            material.gradient = vec![
+                rmb_core::scene::ColorStop::new(0.0, [0.0, 0.04, 0.09]),
+                rmb_core::scene::ColorStop::new(1.0, [0.02, 0.1, 0.16]),
+            ];
         }
         _ => {}
     }
-    SceneObject { name: p.name().into(), shape: Shape::Primitive(p), transform: Transform { position: pos, ..Default::default() }, material, ..Default::default() }
+    SceneObject {
+        name: p.name().into(),
+        shape: Shape::Primitive(p),
+        transform: Transform {
+            position: pos,
+            ..Default::default()
+        },
+        material,
+        ..Default::default()
+    }
 }
 
 /// The size parameters of a primitive.
 fn primitive_params(ui: &mut Ui, p: &mut Primitive) {
     if matches!(p, Primitive::Plane) {
-        ui.add(egui::Label::new(RichText::new("The ground: everything below it is solid. Turn it for walls.").color(theme::TEXT_MUTED)).wrap());
+        ui.add(
+            egui::Label::new(
+                RichText::new("The ground: everything below it is solid. Turn it for walls.")
+                    .color(theme::TEXT_MUTED),
+            )
+            .wrap(),
+        );
         return;
     }
     widgets::grid(ui, "prim", |ui| match p {
         Primitive::Plane => {}
         Primitive::Box { size, rounding } => {
             for (k, n) in ["Width", "Depth", "Height"].iter().enumerate() {
-                widgets::slider_log(ui, n, "Size of the box (before the object's scale)", &mut size[k], 0.001..=100.0, 1.0);
+                widgets::slider_log(
+                    ui,
+                    n,
+                    "Size of the box (before the object's scale)",
+                    &mut size[k],
+                    0.001..=100.0,
+                    1.0,
+                );
             }
-            widgets::slider_log(ui, "Rounding", "Radius of the rounded edges", rounding, 0.0..=10.0, 0.0);
+            widgets::slider_log(
+                ui,
+                "Rounding",
+                "Radius of the rounded edges",
+                rounding,
+                0.0..=10.0,
+                0.0,
+            );
         }
         Primitive::Sphere { radius } => {
-            widgets::slider_log(ui, "Radius", "Radius of the sphere", radius, 0.001..=100.0, 0.5);
+            widgets::slider_log(
+                ui,
+                "Radius",
+                "Radius of the sphere",
+                radius,
+                0.001..=100.0,
+                0.5,
+            );
         }
-        Primitive::Cylinder { radius, height, rounding } => {
-            widgets::slider_log(ui, "Radius", "Radius of the cylinder", radius, 0.001..=100.0, 0.3);
-            widgets::slider_log(ui, "Height", "Height of the cylinder (along its z axis)", height, 0.001..=100.0, 1.0);
-            widgets::slider_log(ui, "Rounding", "Radius of the rounded edges", rounding, 0.0..=10.0, 0.0);
+        Primitive::Cylinder {
+            radius,
+            height,
+            rounding,
+        } => {
+            widgets::slider_log(
+                ui,
+                "Radius",
+                "Radius of the cylinder",
+                radius,
+                0.001..=100.0,
+                0.3,
+            );
+            widgets::slider_log(
+                ui,
+                "Height",
+                "Height of the cylinder (along its z axis)",
+                height,
+                0.001..=100.0,
+                1.0,
+            );
+            widgets::slider_log(
+                ui,
+                "Rounding",
+                "Radius of the rounded edges",
+                rounding,
+                0.0..=10.0,
+                0.0,
+            );
         }
         Primitive::Torus { major, minor } => {
-            widgets::slider_log(ui, "Ring radius", "Radius of the ring", major, 0.001..=100.0, 0.6);
-            widgets::slider_log(ui, "Thickness", "Radius of the tube", minor, 0.001..=100.0, 0.15);
+            widgets::slider_log(
+                ui,
+                "Ring radius",
+                "Radius of the ring",
+                major,
+                0.001..=100.0,
+                0.6,
+            );
+            widgets::slider_log(
+                ui,
+                "Thickness",
+                "Radius of the tube",
+                minor,
+                0.001..=100.0,
+                0.15,
+            );
         }
         Primitive::Capsule { radius, height } => {
-            widgets::slider_log(ui, "Radius", "Radius of the capsule", radius, 0.001..=100.0, 0.25);
-            widgets::slider_log(ui, "Height", "Length from end to end, the round ends included (along its z axis)", height, 0.001..=100.0, 1.0);
+            widgets::slider_log(
+                ui,
+                "Radius",
+                "Radius of the capsule",
+                radius,
+                0.001..=100.0,
+                0.25,
+            );
+            widgets::slider_log(
+                ui,
+                "Height",
+                "Length from end to end, the round ends included (along its z axis)",
+                height,
+                0.001..=100.0,
+                1.0,
+            );
         }
-        Primitive::Cone { bottom, top, height } => {
-            widgets::slider_log(ui, "Bottom radius", "Radius at the bottom", bottom, 0.0..=100.0, 0.4);
-            widgets::slider_log(ui, "Top radius", "Radius at the top (0: pointed)", top, 0.0..=100.0, 0.0);
-            widgets::slider_log(ui, "Height", "Height of the cone (along its z axis)", height, 0.001..=100.0, 1.0);
+        Primitive::Cone {
+            bottom,
+            top,
+            height,
+        } => {
+            widgets::slider_log(
+                ui,
+                "Bottom radius",
+                "Radius at the bottom",
+                bottom,
+                0.0..=100.0,
+                0.4,
+            );
+            widgets::slider_log(
+                ui,
+                "Top radius",
+                "Radius at the top (0: pointed)",
+                top,
+                0.0..=100.0,
+                0.0,
+            );
+            widgets::slider_log(
+                ui,
+                "Height",
+                "Height of the cone (along its z axis)",
+                height,
+                0.001..=100.0,
+                1.0,
+            );
         }
         Primitive::HexPrism { radius, height } => {
-            widgets::slider_log(ui, "Radius", "Distance from the axis to the middle of a side", radius, 0.001..=100.0, 0.4);
-            widgets::slider_log(ui, "Height", "Height of the prism (along its z axis)", height, 0.001..=100.0, 1.0);
+            widgets::slider_log(
+                ui,
+                "Radius",
+                "Distance from the axis to the middle of a side",
+                radius,
+                0.001..=100.0,
+                0.4,
+            );
+            widgets::slider_log(
+                ui,
+                "Height",
+                "Height of the prism (along its z axis)",
+                height,
+                0.001..=100.0,
+                1.0,
+            );
         }
-        Primitive::Seabed { hills, hill_size, ripples, ripple_length, angle, rocks, rock_size, pebbles, seaweed, weed_height, sway, sway_speed, phase } => {
-            widgets::slider_log(ui, "Hills", "Height of the hills (up and down from the object's height)", hills, 0.0..=10.0, 0.25);
-            widgets::slider_log(ui, "Hill size", "How far apart the largest hills are", hill_size, 0.01..=100.0, 2.5);
-            widgets::slider_log(ui, "Ripples", "Height of the sand ripples", ripples, 0.0..=1.0, 0.015);
-            widgets::slider_log(ui, "Ripple length", "Distance between the sand ripples", ripple_length, 0.001..=10.0, 0.12);
-            widgets::slider(ui, "Ripple direction", "Direction (degrees) across which the ripples run; match the water's wave direction for a natural look", angle, -180.0..=180.0, 0.0);
-            widgets::slider(ui, "Rocks", "Rocks on the ground, partly buried, with bumps (0 = none, 1 = many). Colored by the pattern 'Sand, stones, seaweed'", rocks, 0.0..=1.0, 0.35);
-            widgets::slider_log(ui, "Rock size", "Size of the largest rocks (the pebbles are an eighth of it)", rock_size, 0.001..=100.0, 0.25);
-            widgets::slider(ui, "Pebbles", "Small, flat stones (0 = none, 1 = many)", pebbles, 0.0..=1.0, 0.5);
-            widgets::slider(ui, "Seaweed", "Blades of seaweed growing in meadows (0 = none, 1 = dense). Rendering near the ground gets slower with seaweed", seaweed, 0.0..=1.0, 0.4);
-            widgets::slider_log(ui, "Seaweed height", "Height of the tallest seaweed", weed_height, 0.001..=100.0, 0.4);
-            widgets::slider(ui, "Sway", "How far the seaweed leans and sways in the current (0 = still, 1 = strongly)", sway, 0.0..=1.0, 0.5);
-            widgets::slider_log(ui, "Sway speed", "How fast the seaweed sways in animations", sway_speed, 0.0..=20.0, 1.0);
-            widgets::slider(ui, "Sway time", "The moment of the swaying: another value shows the seaweed in another position in a still image (animations advance it)", phase, -1000.0..=1000.0, 0.0);
+        Primitive::Seabed {
+            hills,
+            hill_size,
+            ripples,
+            ripple_length,
+            angle,
+            rocks,
+            rock_size,
+            pebbles,
+            seaweed,
+            weed_height,
+            sway,
+            sway_speed,
+            phase,
+        } => {
+            widgets::slider_log(
+                ui,
+                "Hills",
+                "Height of the hills (up and down from the object's height)",
+                hills,
+                0.0..=10.0,
+                0.25,
+            );
+            widgets::slider_log(
+                ui,
+                "Hill size",
+                "How far apart the largest hills are",
+                hill_size,
+                0.01..=100.0,
+                2.5,
+            );
+            widgets::slider_log(
+                ui,
+                "Ripples",
+                "Height of the sand ripples",
+                ripples,
+                0.0..=1.0,
+                0.015,
+            );
+            widgets::slider_log(
+                ui,
+                "Ripple length",
+                "Distance between the sand ripples",
+                ripple_length,
+                0.001..=10.0,
+                0.12,
+            );
+            widgets::slider(
+                ui,
+                "Ripple direction",
+                "Direction (degrees) across which the ripples run; match the water's wave direction for a natural look",
+                angle,
+                -180.0..=180.0,
+                0.0,
+            );
+            widgets::slider(
+                ui,
+                "Rocks",
+                "Rocks on the ground, partly buried, with bumps (0 = none, 1 = many). Colored by the pattern 'Sand, stones, seaweed'",
+                rocks,
+                0.0..=1.0,
+                0.35,
+            );
+            widgets::slider_log(
+                ui,
+                "Rock size",
+                "Size of the largest rocks (the pebbles are an eighth of it)",
+                rock_size,
+                0.001..=100.0,
+                0.25,
+            );
+            widgets::slider(
+                ui,
+                "Pebbles",
+                "Small, flat stones (0 = none, 1 = many)",
+                pebbles,
+                0.0..=1.0,
+                0.5,
+            );
+            widgets::slider(
+                ui,
+                "Seaweed",
+                "Blades of seaweed growing in meadows (0 = none, 1 = dense). Rendering near the ground gets slower with seaweed",
+                seaweed,
+                0.0..=1.0,
+                0.4,
+            );
+            widgets::slider_log(
+                ui,
+                "Seaweed height",
+                "Height of the tallest seaweed",
+                weed_height,
+                0.001..=100.0,
+                0.4,
+            );
+            widgets::slider(
+                ui,
+                "Sway",
+                "How far the seaweed leans and sways in the current (0 = still, 1 = strongly)",
+                sway,
+                0.0..=1.0,
+                0.5,
+            );
+            widgets::slider_log(
+                ui,
+                "Sway speed",
+                "How fast the seaweed sways in animations",
+                sway_speed,
+                0.0..=20.0,
+                1.0,
+            );
+            widgets::slider(
+                ui,
+                "Sway time",
+                "The moment of the swaying: another value shows the seaweed in another position in a still image (animations advance it)",
+                phase,
+                -1000.0..=1000.0,
+                0.0,
+            );
         }
-        Primitive::Landscape { height, size, detail, erosion, ridges, warp, seed, sea_level, sand, snow_line, rock_slope, snow, island, coast, terraces, terrace_sharpness, .. } => {
-            widgets::slider_log(ui, "Height", "Height of the highest mountains above the lowest valleys (before the object's scale)", height, 0.0..=100.0, 2.2);
-            widgets::slider_log(ui, "Size", "How wide the largest mountains and valleys are", size, 0.01..=1000.0, 5.0);
-            widgets::slider(ui, "Detail", "Layers of finer and finer bumps (3 = smooth shapes, 10 = rough down to small stones). More cost a little speed", detail, 3.0..=10.0, 8.0);
-            widgets::slider(ui, "Erosion", "Eroded look: smooth valley floors, sharp slopes and gullies where the land is steep (0 = plain noise)", erosion, 0.0..=1.0, 0.7);
-            widgets::slider(ui, "Ridges", "Sharp crests instead of round tops (0 = round hills, 1 = knife-edge ridges)", ridges, 0.0..=1.0, 0.35);
-            widgets::slider(ui, "Warp", "Bends the mountains sideways into winding, flowing shapes", warp, 0.0..=1.0, 0.3);
-            widgets::slider_log(ui, "Terraces", "Height of terrace steps (0 = none): flat shelves with steep risers, like mesas and canyon walls", terraces, 0.0..=100.0, 0.0);
+        Primitive::Landscape {
+            height,
+            size,
+            detail,
+            erosion,
+            ridges,
+            warp,
+            seed,
+            sea_level,
+            sand,
+            snow_line,
+            rock_slope,
+            snow,
+            island,
+            coast,
+            terraces,
+            terrace_sharpness,
+            ..
+        } => {
+            widgets::slider_log(
+                ui,
+                "Height",
+                "Height of the highest mountains above the lowest valleys (before the object's scale)",
+                height,
+                0.0..=100.0,
+                2.2,
+            );
+            widgets::slider_log(
+                ui,
+                "Size",
+                "How wide the largest mountains and valleys are",
+                size,
+                0.01..=1000.0,
+                5.0,
+            );
+            widgets::slider(
+                ui,
+                "Detail",
+                "Layers of finer and finer bumps (3 = smooth shapes, 10 = rough down to small stones). More cost a little speed",
+                detail,
+                3.0..=10.0,
+                8.0,
+            );
+            widgets::slider(
+                ui,
+                "Erosion",
+                "Eroded look: smooth valley floors, sharp slopes and gullies where the land is steep (0 = plain noise)",
+                erosion,
+                0.0..=1.0,
+                0.7,
+            );
+            widgets::slider(
+                ui,
+                "Ridges",
+                "Sharp crests instead of round tops (0 = round hills, 1 = knife-edge ridges)",
+                ridges,
+                0.0..=1.0,
+                0.35,
+            );
+            widgets::slider(
+                ui,
+                "Warp",
+                "Bends the mountains sideways into winding, flowing shapes",
+                warp,
+                0.0..=1.0,
+                0.3,
+            );
+            widgets::slider_log(
+                ui,
+                "Terraces",
+                "Height of terrace steps (0 = none): flat shelves with steep risers, like mesas and canyon walls",
+                terraces,
+                0.0..=100.0,
+                0.0,
+            );
             if *terraces > 0.0 {
-                widgets::slider(ui, "Terrace sharpness", "How steep the risers between the shelves are (0 = soft steps, 1 = cliffs)", terrace_sharpness, 0.0..=1.0, 0.7);
+                widgets::slider(
+                    ui,
+                    "Terrace sharpness",
+                    "How steep the risers between the shelves are (0 = soft steps, 1 = cliffs)",
+                    terrace_sharpness,
+                    0.0..=1.0,
+                    0.7,
+                );
             }
-            widgets::slider(ui, "Seed", "Another number gives another landscape with the same character", seed, 0.0..=100.0, 0.0);
+            widgets::slider(
+                ui,
+                "Seed",
+                "Another number gives another landscape with the same character",
+                seed,
+                0.0..=100.0,
+                0.0,
+            );
             *seed = seed.round();
-            widgets::slider(ui, "Sea level", "Height of the sea for the colors: sand along it, the sea floor below it. With water in the scene the water's level is used instead", sea_level, -100.0..=100.0, 0.2);
-            widgets::slider_log(ui, "Sand", "How high the sand reaches above the sea level (beaches; deserts with large values)", sand, 0.0..=100.0, 0.05);
-            widgets::slider(ui, "Snow line", "Height above which snow lies on flat enough ground (raise it above the peaks for none)", snow_line, -100.0..=100.0, 1.35);
-            widgets::slider(ui, "Snow", "How steep the snow holds: 0 = no snow, 1 = up to steep slopes", snow, 0.0..=1.0, 0.5);
-            widgets::slider(ui, "Rock slope", "Slope (height per distance) above which bare rock shows instead of grass, sand or snow; lower values give more rock", rock_slope, 0.05..=3.0, 0.55);
-            widgets::slider_log(ui, "Island radius", "Island mode: beyond this distance from the object's center the land sinks below the sea level, so the landscape becomes an island (0 = endless land)", island, 0.0..=1000.0, 0.0);
+            widgets::slider(
+                ui,
+                "Sea level",
+                "Height of the sea for the colors: sand along it, the sea floor below it. With water in the scene the water's level is used instead",
+                sea_level,
+                -100.0..=100.0,
+                0.2,
+            );
+            widgets::slider_log(
+                ui,
+                "Sand",
+                "How high the sand reaches above the sea level (beaches; deserts with large values)",
+                sand,
+                0.0..=100.0,
+                0.05,
+            );
+            widgets::slider(
+                ui,
+                "Snow line",
+                "Height above which snow lies on flat enough ground (raise it above the peaks for none)",
+                snow_line,
+                -100.0..=100.0,
+                1.35,
+            );
+            widgets::slider(
+                ui,
+                "Snow",
+                "How steep the snow holds: 0 = no snow, 1 = up to steep slopes",
+                snow,
+                0.0..=1.0,
+                0.5,
+            );
+            widgets::slider(
+                ui,
+                "Rock slope",
+                "Slope (height per distance) above which bare rock shows instead of grass, sand or snow; lower values give more rock",
+                rock_slope,
+                0.05..=3.0,
+                0.55,
+            );
+            widgets::slider_log(
+                ui,
+                "Island radius",
+                "Island mode: beyond this distance from the object's center the land sinks below the sea level, so the landscape becomes an island (0 = endless land)",
+                island,
+                0.0..=1000.0,
+                0.0,
+            );
             if *island > 0.0 {
-                widgets::slider_log(ui, "Coast width", "Width of the island's coast where the land sinks into the sea (jagged by noise)", coast, 0.01..=100.0, 1.5);
+                widgets::slider_log(
+                    ui,
+                    "Coast width",
+                    "Width of the island's coast where the land sinks into the sea (jagged by noise)",
+                    coast,
+                    0.01..=100.0,
+                    1.5,
+                );
             }
         }
         Primitive::TriPrism { side, height } => {
-            widgets::slider_log(ui, "Side", "Side length of the triangle", side, 0.001..=100.0, 0.8);
-            widgets::slider_log(ui, "Height", "Height of the prism (along its z axis)", height, 0.001..=100.0, 1.0);
+            widgets::slider_log(
+                ui,
+                "Side",
+                "Side length of the triangle",
+                side,
+                0.001..=100.0,
+                0.8,
+            );
+            widgets::slider_log(
+                ui,
+                "Height",
+                "Height of the prism (along its z axis)",
+                height,
+                0.001..=100.0,
+                1.0,
+            );
         }
-        Primitive::Water { amplitude, wavelength, phase, angle, choppy, detail, foam, reflect, speed, shore, spray, drop_size, drop_variation, .. } => {
-            widgets::slider_log(ui, "Wave height", "Height of the largest waves", amplitude, 0.0..=10.0, 0.08);
-            widgets::slider_log(ui, "Wave length", "Length of the largest waves (across the wind they are a bit shorter)", wavelength, 0.001..=100.0, 1.0);
-            widgets::slider(ui, "Choppiness", "Shape of the crests: 0 = round swell, 1 = like the sea, 2 = very choppy", choppy, 0.0..=2.0, 1.0);
-            widgets::slider(ui, "Detail", "Number of waves, from long swells to small ripples: more give a richer sea (and cost speed)", detail, 4.0..=64.0, 32.0);
-            widgets::slider(ui, "Direction", "Wind direction in degrees: the waves are longer along it", angle, -180.0..=180.0, 0.0);
-            widgets::slider(ui, "Foam", "White, broken foam on the highest crests, streaked along the wind", foam, 0.0..=1.0, 0.3);
-            widgets::slider(ui, "Shore waves", "Waves running in toward the other objects of the scene and breaking on them, with foam along the coast; objects just below the surface act as shallows (0 = none, 2 = strong surf)", shore, 0.0..=2.0, 1.0);
-            widgets::slider(ui, "Spray", "Drops splashing up where the waves break on the objects and flying in arcs, nearby drops drifting together (0 = none, 2 = high, wide splashes; needs shore waves)", spray, 0.0..=2.0, 1.0);
-            widgets::slider(ui, "Drop size", "Size of the spray drops (1 = normal; larger drops are fewer)", drop_size, 0.2..=3.0, 1.0);
-            widgets::slider(ui, "Drop size variation", "How much the drop sizes differ: 0 = all alike, 1 = from tiny to full size", drop_variation, 0.0..=1.0, 0.5);
-            widgets::slider(ui, "Reflection", "How strongly the water reflects the sky and the scene (1 = like water: weak looking straight down, a mirror at grazing angles). Works without the material's Reflection", reflect, 0.0..=2.0, 1.0);
-            widgets::slider(ui, "Speed", "How fast the waves move in animations (per second; 0 = still); long waves run faster than ripples, like on the sea", speed, 0.0..=5.0, 1.0);
-            widgets::slider(ui, "Time", "The moment of the waves: change it to pick another wave pattern in a still image (animations add Speed per second)", phase, -100.0..=100.0, 0.0);
+        Primitive::Water {
+            amplitude,
+            wavelength,
+            phase,
+            angle,
+            choppy,
+            detail,
+            foam,
+            reflect,
+            speed,
+            shore,
+            spray,
+            drop_size,
+            drop_variation,
+            ..
+        } => {
+            widgets::slider_log(
+                ui,
+                "Wave height",
+                "Height of the largest waves",
+                amplitude,
+                0.0..=10.0,
+                0.08,
+            );
+            widgets::slider_log(
+                ui,
+                "Wave length",
+                "Length of the largest waves (across the wind they are a bit shorter)",
+                wavelength,
+                0.001..=100.0,
+                1.0,
+            );
+            widgets::slider(
+                ui,
+                "Choppiness",
+                "Shape of the crests: 0 = round swell, 1 = like the sea, 2 = very choppy",
+                choppy,
+                0.0..=2.0,
+                1.0,
+            );
+            widgets::slider(
+                ui,
+                "Detail",
+                "Number of waves, from long swells to small ripples: more give a richer sea (and cost speed)",
+                detail,
+                4.0..=64.0,
+                32.0,
+            );
+            widgets::slider(
+                ui,
+                "Direction",
+                "Wind direction in degrees: the waves are longer along it",
+                angle,
+                -180.0..=180.0,
+                0.0,
+            );
+            widgets::slider(
+                ui,
+                "Foam",
+                "White, broken foam on the highest crests, streaked along the wind",
+                foam,
+                0.0..=1.0,
+                0.3,
+            );
+            widgets::slider(
+                ui,
+                "Shore waves",
+                "Waves running in toward the other objects of the scene and breaking on them, with foam along the coast; objects just below the surface act as shallows (0 = none, 2 = strong surf)",
+                shore,
+                0.0..=2.0,
+                1.0,
+            );
+            widgets::slider(
+                ui,
+                "Spray",
+                "White water bursting up where the waves hit the objects: plumes that fan out in jets, drift with the wind and thin out, with fine drops glinting around them (0 = none, 2 = high, wide bursts; needs shore waves). Lit by the sky and the first directional light, with its shadow",
+                spray,
+                0.0..=2.0,
+                1.0,
+            );
+            widgets::slider(
+                ui,
+                "Drop size",
+                "Size of the spray drops (1 = normal); above 1 the plumes also stand farther apart",
+                drop_size,
+                0.2..=3.0,
+                1.0,
+            );
+            widgets::slider(
+                ui,
+                "Drop size variation",
+                "How much the drop sizes differ: 0 = all alike, 1 = mostly tiny with a few full-size ones",
+                drop_variation,
+                0.0..=1.0,
+                0.5,
+            );
+            widgets::slider(
+                ui,
+                "Reflection",
+                "How strongly the water reflects the sky and the scene (1 = like water: weak looking straight down, a mirror at grazing angles). Works without the material's Reflection",
+                reflect,
+                0.0..=2.0,
+                1.0,
+            );
+            widgets::slider(
+                ui,
+                "Speed",
+                "How fast the waves move in animations (per second; 0 = still); long waves run faster than ripples, like on the sea",
+                speed,
+                0.0..=5.0,
+                1.0,
+            );
+            widgets::slider(
+                ui,
+                "Time",
+                "The moment of the waves: change it to pick another wave pattern in a still image (animations add Speed per second)",
+                phase,
+                -100.0..=100.0,
+                0.0,
+            );
         }
     });
 }
@@ -776,44 +1586,224 @@ fn primitive_params(ui: &mut Ui, p: &mut Primitive) {
 fn water_medium_params(ui: &mut Ui, m: &mut rmb_core::compose::WaterMedium) {
     let d = rmb_core::compose::WaterMedium::default();
     widgets::grid(ui, "water-medium", |ui| {
-        widgets::checkbox(ui, "See-through", "Rays pass through the surface and bend (refraction), the camera can dive below it, and everything in the water fades into its color with distance and depth. Off: opaque, reflecting water. Only the first see-through water of a scene is a medium", &mut m.see_through);
+        widgets::checkbox(
+            ui,
+            "See-through",
+            "Rays pass through the surface and bend (refraction), the camera can dive below it, and everything in the water fades into its color with distance and depth. Off: opaque, reflecting water. Only the first see-through water of a scene is a medium",
+            &mut m.see_through,
+        );
         if !m.see_through {
             return;
         }
-        widgets::slider(ui, "Refraction index", "How much rays bend at the surface (water 1.33; 1 = not at all). From below, beyond the critical angle the surface becomes a mirror", &mut m.ior, 1.0..=2.0, d.ior);
-        widgets::color(ui, "Water color", "Color of deep water near the surface: what distant things fade into (darker and bluer with depth)", &mut m.color);
-        widgets::color(ui, "Filter color", "Color white light keeps after the visibility distance in the water: darker channels fade faster (in real water red goes first, then green)", &mut m.filter);
-        widgets::slider_log(ui, "Visibility", "Distance (scene units) after which light is filtered down to the filter color", &mut m.visibility, 0.01..=1000.0, d.visibility);
-        widgets::slider(ui, "Murkiness", "Fading of all colors alike, like floating particles: 0 = clear, 1 = murky", &mut m.murk, 0.0..=2.0, d.murk);
-        widgets::slider(ui, "Depth darkening", "How much the light from above weakens with depth (1 = as much as the view through the water; 0 = equally bright at every depth)", &mut m.depth_dark, 0.0..=3.0, d.depth_dark);
-        widgets::slider(ui, "Caustics", "Light focused by the waves into moving bright lines on everything under the water: fractals, objects, the ground (0 = none, 1 = natural, 2 = strong). Also shapes the light rays", &mut m.caustics, 0.0..=2.0, d.caustics);
-        widgets::slider(ui, "Caustic sharpness", "0 = soft, wide patches; 1 = fine, sharp lines (follow smaller waves; can flicker in animations)", &mut m.caustic_sharpness, 0.0..=1.0, d.caustic_sharpness);
-        widgets::slider(ui, "Light rays", "Sunlight scattered in the water: shafts from the waves and shadows of the objects in the water, brightest looking toward the light (0 = none). Costs a shadow ray per sample", &mut m.light_rays, 0.0..=3.0, d.light_rays);
-        widgets::slider(ui, "Bubbles", "Air bubbles rising in the water, clear with a bright rim and the sun as a glint (0 = none, 1 = many)", &mut m.bubbles, 0.0..=1.0, d.bubbles);
-        widgets::slider_log(ui, "Bubble size", "Size of the largest bubbles (scene units)", &mut m.bubble_size, 0.0005..=1.0, d.bubble_size);
-        widgets::slider(ui, "Bubble rim", "Width of the bubbles' silvery rim (0: none, 1: physical — seen from the water an air bubble mirrors everything over its outer quarter, which looks like a thick outline at small sizes)", &mut m.bubble_rim, 0.0..=1.0, d.bubble_rim);
-        widgets::slider_log(ui, "Bubble speed", "How fast the bubbles rise in animations (scene units per second)", &mut m.bubble_speed, 0.0..=10.0, d.bubble_speed);
-        widgets::label(ui, "Bubbles from", "Everywhere: spread evenly through the water. Vents and sources: in winding plumes that rise from random vents on the ground and from the objects marked as bubble sources");
-        egui::ComboBox::from_id_salt("bubble-source").selected_text(m.bubble_source.label()).show_ui(ui, |ui| {
-            for s in rmb_core::compose::BubbleSource::ALL {
-                ui.selectable_value(&mut m.bubble_source, s, s.label());
-            }
-        });
+        widgets::slider(
+            ui,
+            "Refraction index",
+            "How much rays bend at the surface (water 1.33; 1 = not at all). From below, beyond the critical angle the surface becomes a mirror",
+            &mut m.ior,
+            1.0..=2.0,
+            d.ior,
+        );
+        widgets::color(
+            ui,
+            "Water color",
+            "Color of deep water near the surface: what distant things fade into (darker and bluer with depth)",
+            &mut m.color,
+        );
+        widgets::color(
+            ui,
+            "Filter color",
+            "Color white light keeps after the visibility distance in the water: darker channels fade faster (in real water red goes first, then green)",
+            &mut m.filter,
+        );
+        widgets::slider_log(
+            ui,
+            "Visibility",
+            "Distance (scene units) after which light is filtered down to the filter color",
+            &mut m.visibility,
+            0.01..=1000.0,
+            d.visibility,
+        );
+        widgets::slider(
+            ui,
+            "Murkiness",
+            "Fading of all colors alike, like floating particles: 0 = clear, 1 = murky",
+            &mut m.murk,
+            0.0..=2.0,
+            d.murk,
+        );
+        widgets::slider(
+            ui,
+            "Depth darkening",
+            "How much the light from above weakens with depth (1 = as much as the view through the water; 0 = equally bright at every depth)",
+            &mut m.depth_dark,
+            0.0..=3.0,
+            d.depth_dark,
+        );
+        widgets::slider(
+            ui,
+            "Caustics",
+            "Light focused by the waves into moving bright lines on everything under the water: fractals, objects, the ground (0 = none, 1 = natural, 2 = strong). Also shapes the light rays",
+            &mut m.caustics,
+            0.0..=2.0,
+            d.caustics,
+        );
+        widgets::slider(
+            ui,
+            "Caustic sharpness",
+            "0 = soft, wide patches; 1 = fine, sharp lines (follow smaller waves; can flicker in animations)",
+            &mut m.caustic_sharpness,
+            0.0..=1.0,
+            d.caustic_sharpness,
+        );
+        widgets::slider(
+            ui,
+            "Light rays",
+            "Sunlight scattered in the water: shafts from the waves and shadows of the objects in the water, brightest looking toward the light (0 = none). Costs a shadow ray per sample",
+            &mut m.light_rays,
+            0.0..=3.0,
+            d.light_rays,
+        );
+        widgets::slider(
+            ui,
+            "Bubbles",
+            "Air bubbles rising in the water, clear with a bright rim and the sun as a glint (0 = none, 1 = many)",
+            &mut m.bubbles,
+            0.0..=1.0,
+            d.bubbles,
+        );
+        widgets::slider_log(
+            ui,
+            "Bubble size",
+            "Size of the largest bubbles (scene units)",
+            &mut m.bubble_size,
+            0.0005..=1.0,
+            d.bubble_size,
+        );
+        widgets::slider(
+            ui,
+            "Bubble rim",
+            "Width of the bubbles' silvery rim (0: none, 1: physical — seen from the water an air bubble mirrors everything over its outer quarter, which looks like a thick outline at small sizes)",
+            &mut m.bubble_rim,
+            0.0..=1.0,
+            d.bubble_rim,
+        );
+        widgets::slider_log(
+            ui,
+            "Bubble speed",
+            "How fast the bubbles rise in animations (scene units per second)",
+            &mut m.bubble_speed,
+            0.0..=10.0,
+            d.bubble_speed,
+        );
+        widgets::label(
+            ui,
+            "Bubbles from",
+            "Everywhere: spread evenly through the water. Vents and sources: in winding plumes that rise from random vents on the ground and from the objects marked as bubble sources",
+        );
+        egui::ComboBox::from_id_salt("bubble-source")
+            .selected_text(m.bubble_source.label())
+            .show_ui(ui, |ui| {
+                for s in rmb_core::compose::BubbleSource::ALL {
+                    ui.selectable_value(&mut m.bubble_source, s, s.label());
+                }
+            });
         ui.end_row();
         if m.bubble_source == rmb_core::compose::BubbleSource::Vents {
-            widgets::slider_log(ui, "Vent spacing", "Mean distance between the random vents (scene units; 0 = none, only the objects marked as bubble sources). The plumes rise from where they meet the ground", &mut m.vent_spacing, 0.0..=100.0, d.vent_spacing);
-            widgets::slider_log(ui, "Plume width", "Width of a bubble plume (scene units)", &mut m.plume_width, 0.001..=10.0, d.plume_width);
+            widgets::slider_log(
+                ui,
+                "Vent spacing",
+                "Mean distance between the random vents (scene units; 0 = none, only the objects marked as bubble sources). The plumes rise from where they meet the ground",
+                &mut m.vent_spacing,
+                0.0..=100.0,
+                d.vent_spacing,
+            );
+            widgets::slider_log(
+                ui,
+                "Plume width",
+                "Width of a bubble plume (scene units)",
+                &mut m.plume_width,
+                0.001..=10.0,
+                d.plume_width,
+            );
         }
-        widgets::slider(ui, "Particles", "Tiny floating particles that catch the light (0 = none, 1 = many); they need many samples to look smooth", &mut m.particles, 0.0..=1.0, d.particles);
-        widgets::slider_log(ui, "Particle size", "Size of the particles (scene units)", &mut m.particle_size, 0.0001..=0.1, d.particle_size);
-        widgets::slider(ui, "Time", "The moment of the bubbles and particles: another value shows them elsewhere in a still image (animations add one per second)", &mut m.time, -1000.0..=1000.0, 0.0);
-        widgets::slider_log(ui, "Lens size", "Size of the camera's front glass (scene units): with the camera at the surface, the water line crosses the glass and the picture splits into the views above and below the water, with a dark line where the water clings to the glass (0 = no split)", &mut m.lens, 0.0..=10.0, d.lens);
-        widgets::checkbox(ui, "Flat lens", "The camera's front glass is flat, like most underwater cameras: rays bend where they leave it into the water, so everything under the water looks 1.33 times larger (and the half below the waterline is magnified). Off: a dome glass (no bending)", &mut m.flat_lens);
-        widgets::slider(ui, "Lens drops", "Water drops on the camera's glass after it comes out of the water (and a few from spray near a shore); each shows the view upside down, they run down the glass and dry up (0 = none, 1 = many)", &mut m.lens_drops, 0.0..=1.0, d.lens_drops);
-        widgets::slider(ui, "Drop trails", "Wet streaks the drops leave above them as they run down the glass: they smear the view a little and catch some light (0 = none). They grow with the way the drop came", &mut m.drop_trails, 0.0..=1.0, d.drop_trails);
-        widgets::slider(ui, "Drying time", "Seconds the lens drops take to dry up after the camera left the water (they shrink and vanish one by one)", &mut m.dry_time, 0.1..=60.0, d.dry_time);
-        widgets::slider(ui, "Wet lens", "How wet the glass is in still images (0 = dry, 1 = just out of the water). Animations and the preview add the drops from the camera's path by themselves", &mut m.lens_wet, 0.0..=1.0, d.lens_wet);
-        widgets::slider(ui, "Drop focus", "0 = soft, blurred blobs (drops on a camera lens are out of focus); 1 = sharp drops with dark rims and highlights, like rain on a window in focus", &mut m.drop_focus, 0.0..=1.0, d.drop_focus);
+        widgets::slider(
+            ui,
+            "Particles",
+            "Tiny floating particles that catch the light (0 = none, 1 = many); they need many samples to look smooth",
+            &mut m.particles,
+            0.0..=1.0,
+            d.particles,
+        );
+        widgets::slider_log(
+            ui,
+            "Particle size",
+            "Size of the particles (scene units)",
+            &mut m.particle_size,
+            0.0001..=0.1,
+            d.particle_size,
+        );
+        widgets::slider(
+            ui,
+            "Time",
+            "The moment of the bubbles and particles: another value shows them elsewhere in a still image (animations add one per second)",
+            &mut m.time,
+            -1000.0..=1000.0,
+            0.0,
+        );
+        widgets::slider_log(
+            ui,
+            "Lens size",
+            "Size of the camera's front glass (scene units): with the camera at the surface, the water line crosses the glass and the picture splits into the views above and below the water, with a dark line where the water clings to the glass (0 = no split)",
+            &mut m.lens,
+            0.0..=10.0,
+            d.lens,
+        );
+        widgets::checkbox(
+            ui,
+            "Flat lens",
+            "The camera's front glass is flat, like most underwater cameras: rays bend where they leave it into the water, so everything under the water looks 1.33 times larger (and the half below the waterline is magnified). Off: a dome glass (no bending)",
+            &mut m.flat_lens,
+        );
+        widgets::slider(
+            ui,
+            "Lens drops",
+            "Water drops on the camera's glass after it comes out of the water (and a few from spray near a shore); each shows the view upside down, they run down the glass and dry up (0 = none, 1 = many)",
+            &mut m.lens_drops,
+            0.0..=1.0,
+            d.lens_drops,
+        );
+        widgets::slider(
+            ui,
+            "Drop trails",
+            "Wet streaks the drops leave above them as they run down the glass: they smear the view a little and catch some light (0 = none). They grow with the way the drop came",
+            &mut m.drop_trails,
+            0.0..=1.0,
+            d.drop_trails,
+        );
+        widgets::slider(
+            ui,
+            "Drying time",
+            "Seconds the lens drops take to dry up after the camera left the water (they shrink and vanish one by one)",
+            &mut m.dry_time,
+            0.1..=60.0,
+            d.dry_time,
+        );
+        widgets::slider(
+            ui,
+            "Wet lens",
+            "How wet the glass is in still images (0 = dry, 1 = just out of the water). Animations and the preview add the drops from the camera's path by themselves",
+            &mut m.lens_wet,
+            0.0..=1.0,
+            d.lens_wet,
+        );
+        widgets::slider(
+            ui,
+            "Drop focus",
+            "0 = soft, blurred blobs (drops on a camera lens are out of focus); 1 = sharp drops with dark rims and highlights, like rain on a window in focus",
+            &mut m.drop_focus,
+            0.0..=1.0,
+            d.drop_focus,
+        );
     });
 }
 
@@ -823,7 +1813,8 @@ fn water_medium_params(ui: &mut Ui, m: &mut rmb_core::compose::WaterMedium) {
 fn object_material(ui: &mut Ui, m: &mut ObjectMaterial, patterns: &[Pattern], glass: bool) {
     let primitive = !patterns.is_empty();
     if widgets::section(ui, "Material", false).open {
-        ui.checkbox(&mut m.own, "Own colors").on_hover_text("Off: the object uses the main fractal's colors (Color tab)");
+        ui.checkbox(&mut m.own, "Own colors")
+            .on_hover_text("Off: the object uses the main fractal's colors (Color tab)");
         if !m.own {
             return;
         }
@@ -831,29 +1822,74 @@ fn object_material(ui: &mut Ui, m: &mut ObjectMaterial, patterns: &[Pattern], gl
         crate::inspector::bands_editor(ui, &m.gradient, &mut m.bands, m.repeat, "object");
         widgets::grid(ui, "obj-mat", |ui| {
             if primitive {
-                widgets::label(ui, "Pattern", "How the shape picks its colors from the gradient");
-                egui::ComboBox::from_id_salt("obj-pattern").selected_text(m.pattern.label()).show_ui(ui, |ui| {
-                    for &p in patterns {
-                        ui.selectable_value(&mut m.pattern, p, p.label());
-                    }
-                });
+                widgets::label(
+                    ui,
+                    "Pattern",
+                    "How the shape picks its colors from the gradient",
+                );
+                egui::ComboBox::from_id_salt("obj-pattern")
+                    .selected_text(m.pattern.label())
+                    .show_ui(ui, |ui| {
+                        for &p in patterns {
+                            ui.selectable_value(&mut m.pattern, p, p.label());
+                        }
+                    });
                 ui.end_row();
                 if !matches!(m.pattern, Pattern::Solid | Pattern::Model) {
-                    widgets::slider_log(ui, "Pattern size", "Size of the checker cells, or the height / distance per gradient length", &mut m.pattern_size, 0.001..=100.0, 1.0);
+                    widgets::slider_log(
+                        ui,
+                        "Pattern size",
+                        "Size of the checker cells, or the height / distance per gradient length",
+                        &mut m.pattern_size,
+                        0.001..=100.0,
+                        1.0,
+                    );
                 }
             } else {
-                widgets::label(ui, "Color by", "Which value of the orbit picks the gradient color (the position modes and MB3D's 2nd choice use the settings of the main material, Color tab)");
-                egui::ComboBox::from_id_salt("obj-color-mode").selected_text(m.color_mode.label()).show_ui(ui, |ui| {
-                    for c in ColorMode::ALL {
-                        ui.selectable_value(&mut m.color_mode, c, c.label());
-                    }
-                });
+                widgets::label(
+                    ui,
+                    "Color by",
+                    "Which value of the orbit picks the gradient color (the position modes and MB3D's 2nd choice use the settings of the main material, Color tab)",
+                );
+                egui::ComboBox::from_id_salt("obj-color-mode")
+                    .selected_text(m.color_mode.label())
+                    .show_ui(ui, |ui| {
+                        for c in ColorMode::ALL {
+                            ui.selectable_value(&mut m.color_mode, c, c.label());
+                        }
+                    });
                 ui.end_row();
             }
-            widgets::slider_log(ui, "Scale", "How fast the colors change with the value", &mut m.color_scale, -10.0..=10.0, if primitive { 1.0 } else { 0.15 });
-            widgets::slider(ui, "Offset", "Shifts the gradient (with a solid pattern: picks the color)", &mut m.color_offset, -5.0..=5.0, 0.0);
-            widgets::drag(ui, "Rotation", "Animation: the gradient (with its glow bands) turns by this many gradient lengths per second (palette rotation; 0 = off)", &mut m.rotation, 0.005, 0.0);
-            widgets::checkbox(ui, "Repeat", "Repeat the gradient (else clamp at its ends)", &mut m.repeat);
+            widgets::slider_log(
+                ui,
+                "Scale",
+                "How fast the colors change with the value",
+                &mut m.color_scale,
+                -10.0..=10.0,
+                if primitive { 1.0 } else { 0.15 },
+            );
+            widgets::slider(
+                ui,
+                "Offset",
+                "Shifts the gradient (with a solid pattern: picks the color)",
+                &mut m.color_offset,
+                -5.0..=5.0,
+                0.0,
+            );
+            widgets::drag(
+                ui,
+                "Rotation",
+                "Animation: the gradient (with its glow bands) turns by this many gradient lengths per second (palette rotation; 0 = off)",
+                &mut m.rotation,
+                0.005,
+                0.0,
+            );
+            widgets::checkbox(
+                ui,
+                "Repeat",
+                "Repeat the gradient (else clamp at its ends)",
+                &mut m.repeat,
+            );
         });
         crate::layers::layers_editor(ui, &mut m.layers, "object");
     }
@@ -864,12 +1900,24 @@ const MODEL_FILES: [&str; 6] = ["obj", "stl", "ply", "gltf", "glb", "fbx"];
 
 /// A new object for the model file `p`, placed at `pos`.
 fn model_object(p: &std::path::Path, pos: rmb_core::V3) -> SceneObject {
-    let name = p.file_stem().map_or_else(|| "Model".to_string(), |s| s.to_string_lossy().into_owned());
+    let name = p
+        .file_stem()
+        .map_or_else(|| "Model".to_string(), |s| s.to_string_lossy().into_owned());
     SceneObject {
         name,
-        shape: Shape::Model(ModelRef { path: p.display().to_string(), ..Default::default() }),
-        transform: Transform { position: pos, scale: 0.5, ..Default::default() },
-        material: ObjectMaterial { pattern: Pattern::Model, ..Default::default() },
+        shape: Shape::Model(ModelRef {
+            path: p.display().to_string(),
+            ..Default::default()
+        }),
+        transform: Transform {
+            position: pos,
+            scale: 0.5,
+            ..Default::default()
+        },
+        material: ObjectMaterial {
+            pattern: Pattern::Model,
+            ..Default::default()
+        },
         ..Default::default()
     }
 }
@@ -879,14 +1927,21 @@ fn model_editor(ui: &mut Ui, m: &mut ModelRef) {
     use rmb_core::mesh::{Status, UpAxis};
     if widgets::section(ui, "3D model", false).open {
         ui.horizontal(|ui| {
-            if ui.button("Change…").on_hover_text("Pick another model file").clicked()
-                && let Some(p) = crate::prefs::dialog(crate::prefs::Folder::Models).add_filter("3D model", &MODEL_FILES).pick_file()
+            if ui
+                .button("Change…")
+                .on_hover_text("Pick another model file")
+                .clicked()
+                && let Some(p) = crate::prefs::dialog(crate::prefs::Folder::Models)
+                    .add_filter("3D model", &MODEL_FILES)
+                    .pick_file()
             {
                 m.path = p.display().to_string();
                 m.materials.clear();
                 m.auto_assigned = false;
             }
-            let name = std::path::Path::new(&m.path).file_name().map_or_else(|| m.path.clone(), |f| f.to_string_lossy().into_owned());
+            let name = std::path::Path::new(&m.path)
+                .file_name()
+                .map_or_else(|| m.path.clone(), |f| f.to_string_lossy().into_owned());
             ui.label(name).on_hover_text(m.path.clone());
         });
         match rmb_core::mesh::request(&m.path, &m.options) {
@@ -895,7 +1950,8 @@ fn model_editor(ui: &mut Ui, m: &mut ModelRef) {
                     .on_hover_text("The grid gives the distance away from the model; near its surface the triangles themselves are used, so detail stays sharp at any distance");
             }
             Status::Baking(p) => {
-                ui.add(egui::ProgressBar::new(p).show_percentage().text("Baking…")).on_hover_text("Turning the model into a distance grid (it appears when done)");
+                ui.add(egui::ProgressBar::new(p).show_percentage().text("Baking…"))
+                    .on_hover_text("Turning the model into a distance grid (it appears when done)");
             }
             Status::Failed(e) => {
                 ui.label(RichText::new(e).size(theme::fs(11.0)).color(theme::WARN));
@@ -903,24 +1959,45 @@ fn model_editor(ui: &mut Ui, m: &mut ModelRef) {
         }
         let o = &mut m.options;
         widgets::grid(ui, "model", |ui| {
-            widgets::label(ui, "Resolution", "Grid points along the longest side of the distance grid used away from the surface. Higher makes rendering faster near complex models but bakes longer and needs more memory (256: about 32 MB)");
-            egui::ComboBox::from_id_salt("model-res").selected_text(o.resolution.to_string()).show_ui(ui, |ui| {
-                for r in [64, 96, 128, 192, 256] {
-                    ui.selectable_value(&mut o.resolution, r, r.to_string());
-                }
-            });
+            widgets::label(
+                ui,
+                "Resolution",
+                "Grid points along the longest side of the distance grid used away from the surface. Higher makes rendering faster near complex models but bakes longer and needs more memory (256: about 32 MB)",
+            );
+            egui::ComboBox::from_id_salt("model-res")
+                .selected_text(o.resolution.to_string())
+                .show_ui(ui, |ui| {
+                    for r in [64, 96, 128, 192, 256] {
+                        ui.selectable_value(&mut o.resolution, r, r.to_string());
+                    }
+                });
             ui.end_row();
-            widgets::label(ui, "Up axis", "Which axis of the file points up. Auto: Y for glTF and OBJ (Blender's export default), Z for STL and PLY");
-            egui::ComboBox::from_id_salt("model-up").selected_text(format!("{:?}", o.up_axis)).show_ui(ui, |ui| {
-                for a in [UpAxis::Auto, UpAxis::Y, UpAxis::Z] {
-                    ui.selectable_value(&mut o.up_axis, a, format!("{a:?}"));
-                }
-            });
+            widgets::label(
+                ui,
+                "Up axis",
+                "Which axis of the file points up. Auto: Y for glTF and OBJ (Blender's export default), Z for STL and PLY",
+            );
+            egui::ComboBox::from_id_salt("model-up")
+                .selected_text(format!("{:?}", o.up_axis))
+                .show_ui(ui, |ui| {
+                    for a in [UpAxis::Auto, UpAxis::Y, UpAxis::Z] {
+                        ui.selectable_value(&mut o.up_axis, a, format!("{a:?}"));
+                    }
+                });
             ui.end_row();
-            widgets::checkbox(ui, "Keep file units", "Off: the model is centered and sized to 2 units (then scaled by the placement). On: the file's own coordinates", &mut o.keep_units);
+            widgets::checkbox(
+                ui,
+                "Keep file units",
+                "Off: the model is centered and sized to 2 units (then scaled by the placement). On: the file's own coordinates",
+                &mut o.keep_units,
+            );
         });
         if o.resolution > 192 {
-            ui.label(RichText::new("High resolutions take a few seconds to bake.").size(theme::fs(11.0)).color(theme::TEXT_MUTED));
+            ui.label(
+                RichText::new("High resolutions take a few seconds to bake.")
+                    .size(theme::fs(11.0))
+                    .color(theme::TEXT_MUTED),
+            );
         }
         if let Status::Ready(v) = rmb_core::mesh::request(&m.path, &m.options) {
             materials_editor(ui, m, &v.materials);
@@ -931,7 +2008,9 @@ fn model_editor(ui: &mut Ui, m: &mut ModelRef) {
 /// Assigns the images near each newly baked model to its materials by name (once per model).
 fn auto_assign_textures(scene: &mut Scene) {
     for o in &mut scene.objects {
-        let Shape::Model(m) = &mut o.shape else { continue };
+        let Shape::Model(m) = &mut o.shape else {
+            continue;
+        };
         if m.auto_assigned {
             continue;
         }
@@ -944,11 +2023,17 @@ fn auto_assign_textures(scene: &mut Scene) {
 }
 
 /// The override of material `name` (created if missing).
-fn material_override<'a>(list: &'a mut Vec<MaterialOverride>, name: &str) -> &'a mut MaterialOverride {
+fn material_override<'a>(
+    list: &'a mut Vec<MaterialOverride>,
+    name: &str,
+) -> &'a mut MaterialOverride {
     let i = match list.iter().position(|o| o.name == name) {
         Some(i) => i,
         None => {
-            list.push(MaterialOverride { name: name.to_string(), ..Default::default() });
+            list.push(MaterialOverride {
+                name: name.to_string(),
+                ..Default::default()
+            });
             list.len() - 1
         }
     };
@@ -957,12 +2042,22 @@ fn material_override<'a>(list: &'a mut Vec<MaterialOverride>, name: &str) -> &'a
 
 /// The file name of an image path for display.
 fn short_name(p: &str) -> String {
-    std::path::Path::new(p).file_name().map_or_else(|| p.to_string(), |f| f.to_string_lossy().into_owned())
+    std::path::Path::new(p)
+        .file_name()
+        .map_or_else(|| p.to_string(), |f| f.to_string_lossy().into_owned())
 }
 
 /// Picks an image for a material: from the file, none, an image near the model or any file.
 /// `value`: None = the file's own, Some("") = none, else the image.
-fn image_combo(ui: &mut Ui, id: &str, model: &str, file: &str, images: &[std::path::PathBuf], value: &mut Option<String>, tip: &str) {
+fn image_combo(
+    ui: &mut Ui,
+    id: &str,
+    model: &str,
+    file: &str,
+    images: &[std::path::PathBuf],
+    value: &mut Option<String>,
+    tip: &str,
+) {
     let text = match value.as_deref() {
         None if file.is_empty() => "None".to_string(),
         None => format!("{} (file)", short_name(file)),
@@ -974,7 +2069,11 @@ fn image_combo(ui: &mut Ui, id: &str, model: &str, file: &str, images: &[std::pa
         .selected_text(text)
         .show_ui(ui, |ui| {
             if !file.is_empty() {
-                ui.selectable_value(value, None, format!("{} (from the model file)", short_name(file)));
+                ui.selectable_value(
+                    value,
+                    None,
+                    format!("{} (from the model file)", short_name(file)),
+                );
             }
             ui.selectable_value(value, Some(String::new()), "None");
             ui.separator();
@@ -985,8 +2084,13 @@ fn image_combo(ui: &mut Ui, id: &str, model: &str, file: &str, images: &[std::pa
                     *value = Some(name);
                 }
             }
-            if ui.button("Browse…").on_hover_text("Pick any image file").clicked()
-                && let Some(p) = crate::prefs::dialog(crate::prefs::Folder::Textures).add_filter("Image", &rmb_core::mesh::IMAGE_EXTENSIONS).pick_file()
+            if ui
+                .button("Browse…")
+                .on_hover_text("Pick any image file")
+                .clicked()
+                && let Some(p) = crate::prefs::dialog(crate::prefs::Folder::Textures)
+                    .add_filter("Image", &rmb_core::mesh::IMAGE_EXTENSIONS)
+                    .pick_file()
             {
                 *value = Some(rmb_core::mesh::image_name(model, &p));
             }
@@ -1003,12 +2107,17 @@ fn materials_editor(ui: &mut Ui, m: &mut ModelRef, mats: &[rmb_core::mesh::MeshM
     if widgets::section(ui, "Materials", false).open {
         let id = ui.id().with(("model-materials", &m.path));
         let mut filter: String = ui.data_mut(|d| d.get_temp(id.with("filter")).unwrap_or_default());
-        let mut bulk: [f32; 3] = ui.data_mut(|d| d.get_temp(id.with("bulk")).unwrap_or([0.05, 0.12, 0.45]));
-        let images: std::sync::Arc<Vec<std::path::PathBuf>> = ui.data_mut(|d| d.get_temp(id.with("images"))).unwrap_or_else(|| {
-            let list = std::sync::Arc::new(rmb_core::mesh::nearby_images(std::path::Path::new(&m.path)));
-            ui.data_mut(|d| d.insert_temp(id.with("images"), list.clone()));
-            list
-        });
+        let mut bulk: [f32; 3] =
+            ui.data_mut(|d| d.get_temp(id.with("bulk")).unwrap_or([0.05, 0.12, 0.45]));
+        let images: std::sync::Arc<Vec<std::path::PathBuf>> = ui
+            .data_mut(|d| d.get_temp(id.with("images")))
+            .unwrap_or_else(|| {
+                let list = std::sync::Arc::new(rmb_core::mesh::nearby_images(
+                    std::path::Path::new(&m.path),
+                ));
+                ui.data_mut(|d| d.insert_temp(id.with("images"), list.clone()));
+                list
+            });
         ui.horizontal(|ui| {
             ui.add(egui::TextEdit::singleline(&mut filter).hint_text("Filter").desired_width(110.0)).on_hover_text("Show only the materials whose name contains this text");
             if ui.button("Auto-assign").on_hover_text("Assign the images near the model file to the materials by name (replaces the image choices, keeps the colors)").clicked() {
@@ -1035,7 +2144,10 @@ fn materials_editor(ui: &mut Ui, m: &mut ModelRef, mats: &[rmb_core::mesh::MeshM
             }
         });
         let needle = filter.to_lowercase();
-        let shown: Vec<&rmb_core::mesh::MeshMaterial> = mats.iter().filter(|mm| needle.is_empty() || mm.name.to_lowercase().contains(&needle)).collect();
+        let shown: Vec<&rmb_core::mesh::MeshMaterial> = mats
+            .iter()
+            .filter(|mm| needle.is_empty() || mm.name.to_lowercase().contains(&needle))
+            .collect();
         ui.horizontal(|ui| {
             widgets::color_button(ui, &mut bulk).on_hover_text("Color for 'Color all shown'");
             if ui.button(format!("Color all shown ({})", shown.len())).on_hover_text("Gives every material in the list below this color (use the filter to pick them)").clicked() {
@@ -1044,7 +2156,8 @@ fn materials_editor(ui: &mut Ui, m: &mut ModelRef, mats: &[rmb_core::mesh::MeshM
                 }
             }
         });
-        let mut open: Option<String> = ui.data_mut(|d| d.get_temp(id.with("open")).unwrap_or_default());
+        let mut open: Option<String> =
+            ui.data_mut(|d| d.get_temp(id.with("open")).unwrap_or_default());
         egui::ScrollArea::vertical().id_salt(id.with("scroll")).min_scrolled_height(320.0).max_height(360.0).show(ui, |ui| {
             for mm in &shown {
                 let o = material_override(&mut m.materials, &mm.name);
@@ -1143,22 +2256,66 @@ fn iteration(ui: &mut Ui, f: &mut Fractal, main: bool) {
     if sec.reset {
         let slots = std::mem::take(&mut f.slots);
         let (repeat, transform) = (f.repeat_from, f.transform.clone());
-        *f = Fractal { slots, repeat_from: repeat, transform, ..d.clone() };
+        *f = Fractal {
+            slots,
+            repeat_from: repeat,
+            transform,
+            ..d.clone()
+        };
     }
     if sec.open {
         widgets::grid(ui, "iteration", |ui| {
-            widgets::slider_u32(ui, "Max iterations", "Iterations per point, all slots together. More iterations give finer detail (and slower rendering).", &mut f.max_iterations, 1..=100, d.max_iterations);
-            widgets::slider_log(ui, "Bailout", "Escape radius: a point escapes when its distance from the origin exceeds this.", &mut f.bailout, 1.0..=1024.0, d.bailout);
-            widgets::label(ui, "Distance", "How the distance to the surface is estimated. Auto picks the formula's analytic estimate; numeric is slower but works for every hybrid.");
-            egui::ComboBox::from_id_salt("de-mode").selected_text(f.de_mode.label()).show_ui(ui, |ui| {
-                for m in DeMode::ALL {
-                    ui.selectable_value(&mut f.de_mode, m, m.label());
-                }
-            });
+            widgets::slider_u32(
+                ui,
+                "Max iterations",
+                "Iterations per point, all slots together. More iterations give finer detail (and slower rendering).",
+                &mut f.max_iterations,
+                1..=100,
+                d.max_iterations,
+            );
+            widgets::slider_log(
+                ui,
+                "Bailout",
+                "Escape radius: a point escapes when its distance from the origin exceeds this.",
+                &mut f.bailout,
+                1.0..=1024.0,
+                d.bailout,
+            );
+            widgets::label(
+                ui,
+                "Distance",
+                "How the distance to the surface is estimated. Auto picks the formula's analytic estimate; numeric is slower but works for every hybrid.",
+            );
+            egui::ComboBox::from_id_salt("de-mode")
+                .selected_text(f.de_mode.label())
+                .show_ui(ui, |ui| {
+                    for m in DeMode::ALL {
+                        ui.selectable_value(&mut f.de_mode, m, m.label());
+                    }
+                });
             ui.end_row();
-            widgets::slider(ui, "DE scale", "Multiplies the distance estimate. Lower it if the surface shows holes or noise (overstepping).", &mut f.de_scale, 0.05..=2.0, d.de_scale);
-            widgets::slider(ui, "W slice", "Start value of the 4th dimension (4D formulas).", &mut f.w_slice, -2.0..=2.0, d.w_slice);
-            widgets::checkbox(ui, "Julia", "Use a fixed constant c for every point instead of the point's position.", &mut f.julia);
+            widgets::slider(
+                ui,
+                "DE scale",
+                "Multiplies the distance estimate. Lower it if the surface shows holes or noise (overstepping).",
+                &mut f.de_scale,
+                0.05..=2.0,
+                d.de_scale,
+            );
+            widgets::slider(
+                ui,
+                "W slice",
+                "Start value of the 4th dimension (4D formulas).",
+                &mut f.w_slice,
+                -2.0..=2.0,
+                d.w_slice,
+            );
+            widgets::checkbox(
+                ui,
+                "Julia",
+                "Use a fixed constant c for every point instead of the point's position.",
+                &mut f.julia,
+            );
             if main {
                 widgets::checkbox(
                     ui,
@@ -1168,13 +2325,23 @@ fn iteration(ui: &mut Ui, f: &mut Fractal, main: bool) {
                 );
             }
             if f.julia {
-                for (k, n) in ["Julia X", "Julia Y", "Julia Z", "Julia W"].iter().enumerate() {
+                for (k, n) in ["Julia X", "Julia Y", "Julia Z", "Julia W"]
+                    .iter()
+                    .enumerate()
+                {
                     widgets::drag(ui, n, "Julia constant", &mut f.julia_c[k], 0.002, 0.0);
                 }
             }
             if main {
                 for (k, n) in ["Rotate XW", "Rotate YW", "Rotate ZW"].iter().enumerate() {
-                    widgets::slider(ui, n, "Rotates the start point into the 4th dimension (formulas that use w)", &mut f.rotation_4d[k], -180.0..=180.0, 0.0);
+                    widgets::slider(
+                        ui,
+                        n,
+                        "Rotates the start point into the 4th dimension (formulas that use w)",
+                        &mut f.rotation_4d[k],
+                        -180.0..=180.0,
+                        0.0,
+                    );
                 }
                 widgets::slider_u32(
                     ui,
@@ -1184,8 +2351,18 @@ fn iteration(ui: &mut Ui, f: &mut Fractal, main: bool) {
                     0..=50,
                     d.min_iterations,
                 );
-                for (k, n) in ["C factor X", "C factor Y", "C factor Z"].iter().enumerate() {
-                    widgets::slider(ui, n, "Multiplies the constant (the point's position, or the Julia constant) per axis before the formulas add it (Mandelbulber's constant factor)", &mut f.c_factor[k], -2.0..=2.0, 1.0);
+                for (k, n) in ["C factor X", "C factor Y", "C factor Z"]
+                    .iter()
+                    .enumerate()
+                {
+                    widgets::slider(
+                        ui,
+                        n,
+                        "Multiplies the constant (the point's position, or the Julia constant) per axis before the formulas add it (Mandelbulber's constant factor)",
+                        &mut f.c_factor[k],
+                        -2.0..=2.0,
+                        1.0,
+                    );
                 }
             }
         });
@@ -1208,8 +2385,22 @@ fn combine(ui: &mut Ui, f: &mut Fractal) {
         }
         if let Some(w) = f.blend.as_mut() {
             widgets::grid(ui, "blend", |ui| {
-                widgets::slider(ui, "Weight 1", "Share of slot 1", &mut w[0], -1.0..=2.0, 0.5);
-                widgets::slider(ui, "Weight 2", "Share of slot 2", &mut w[1], -1.0..=2.0, 0.5);
+                widgets::slider(
+                    ui,
+                    "Weight 1",
+                    "Share of slot 1",
+                    &mut w[0],
+                    -1.0..=2.0,
+                    0.5,
+                );
+                widgets::slider(
+                    ui,
+                    "Weight 2",
+                    "Share of slot 2",
+                    &mut w[1],
+                    -1.0..=2.0,
+                    0.5,
+                );
             });
             if f.slots.len() < 2 {
                 ui.label(RichText::new("Needs at least two slots.").color(theme::WARN));
@@ -1238,31 +2429,62 @@ fn combine(ui: &mut Ui, f: &mut Fractal) {
         let d = rmb_core::scene::DeCombine::default();
         widgets::grid(ui, "combine", |ui| {
             widgets::label(ui, "Combine", "How the two estimates are combined");
-            egui::ComboBox::from_id_salt("combine-mode").selected_text(c.mode.label()).show_ui(ui, |ui| {
-                for m in rmb_core::scene::CombineMode::ALL {
-                    ui.selectable_value(&mut c.mode, m, m.label());
-                }
-            });
+            egui::ComboBox::from_id_salt("combine-mode")
+                .selected_text(c.mode.label())
+                .show_ui(ui, |ui| {
+                    for m in rmb_core::scene::CombineMode::ALL {
+                        ui.selectable_value(&mut c.mode, m, m.label());
+                    }
+                });
             ui.end_row();
             widgets::label(ui, "Chain 2 from", "First slot of the second chain");
-            egui::ComboBox::from_id_salt("combine-start").width(80.0).selected_text(format!("Slot {}", c.start + 1)).show_ui(ui, |ui| {
-                for i in 1..n {
-                    ui.selectable_value(&mut c.start, i, format!("Slot {}", i + 1));
-                }
-            });
+            egui::ComboBox::from_id_salt("combine-start")
+                .width(80.0)
+                .selected_text(format!("Slot {}", c.start + 1))
+                .show_ui(ui, |ui| {
+                    for i in 1..n {
+                        ui.selectable_value(&mut c.start, i, format!("Slot {}", i + 1));
+                    }
+                });
             ui.end_row();
             c.start = c.start.clamp(1, n - 1);
-            widgets::label(ui, "Repeat from", "The second chain continues with this slot after its last one");
-            egui::ComboBox::from_id_salt("combine-repeat").width(80.0).selected_text(format!("Slot {}", c.repeat_from.max(c.start) + 1)).show_ui(ui, |ui| {
-                for i in c.start..n {
-                    ui.selectable_value(&mut c.repeat_from, i, format!("Slot {}", i + 1));
-                }
-            });
+            widgets::label(
+                ui,
+                "Repeat from",
+                "The second chain continues with this slot after its last one",
+            );
+            egui::ComboBox::from_id_salt("combine-repeat")
+                .width(80.0)
+                .selected_text(format!("Slot {}", c.repeat_from.max(c.start) + 1))
+                .show_ui(ui, |ui| {
+                    for i in c.start..n {
+                        ui.selectable_value(&mut c.repeat_from, i, format!("Slot {}", i + 1));
+                    }
+                });
             ui.end_row();
             c.repeat_from = c.repeat_from.clamp(c.start, n - 1);
-            widgets::slider_u32(ui, "Iterations 2", "Maximum iterations of the second chain", &mut c.max_iterations, 1..=100, d.max_iterations);
-            if matches!(c.mode, rmb_core::scene::CombineMode::SmoothLinear | rmb_core::scene::CombineMode::Smooth | rmb_core::scene::CombineMode::Subtract) {
-                widgets::slider_log(ui, "Blend", "Distance over which the two shapes blend (world units)", &mut c.smooth, 0.0001..=2.0, d.smooth);
+            widgets::slider_u32(
+                ui,
+                "Iterations 2",
+                "Maximum iterations of the second chain",
+                &mut c.max_iterations,
+                1..=100,
+                d.max_iterations,
+            );
+            if matches!(
+                c.mode,
+                rmb_core::scene::CombineMode::SmoothLinear
+                    | rmb_core::scene::CombineMode::Smooth
+                    | rmb_core::scene::CombineMode::Subtract
+            ) {
+                widgets::slider_log(
+                    ui,
+                    "Blend",
+                    "Distance over which the two shapes blend (world units)",
+                    &mut c.smooth,
+                    0.0001..=2.0,
+                    d.smooth,
+                );
             }
         });
     }

@@ -69,9 +69,15 @@ impl GizmoMode {
 
     pub fn tip(self) -> &'static str {
         match self {
-            GizmoMode::Move => "Handles of the selected object move it: arrows along the world axes, the center in the view plane (Shift: toward or away from the camera)",
-            GizmoMode::Rotate => "Handles of the selected object turn it: drag a ring to turn about the object's own axis",
-            GizmoMode::Scale => "Handles of the selected object resize it: drag an axis handle to stretch along the object's own axis, the center to scale it as a whole",
+            GizmoMode::Move => {
+                "Handles of the selected object move it: arrows along the world axes, the center in the view plane (Shift: toward or away from the camera)"
+            }
+            GizmoMode::Rotate => {
+                "Handles of the selected object turn it: drag a ring to turn about the object's own axis"
+            }
+            GizmoMode::Scale => {
+                "Handles of the selected object resize it: drag an axis handle to stretch along the object's own axis, the center to scale it as a whole"
+            }
         }
     }
 }
@@ -83,9 +89,33 @@ const RING_POINTS: usize = 48;
 
 /// World axes and their colors (x red, y green, z blue, as in 3D editors).
 pub const AXES: [(V3, Color32, &str); 3] = [
-    (V3 { x: 1.0, y: 0.0, z: 0.0 }, Color32::from_rgb(235, 80, 80), "X"),
-    (V3 { x: 0.0, y: 1.0, z: 0.0 }, Color32::from_rgb(110, 200, 80), "Y"),
-    (V3 { x: 0.0, y: 0.0, z: 1.0 }, Color32::from_rgb(80, 140, 240), "Z"),
+    (
+        V3 {
+            x: 1.0,
+            y: 0.0,
+            z: 0.0,
+        },
+        Color32::from_rgb(235, 80, 80),
+        "X",
+    ),
+    (
+        V3 {
+            x: 0.0,
+            y: 1.0,
+            z: 0.0,
+        },
+        Color32::from_rgb(110, 200, 80),
+        "Y",
+    ),
+    (
+        V3 {
+            x: 0.0,
+            y: 0.0,
+            z: 1.0,
+        },
+        Color32::from_rgb(80, 140, 240),
+        "Z",
+    ),
 ];
 
 /// Length of the move arrows in pixels.
@@ -101,7 +131,12 @@ pub struct Proj {
 
 impl Proj {
     pub fn new(cam: &Camera, aspect: f64, rect: Rect) -> Proj {
-        Proj { cam: cam.clone(), t: cam.tan_half_fov(), aspect, rect }
+        Proj {
+            cam: cam.clone(),
+            t: cam.tan_half_fov(),
+            aspect,
+            rect,
+        }
     }
 
     fn depth(&self, p: V3) -> f64 {
@@ -116,7 +151,12 @@ impl Proj {
         }
         let sx = d.dot(self.cam.right) / (z * self.t * self.aspect);
         let sy = d.dot(self.cam.up) / (z * self.t);
-        (sx.abs() < 50.0 && sy.abs() < 50.0).then(|| pos2(self.rect.center().x + sx as f32 * self.rect.width() * 0.5, self.rect.center().y - sy as f32 * self.rect.height() * 0.5))
+        (sx.abs() < 50.0 && sy.abs() < 50.0).then(|| {
+            pos2(
+                self.rect.center().x + sx as f32 * self.rect.width() * 0.5,
+                self.rect.center().y - sy as f32 * self.rect.height() * 0.5,
+            )
+        })
     }
 
     /// World length of one pixel at `p`.
@@ -143,7 +183,10 @@ impl Proj {
             let z = d.dot(self.cam.forward).max(near);
             let sx = d.dot(self.cam.right) / (z * self.t * self.aspect);
             let sy = d.dot(self.cam.up) / (z * self.t);
-            pos2(self.rect.center().x + sx as f32 * self.rect.width() * 0.5, self.rect.center().y - sy as f32 * self.rect.height() * 0.5)
+            pos2(
+                self.rect.center().x + sx as f32 * self.rect.width() * 0.5,
+                self.rect.center().y - sy as f32 * self.rect.height() * 0.5,
+            )
         };
         Some((s(a), s(b)))
     }
@@ -173,7 +216,10 @@ fn dial_coords(cam: &Camera, d: V3) -> (f64, f64, f64) {
 }
 
 fn color32(c: [f32; 3], alpha: f32) -> Color32 {
-    let g = |v: f32| (rmb_core::render::to_display(v / c.iter().cloned().fold(1.0, f32::max)).clamp(0.0, 1.0) * 255.0) as u8;
+    let g = |v: f32| {
+        (rmb_core::render::to_display(v / c.iter().cloned().fold(1.0, f32::max)).clamp(0.0, 1.0)
+            * 255.0) as u8
+    };
     Color32::from_rgba_unmultiplied(g(c[0]), g(c[1]), g(c[2]), (alpha * 255.0) as u8)
 }
 
@@ -207,17 +253,26 @@ pub fn handles(scene: &Scene, selected: usize, proj: &Proj, rect: Rect) -> Vec<(
         }
         let len = ARROW_PX * proj.world_per_px(l.position);
         for (a, (e, _, _)) in AXES.iter().enumerate() {
-            out.extend(proj.screen(l.position + *e * len).map(|s| (Handle::Axis(i, a), s)));
+            out.extend(
+                proj.screen(l.position + *e * len)
+                    .map(|s| (Handle::Axis(i, a), s)),
+            );
         }
         match l.kind {
             LightKind::Spot => {
                 out.extend(proj.screen(l.target).map(|s| (Handle::Target(i), s)));
-                out.extend(proj.screen(rim_point(&proj.cam, l.position, l.target, l.cone_angle)).map(|s| (Handle::Rim(i), s)));
+                out.extend(
+                    proj.screen(rim_point(&proj.cam, l.position, l.target, l.cone_angle))
+                        .map(|s| (Handle::Rim(i), s)),
+                );
             }
             LightKind::Area => {
                 let (_, u, v) = rmb_core::render::area_axes(l);
                 out.extend(proj.screen(l.target).map(|s| (Handle::Target(i), s)));
-                out.extend(proj.screen(l.position + u + v).map(|s| (Handle::Corner(i), s)));
+                out.extend(
+                    proj.screen(l.position + u + v)
+                        .map(|s| (Handle::Corner(i), s)),
+                );
             }
             LightKind::Line => out.extend(proj.screen(l.target).map(|s| (Handle::Target(i), s))),
             _ => {}
@@ -243,15 +298,28 @@ pub fn hit(handles: &[(Handle, Pos2)], p: Pos2, selected: usize) -> Option<Handl
 /// The light a handle belongs to (`usize::MAX` for object handles).
 pub fn light_of(h: Handle) -> usize {
     match h {
-        Handle::Position(i) | Handle::Target(i) | Handle::Rim(i) | Handle::Corner(i) | Handle::Dial(i) | Handle::Axis(i, _) => i,
-        Handle::ObjCenter(_) | Handle::ObjAxis(..) | Handle::ObjRing(..) | Handle::ObjScale(..) | Handle::ObjScaleAll(_) => usize::MAX,
+        Handle::Position(i)
+        | Handle::Target(i)
+        | Handle::Rim(i)
+        | Handle::Corner(i)
+        | Handle::Dial(i)
+        | Handle::Axis(i, _) => i,
+        Handle::ObjCenter(_)
+        | Handle::ObjAxis(..)
+        | Handle::ObjRing(..)
+        | Handle::ObjScale(..)
+        | Handle::ObjScaleAll(_) => usize::MAX,
     }
 }
 
 /// The composed object a handle belongs to.
 pub fn object_of(h: Handle) -> Option<usize> {
     match h {
-        Handle::ObjCenter(k) | Handle::ObjAxis(k, _) | Handle::ObjRing(k, _) | Handle::ObjScale(k, _) | Handle::ObjScaleAll(k) => Some(k),
+        Handle::ObjCenter(k)
+        | Handle::ObjAxis(k, _)
+        | Handle::ObjRing(k, _)
+        | Handle::ObjScale(k, _)
+        | Handle::ObjScaleAll(k) => Some(k),
         _ => None,
     }
 }
@@ -274,27 +342,48 @@ fn ring_points(axes: &[V3; 3], a: usize, p: V3, rad: f64) -> Vec<V3> {
 }
 
 /// Handles of composed object `k` for `mode`.
-pub fn object_handles(scene: &Scene, k: usize, proj: &Proj, mode: GizmoMode) -> Vec<(Handle, Pos2)> {
-    let Some(o) = scene.objects.get(k) else { return Vec::new() };
+pub fn object_handles(
+    scene: &Scene,
+    k: usize,
+    proj: &Proj,
+    mode: GizmoMode,
+) -> Vec<(Handle, Pos2)> {
+    let Some(o) = scene.objects.get(k) else {
+        return Vec::new();
+    };
     let p = o.transform.position;
-    let center = if mode == GizmoMode::Scale { Handle::ObjScaleAll(k) } else { Handle::ObjCenter(k) };
+    let center = if mode == GizmoMode::Scale {
+        Handle::ObjScaleAll(k)
+    } else {
+        Handle::ObjCenter(k)
+    };
     let mut out: Vec<(Handle, Pos2)> = proj.screen(p).map(|s| (center, s)).into_iter().collect();
     let len = ARROW_PX * proj.world_per_px(p);
     let axes = own_axes(&o.transform);
     match mode {
         GizmoMode::Move => {
             for (a, (e, _, _)) in AXES.iter().enumerate() {
-                out.extend(proj.screen(p + *e * len).map(|s| (Handle::ObjAxis(k, a), s)));
+                out.extend(
+                    proj.screen(p + *e * len)
+                        .map(|s| (Handle::ObjAxis(k, a), s)),
+                );
             }
         }
         GizmoMode::Rotate => {
             for a in 0..3 {
-                out.extend(ring_points(&axes, a, p, len * RING).into_iter().filter_map(|q| proj.screen(q).map(|s| (Handle::ObjRing(k, a), s))));
+                out.extend(
+                    ring_points(&axes, a, p, len * RING)
+                        .into_iter()
+                        .filter_map(|q| proj.screen(q).map(|s| (Handle::ObjRing(k, a), s))),
+                );
             }
         }
         GizmoMode::Scale => {
             for (a, e) in axes.iter().enumerate() {
-                out.extend(proj.screen(p + *e * len).map(|s| (Handle::ObjScale(k, a), s)));
+                out.extend(
+                    proj.screen(p + *e * len)
+                        .map(|s| (Handle::ObjScale(k, a), s)),
+                );
             }
         }
     }
@@ -306,9 +395,21 @@ fn axis_rotation(e: V3, angle: f64) -> [[f64; 3]; 3] {
     let (s, c) = angle.sin_cos();
     let t = 1.0 - c;
     [
-        [c + e.x * e.x * t, e.x * e.y * t - e.z * s, e.x * e.z * t + e.y * s],
-        [e.y * e.x * t + e.z * s, c + e.y * e.y * t, e.y * e.z * t - e.x * s],
-        [e.z * e.x * t - e.y * s, e.z * e.y * t + e.x * s, c + e.z * e.z * t],
+        [
+            c + e.x * e.x * t,
+            e.x * e.y * t - e.z * s,
+            e.x * e.z * t + e.y * s,
+        ],
+        [
+            e.y * e.x * t + e.z * s,
+            c + e.y * e.y * t,
+            e.y * e.z * t - e.x * s,
+        ],
+        [
+            e.z * e.x * t - e.y * s,
+            e.z * e.y * t + e.x * s,
+            c + e.z * e.z * t,
+        ],
     ]
 }
 
@@ -317,7 +418,14 @@ fn mat_mul(a: &[[f64; 3]; 3], b: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
 }
 
 /// Applies a drag of an object handle (pointer now at `pointer`, moved by `delta`).
-fn apply_object(h: Handle, o: &mut rmb_core::compose::SceneObject, proj: &Proj, pointer: Pos2, delta: Vec2, depth: bool) {
+fn apply_object(
+    h: Handle,
+    o: &mut rmb_core::compose::SceneObject,
+    proj: &Proj,
+    pointer: Pos2,
+    delta: Vec2,
+    depth: bool,
+) {
     let t = &mut o.transform;
     let p = t.position;
     match h {
@@ -335,7 +443,11 @@ fn apply_object(h: Handle, o: &mut rmb_core::compose::SceneObject, proj: &Proj, 
                 da += std::f64::consts::TAU;
             }
             let e = own_axes(t)[a];
-            let sign = if e.dot(proj.cam.position - p) >= 0.0 { 1.0 } else { -1.0 };
+            let sign = if e.dot(proj.cam.position - p) >= 0.0 {
+                1.0
+            } else {
+                -1.0
+            };
             let r = mat_mul(&axis_rotation(e, da * sign), &t.rotation_matrix());
             t.set_rotation_matrix(r);
         }
@@ -372,7 +484,15 @@ fn along_axis(proj: &Proj, p: V3, a: usize, delta: Vec2) -> V3 {
 }
 
 /// Applies a drag of `h` by `delta` (pointer now at `pointer`).
-pub fn apply(h: Handle, scene: &mut Scene, proj: &Proj, rect: Rect, pointer: Pos2, delta: Vec2, depth: bool) {
+pub fn apply(
+    h: Handle,
+    scene: &mut Scene,
+    proj: &Proj,
+    rect: Rect,
+    pointer: Pos2,
+    delta: Vec2,
+    depth: bool,
+) {
     let cam = proj.cam.clone();
     if let Some(k) = object_of(h) {
         if let Some(o) = scene.objects.get_mut(k) {
@@ -380,7 +500,9 @@ pub fn apply(h: Handle, scene: &mut Scene, proj: &Proj, rect: Rect, pointer: Pos
         }
         return;
     }
-    let Some(l) = scene.lighting.lights.get_mut(light_of(h)) else { return };
+    let Some(l) = scene.lighting.lights.get_mut(light_of(h)) else {
+        return;
+    };
     match h {
         Handle::Position(_) => {
             let p = proj.drag(l.position, delta, depth);
@@ -398,9 +520,17 @@ pub fn apply(h: Handle, scene: &mut Scene, proj: &Proj, rect: Rect, pointer: Pos
                 l.target += mv;
             }
         }
-        Handle::ObjCenter(_) | Handle::ObjAxis(..) | Handle::ObjRing(..) | Handle::ObjScale(..) | Handle::ObjScaleAll(_) => {}
+        Handle::ObjCenter(_)
+        | Handle::ObjAxis(..)
+        | Handle::ObjRing(..)
+        | Handle::ObjScale(..)
+        | Handle::ObjScaleAll(_) => {}
         Handle::Rim(_) => {
-            let q = proj.drag(rim_point(&cam, l.position, l.target, l.cone_angle), delta, false);
+            let q = proj.drag(
+                rim_point(&cam, l.position, l.target, l.cone_angle),
+                delta,
+                false,
+            );
             let a = (l.target - l.position).normalize();
             let along = (q - l.position).dot(a);
             let off = (q - l.position - a * along).length();
@@ -417,7 +547,10 @@ pub fn apply(h: Handle, scene: &mut Scene, proj: &Proj, rect: Rect, pointer: Pos
         }
         Handle::Dial(_) => {
             let (c, r) = dial(rect);
-            let (mut x, mut y) = (((pointer.x - c.x) / r) as f64, (-(pointer.y - c.y) / r) as f64);
+            let (mut x, mut y) = (
+                ((pointer.x - c.x) / r) as f64,
+                (-(pointer.y - c.y) / r) as f64,
+            );
             let len = (x * x + y * y).sqrt();
             if len > 1.0 {
                 x /= len;
@@ -438,23 +571,54 @@ pub fn apply(h: Handle, scene: &mut Scene, proj: &Proj, rect: Rect, pointer: Pos
 }
 
 /// Draws all light gizmos; `hover` is the handle under the pointer.
-pub fn draw(painter: &Painter, scene: &Scene, selected: usize, proj: &Proj, rect: Rect, hover: Option<Handle>) {
+pub fn draw(
+    painter: &Painter,
+    scene: &Scene,
+    selected: usize,
+    proj: &Proj,
+    rect: Rect,
+    hover: Option<Handle>,
+) {
     let painter = painter.with_clip_rect(rect);
     let cam = &proj.cam;
     let lights = &scene.lighting.lights;
     // Directional lights on the dial.
     if lights.iter().any(|l| l.kind == LightKind::Directional) {
         let (c, r) = dial(rect);
-        painter.circle(c, r, Color32::from_black_alpha(110), Stroke::new(1.0, Color32::from_white_alpha(70)));
-        painter.line_segment([c - vec2(r, 0.0), c + vec2(r, 0.0)], Stroke::new(1.0, Color32::from_white_alpha(30)));
-        painter.line_segment([c - vec2(0.0, r), c + vec2(0.0, r)], Stroke::new(1.0, Color32::from_white_alpha(30)));
-        for (i, l) in lights.iter().enumerate().filter(|(_, l)| l.kind == LightKind::Directional) {
+        painter.circle(
+            c,
+            r,
+            Color32::from_black_alpha(110),
+            Stroke::new(1.0, Color32::from_white_alpha(70)),
+        );
+        painter.line_segment(
+            [c - vec2(r, 0.0), c + vec2(r, 0.0)],
+            Stroke::new(1.0, Color32::from_white_alpha(30)),
+        );
+        painter.line_segment(
+            [c - vec2(0.0, r), c + vec2(0.0, r)],
+            Stroke::new(1.0, Color32::from_white_alpha(30)),
+        );
+        for (i, l) in lights
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.kind == LightKind::Directional)
+        {
             let (x, y, z) = dial_coords(cam, l.direction(cam));
             let p = c + vec2(x as f32 * r, -y as f32 * r);
             let col = color32(l.color, if l.enabled { 1.0 } else { 0.35 });
             let sel = i == selected;
-            let rad = if hover == Some(Handle::Dial(i)) { 7.0 } else if sel { 6.0 } else { 4.5 };
-            let ring = Stroke::new(if sel { 2.0 } else { 1.0 }, if sel { theme::ACCENT } else { Color32::BLACK });
+            let rad = if hover == Some(Handle::Dial(i)) {
+                7.0
+            } else if sel {
+                6.0
+            } else {
+                4.5
+            };
+            let ring = Stroke::new(
+                if sel { 2.0 } else { 1.0 },
+                if sel { theme::ACCENT } else { Color32::BLACK },
+            );
             if z >= 0.0 {
                 painter.circle(p, rad, col, ring);
             } else {
@@ -473,7 +637,10 @@ pub fn draw(painter: &Painter, scene: &Scene, selected: usize, proj: &Proj, rect
         let sel = i == selected;
         let alpha = if l.enabled { 1.0 } else { 0.35 };
         let col = color32(l.color, alpha);
-        let wire = Stroke::new(if sel { 1.6 } else { 1.0 }, color32(l.color, alpha * if sel { 0.95 } else { 0.6 }));
+        let wire = Stroke::new(
+            if sel { 1.6 } else { 1.0 },
+            color32(l.color, alpha * if sel { 0.95 } else { 0.6 }),
+        );
         let seg = |a: V3, b: V3, s: Stroke| {
             if let (Some(x), Some(y)) = (proj.screen(a), proj.screen(b)) {
                 painter.line_segment([x, y], s);
@@ -484,20 +651,30 @@ pub fn draw(painter: &Painter, scene: &Scene, selected: usize, proj: &Proj, rect
                 let a = (l.target - l.position).normalize();
                 let len = (l.target - l.position).length();
                 let rad = len * l.cone_angle.clamp(0.1, 89.0).to_radians().tan();
-                let e1 = if a.z.abs() < 0.99 { a.cross(v3(0.0, 0.0, 1.0)) } else { a.cross(v3(1.0, 0.0, 0.0)) }.normalize();
+                let e1 = if a.z.abs() < 0.99 {
+                    a.cross(v3(0.0, 0.0, 1.0))
+                } else {
+                    a.cross(v3(1.0, 0.0, 0.0))
+                }
+                .normalize();
                 let e2 = a.cross(e1);
-                let ring: Vec<V3> = (0..=32).map(|k| {
-                    let w = k as f64 / 32.0 * std::f64::consts::TAU;
-                    l.target + e1 * (rad * w.cos()) + e2 * (rad * w.sin())
-                })
-                .collect();
+                let ring: Vec<V3> = (0..=32)
+                    .map(|k| {
+                        let w = k as f64 / 32.0 * std::f64::consts::TAU;
+                        l.target + e1 * (rad * w.cos()) + e2 * (rad * w.sin())
+                    })
+                    .collect();
                 for w in ring.windows(2) {
                     seg(w[0], w[1], wire);
                 }
                 for k in [0, 8, 16, 24] {
                     seg(l.position, ring[k], wire);
                 }
-                seg(l.position, l.target, Stroke::new(1.0, Color32::from_white_alpha(90)));
+                seg(
+                    l.position,
+                    l.target,
+                    Stroke::new(1.0, Color32::from_white_alpha(90)),
+                );
             }
             LightKind::Area => {
                 let (n, u, v) = rmb_core::render::area_axes(l);
@@ -507,7 +684,11 @@ pub fn draw(painter: &Painter, scene: &Scene, selected: usize, proj: &Proj, rect
                 if pts.len() == 4 {
                     // Lit side toward the camera: filled; the back side only outlined.
                     let front = n.dot(cam.position - c) > 0.0;
-                    let fill = if front { color32(l.color, 0.35 * alpha) } else { Color32::TRANSPARENT };
+                    let fill = if front {
+                        color32(l.color, 0.35 * alpha)
+                    } else {
+                        Color32::TRANSPARENT
+                    };
                     painter.add(egui::Shape::convex_polygon(pts.clone(), fill, wire));
                 }
                 let reach = u.length().max(v.length()).max(1e-6) * 1.2;
@@ -515,19 +696,38 @@ pub fn draw(painter: &Painter, scene: &Scene, selected: usize, proj: &Proj, rect
                 seg(c, l.target, Stroke::new(1.0, Color32::from_white_alpha(60)));
             }
             LightKind::Line => {
-                seg(l.position, l.target, Stroke::new(if sel { 4.0 } else { 3.0 }, col));
+                seg(
+                    l.position,
+                    l.target,
+                    Stroke::new(if sel { 4.0 } else { 3.0 }, col),
+                );
             }
             _ => {}
         }
         // Icon at the position.
         if let Some(p) = proj.screen(l.position) {
-            let r = if hover == Some(Handle::Position(i)) { 8.0 } else { 6.0 };
+            let r = if hover == Some(Handle::Position(i)) {
+                8.0
+            } else {
+                6.0
+            };
             for k in 0..8 {
                 let w = k as f32 * std::f32::consts::TAU / 8.0;
                 let dir = vec2(w.cos(), w.sin());
-                painter.line_segment([p + dir * (r + 2.0), p + dir * (r + 6.0)], Stroke::new(1.5, col));
+                painter.line_segment(
+                    [p + dir * (r + 2.0), p + dir * (r + 6.0)],
+                    Stroke::new(1.5, col),
+                );
             }
-            painter.circle(p, r, col, Stroke::new(if sel { 2.0 } else { 1.0 }, if sel { theme::ACCENT } else { Color32::BLACK }));
+            painter.circle(
+                p,
+                r,
+                col,
+                Stroke::new(
+                    if sel { 2.0 } else { 1.0 },
+                    if sel { theme::ACCENT } else { Color32::BLACK },
+                ),
+            );
         }
     }
     // Selected positional light: a dashed line down to the ground (z = 0) with a mark there,
@@ -542,18 +742,38 @@ pub fn draw(painter: &Painter, scene: &Scene, selected: usize, proj: &Proj, rect
     }
     // Handles of the selected light.
     for (h, p) in handles(scene, selected, proj, rect) {
-        if light_of(h) != selected || matches!(h, Handle::Position(_) | Handle::Dial(_) | Handle::Axis(..)) {
+        if light_of(h) != selected
+            || matches!(h, Handle::Position(_) | Handle::Dial(_) | Handle::Axis(..))
+        {
             continue;
         }
         let r = if hover == Some(h) { 7.0 } else { 5.0 };
         match h {
             Handle::Target(_) => {
-                let pts = vec![p + vec2(0.0, -r), p + vec2(r, 0.0), p + vec2(0.0, r), p + vec2(-r, 0.0)];
-                painter.add(egui::Shape::convex_polygon(pts, Color32::WHITE, Stroke::new(1.0, Color32::BLACK)));
+                let pts = vec![
+                    p + vec2(0.0, -r),
+                    p + vec2(r, 0.0),
+                    p + vec2(0.0, r),
+                    p + vec2(-r, 0.0),
+                ];
+                painter.add(egui::Shape::convex_polygon(
+                    pts,
+                    Color32::WHITE,
+                    Stroke::new(1.0, Color32::BLACK),
+                ));
             }
             _ => {
-                painter.rect_filled(Rect::from_center_size(p, vec2(r * 1.6, r * 1.6)), 1.0, Color32::WHITE);
-                painter.rect_stroke(Rect::from_center_size(p, vec2(r * 1.6, r * 1.6)), 1.0, Stroke::new(1.0, Color32::BLACK), egui::StrokeKind::Outside);
+                painter.rect_filled(
+                    Rect::from_center_size(p, vec2(r * 1.6, r * 1.6)),
+                    1.0,
+                    Color32::WHITE,
+                );
+                painter.rect_stroke(
+                    Rect::from_center_size(p, vec2(r * 1.6, r * 1.6)),
+                    1.0,
+                    Stroke::new(1.0, Color32::BLACK),
+                    egui::StrokeKind::Outside,
+                );
             }
         }
     }
@@ -572,7 +792,10 @@ fn drop_line(painter: &Painter, proj: &Proj, p: V3) {
                 proj.screen(ground + v3(r * w.cos(), r * w.sin(), 0.0))
             })
             .collect();
-        painter.add(egui::Shape::line(ring, Stroke::new(1.2, Color32::from_white_alpha(160))));
+        painter.add(egui::Shape::line(
+            ring,
+            Stroke::new(1.2, Color32::from_white_alpha(160)),
+        ));
     }
 }
 
@@ -581,21 +804,47 @@ fn move_arrows(painter: &Painter, proj: &Proj, p: V3, hot: Option<usize>) {
     let len = ARROW_PX * proj.world_per_px(p);
     let Some(p0) = proj.screen(p) else { return };
     for (a, (e, col, name)) in AXES.iter().enumerate() {
-        let Some(p1) = proj.screen(p + *e * len) else { continue };
+        let Some(p1) = proj.screen(p + *e * len) else {
+            continue;
+        };
         let hot = hot == Some(a);
         let w = if hot { 3.5 } else { 2.0 };
         painter.line_segment([p0, p1], Stroke::new(w, *col));
         let dir = (p1 - p0).normalized();
         let side = vec2(-dir.y, dir.x);
         let head = if hot { 11.0 } else { 9.0 };
-        painter.add(egui::Shape::convex_polygon(vec![p1 + dir * head, p1 + side * head * 0.45, p1 - side * head * 0.45], *col, Stroke::NONE));
-        painter.text(p1 + dir * (head + 7.0), egui::Align2::CENTER_CENTER, *name, egui::FontId::proportional(11.0), *col);
+        painter.add(egui::Shape::convex_polygon(
+            vec![
+                p1 + dir * head,
+                p1 + side * head * 0.45,
+                p1 - side * head * 0.45,
+            ],
+            *col,
+            Stroke::NONE,
+        ));
+        painter.text(
+            p1 + dir * (head + 7.0),
+            egui::Align2::CENTER_CENTER,
+            *name,
+            egui::FontId::proportional(11.0),
+            *col,
+        );
     }
 }
 
 /// Draws the gizmo of composed object `k` for `mode`.
-pub fn draw_object(painter: &Painter, scene: &Scene, k: usize, proj: &Proj, rect: Rect, hover: Option<Handle>, mode: GizmoMode) {
-    let Some(o) = scene.objects.get(k) else { return };
+pub fn draw_object(
+    painter: &Painter,
+    scene: &Scene,
+    k: usize,
+    proj: &Proj,
+    rect: Rect,
+    hover: Option<Handle>,
+    mode: GizmoMode,
+) {
+    let Some(o) = scene.objects.get(k) else {
+        return;
+    };
     let painter = painter.with_clip_rect(rect);
     let p = o.transform.position;
     drop_line(&painter, proj, p);
@@ -627,22 +876,49 @@ pub fn draw_object(painter: &Painter, scene: &Scene, k: usize, proj: &Proj, rect
         GizmoMode::Scale => {
             let Some(p0) = proj.screen(p) else { return };
             for (a, e) in axes.iter().enumerate() {
-                let Some(p1) = proj.screen(p + *e * len) else { continue };
+                let Some(p1) = proj.screen(p + *e * len) else {
+                    continue;
+                };
                 let hot = hover == Some(Handle::ObjScale(k, a));
                 let col = AXES[a].1;
                 painter.line_segment([p0, p1], Stroke::new(if hot { 3.5 } else { 2.0 }, col));
                 let r = if hot { 6.0 } else { 4.5 };
                 painter.rect_filled(Rect::from_center_size(p1, vec2(r * 2.0, r * 2.0)), 1.0, col);
                 let dir = (p1 - p0).normalized();
-                painter.text(p1 + dir * (r + 9.0), egui::Align2::CENTER_CENTER, AXES[a].2, egui::FontId::proportional(11.0), col);
+                painter.text(
+                    p1 + dir * (r + 9.0),
+                    egui::Align2::CENTER_CENTER,
+                    AXES[a].2,
+                    egui::FontId::proportional(11.0),
+                    col,
+                );
             }
         }
     }
     if let Some(s) = proj.screen(p) {
-        let r = if hover == Some(Handle::ObjCenter(k)) || hover == Some(Handle::ObjScaleAll(k)) { 7.0 } else { 5.5 };
-        painter.rect_filled(Rect::from_center_size(s, vec2(r * 2.0, r * 2.0)), 2.0, theme::ACCENT);
-        painter.rect_stroke(Rect::from_center_size(s, vec2(r * 2.0, r * 2.0)), 2.0, Stroke::new(1.0, Color32::BLACK), egui::StrokeKind::Outside);
-        painter.text(s + vec2(r + 6.0, -r - 4.0), egui::Align2::LEFT_BOTTOM, &o.name, egui::FontId::proportional(11.0), theme::TEXT);
+        let r = if hover == Some(Handle::ObjCenter(k)) || hover == Some(Handle::ObjScaleAll(k)) {
+            7.0
+        } else {
+            5.5
+        };
+        painter.rect_filled(
+            Rect::from_center_size(s, vec2(r * 2.0, r * 2.0)),
+            2.0,
+            theme::ACCENT,
+        );
+        painter.rect_stroke(
+            Rect::from_center_size(s, vec2(r * 2.0, r * 2.0)),
+            2.0,
+            Stroke::new(1.0, Color32::BLACK),
+            egui::StrokeKind::Outside,
+        );
+        painter.text(
+            s + vec2(r + 6.0, -r - 4.0),
+            egui::Align2::LEFT_BOTTOM,
+            &o.name,
+            egui::FontId::proportional(11.0),
+            theme::TEXT,
+        );
     }
 }
 
@@ -652,23 +928,44 @@ pub fn tip(h: Handle, scene: &Scene) -> String {
         let name = scene.objects.get(k).map(|o| o.name.as_str()).unwrap_or("");
         return match h {
             Handle::ObjAxis(_, a) => format!("{name}: drag to move along {}", AXES[a].2),
-            Handle::ObjRing(_, a) => format!("{name}: drag around the center to turn about its own {} axis", AXES[a].2),
-            Handle::ObjScale(_, a) => format!("{name}: drag to stretch along its own {} axis", AXES[a].2),
-            Handle::ObjScaleAll(_) => format!("{name}: drag right or up to make it larger, left or down smaller"),
+            Handle::ObjRing(_, a) => format!(
+                "{name}: drag around the center to turn about its own {} axis",
+                AXES[a].2
+            ),
+            Handle::ObjScale(_, a) => {
+                format!("{name}: drag to stretch along its own {} axis", AXES[a].2)
+            }
+            Handle::ObjScaleAll(_) => {
+                format!("{name}: drag right or up to make it larger, left or down smaller")
+            }
             _ => format!("{name}: drag to move, Shift: toward or away from the camera"),
         };
     }
-    let kind = scene.lighting.lights.get(light_of(h)).map(|l| l.kind).unwrap_or_default();
+    let kind = scene
+        .lighting
+        .lights
+        .get(light_of(h))
+        .map(|l| l.kind)
+        .unwrap_or_default();
     let n = light_of(h) + 1;
     match h {
-        Handle::Position(_) => format!("Light {n} ({}): drag to move, Shift: toward or away from the camera", kind.label()),
+        Handle::Position(_) => format!(
+            "Light {n} ({}): drag to move, Shift: toward or away from the camera",
+            kind.label()
+        ),
         Handle::Target(_) if kind == LightKind::Line => format!("Light {n}: other end of the line"),
         Handle::Target(_) => format!("Light {n}: the point it faces (drag; Shift: depth)"),
         Handle::Rim(_) => format!("Light {n}: drag to widen or narrow the cone"),
         Handle::Corner(_) => format!("Light {n}: drag to resize the rectangle"),
-        Handle::Dial(_) => format!("Light {n} (directional): drag to turn it; filled = shines from the camera's side"),
+        Handle::Dial(_) => format!(
+            "Light {n} (directional): drag to turn it; filled = shines from the camera's side"
+        ),
         Handle::Axis(_, a) => format!("Light {n}: drag to move along {}", AXES[a].2),
-        Handle::ObjCenter(_) | Handle::ObjAxis(..) | Handle::ObjRing(..) | Handle::ObjScale(..) | Handle::ObjScaleAll(_) => String::new(),
+        Handle::ObjCenter(_)
+        | Handle::ObjAxis(..)
+        | Handle::ObjRing(..)
+        | Handle::ObjScale(..)
+        | Handle::ObjScaleAll(_) => String::new(),
     }
 }
 
@@ -678,18 +975,33 @@ pub fn position_text(h: Handle, scene: &Scene) -> Option<String> {
         let t = &scene.objects.get(k)?.transform;
         let p = t.position;
         return Some(match h {
-            Handle::ObjRing(..) => format!("turn x {:.1}°  y {:.1}°  z {:.1}°", t.rotation[0], t.rotation[1], t.rotation[2]),
-            Handle::ObjScale(..) | Handle::ObjScaleAll(_) => format!("scale {:.3}  stretch {:.3} × {:.3} × {:.3}", t.scale, t.stretch[0], t.stretch[1], t.stretch[2]),
+            Handle::ObjRing(..) => format!(
+                "turn x {:.1}°  y {:.1}°  z {:.1}°",
+                t.rotation[0], t.rotation[1], t.rotation[2]
+            ),
+            Handle::ObjScale(..) | Handle::ObjScaleAll(_) => format!(
+                "scale {:.3}  stretch {:.3} × {:.3} × {:.3}",
+                t.scale, t.stretch[0], t.stretch[1], t.stretch[2]
+            ),
             _ => format!("x {:.3}  y {:.3}  z {:.3}", p.x, p.y, p.z),
         });
     }
     let l = scene.lighting.lights.get(light_of(h))?;
     match h {
-        Handle::Position(_) | Handle::Axis(..) if l.kind.positional() => Some(format!("x {:.3}  y {:.3}  z {:.3}", l.position.x, l.position.y, l.position.z)),
-        Handle::Target(_) => Some(format!("x {:.3}  y {:.3}  z {:.3}", l.target.x, l.target.y, l.target.z)),
+        Handle::Position(_) | Handle::Axis(..) if l.kind.positional() => Some(format!(
+            "x {:.3}  y {:.3}  z {:.3}",
+            l.position.x, l.position.y, l.position.z
+        )),
+        Handle::Target(_) => Some(format!(
+            "x {:.3}  y {:.3}  z {:.3}",
+            l.target.x, l.target.y, l.target.z
+        )),
         Handle::Rim(_) => Some(format!("cone {:.1}°", l.cone_angle)),
         Handle::Corner(_) => Some(format!("{:.3} × {:.3}", l.width, l.height)),
-        Handle::Dial(_) => Some(format!("azimuth {:.1}°  elevation {:.1}°", l.azimuth, l.elevation)),
+        Handle::Dial(_) => Some(format!(
+            "azimuth {:.1}°  elevation {:.1}°",
+            l.azimuth, l.elevation
+        )),
         _ => None,
     }
 }
@@ -702,9 +1014,26 @@ pub fn position_text(h: Handle, scene: &Scene) -> Option<String> {
 /// The box of the mesh and voxel export (corners `lo`, `hi`) as a wire frame.
 pub fn draw_box(painter: &Painter, proj: &Proj, rect: Rect, lo: V3, hi: V3) {
     let painter = painter.with_clip_rect(rect);
-    let c = |i: usize| V3 { x: if i & 1 == 0 { lo.x } else { hi.x }, y: if i & 2 == 0 { lo.y } else { hi.y }, z: if i & 4 == 0 { lo.z } else { hi.z } };
+    let c = |i: usize| V3 {
+        x: if i & 1 == 0 { lo.x } else { hi.x },
+        y: if i & 2 == 0 { lo.y } else { hi.y },
+        z: if i & 4 == 0 { lo.z } else { hi.z },
+    };
     let stroke = Stroke::new(1.5, Color32::from_rgba_unmultiplied(255, 200, 80, 220));
-    for (a, b) in [(0, 1), (2, 3), (4, 5), (6, 7), (0, 2), (1, 3), (4, 6), (5, 7), (0, 4), (1, 5), (2, 6), (3, 7)] {
+    for (a, b) in [
+        (0, 1),
+        (2, 3),
+        (4, 5),
+        (6, 7),
+        (0, 2),
+        (1, 3),
+        (4, 6),
+        (5, 7),
+        (0, 4),
+        (1, 5),
+        (2, 6),
+        (3, 7),
+    ] {
         if let Some((p, q)) = proj.segment(c(a), c(b)) {
             painter.line_segment([p, q], stroke);
         }
@@ -715,13 +1044,24 @@ pub fn draw_grid(painter: &Painter, proj: &Proj, rect: Rect) {
     let painter = painter.with_clip_rect(rect);
     let cam = &proj.cam;
     // Spacing by the camera's height above the plane (or its distance to the origin).
-    let h = cam.position.z.abs().max(cam.position.length() * 0.05).max(1e-9);
+    let h = cam
+        .position
+        .z
+        .abs()
+        .max(cam.position.length() * 0.05)
+        .max(1e-9);
     let unit = 10f64.powf(h.log10().round());
     let minor = unit / 10.0;
-    let (cx, cy) = ((cam.position.x / unit).round() * unit, (cam.position.y / unit).round() * unit);
+    let (cx, cy) = (
+        (cam.position.x / unit).round() * unit,
+        (cam.position.y / unit).round() * unit,
+    );
     let line = |a: V3, b: V3, alpha: u8, w: f32, col: Color32| {
         if let Some((p, q)) = proj.segment(a, b) {
-            painter.line_segment([p, q], Stroke::new(w, col.gamma_multiply(alpha as f32 / 255.0)));
+            painter.line_segment(
+                [p, q],
+                Stroke::new(w, col.gamma_multiply(alpha as f32 / 255.0)),
+            );
         }
     };
     let gray = Color32::from_gray(200);
@@ -746,9 +1086,27 @@ pub fn draw_grid(painter: &Painter, proj: &Proj, rect: Rect) {
         }
     }
     let far = unit * 15.0;
-    line(v3(cx - far, 0.0, 0.0), v3(cx + far, 0.0, 0.0), 200, 1.5, AXES[0].1);
-    line(v3(0.0, cy - far, 0.0), v3(0.0, cy + far, 0.0), 200, 1.5, AXES[1].1);
-    line(v3(0.0, 0.0, -far * 0.2), v3(0.0, 0.0, far * 0.2), 160, 1.5, AXES[2].1);
+    line(
+        v3(cx - far, 0.0, 0.0),
+        v3(cx + far, 0.0, 0.0),
+        200,
+        1.5,
+        AXES[0].1,
+    );
+    line(
+        v3(0.0, cy - far, 0.0),
+        v3(0.0, cy + far, 0.0),
+        200,
+        1.5,
+        AXES[1].1,
+    );
+    line(
+        v3(0.0, 0.0, -far * 0.2),
+        v3(0.0, 0.0, far * 0.2),
+        160,
+        1.5,
+        AXES[2].1,
+    );
 }
 
 /// Center and radius of the axis cross (bottom right of the view).
@@ -764,7 +1122,11 @@ fn triad_tips(cam: &Camera, rect: Rect) -> Vec<(usize, f64, Pos2)> {
     for (a, (e, _, _)) in AXES.iter().enumerate() {
         for sign in [1.0, -1.0] {
             let d = *e * sign;
-            tips.push((a, sign, c + vec2(d.dot(cam.right) as f32 * r, -(d.dot(cam.up) as f32) * r)));
+            tips.push((
+                a,
+                sign,
+                c + vec2(d.dot(cam.right) as f32 * r, -(d.dot(cam.up) as f32) * r),
+            ));
         }
     }
     tips
@@ -787,17 +1149,37 @@ pub fn draw_triad(painter: &Painter, cam: &Camera, rect: Rect, hover: Option<(us
         let hot = hover == Some((a, sign));
         if sign > 0.0 {
             painter.line_segment([c, p], Stroke::new(2.0, col));
-            painter.circle(p, if hot { 9.0 } else { 7.5 }, col, Stroke::new(if hot { 2.0 } else { 0.0 }, Color32::WHITE));
-            painter.text(p, egui::Align2::CENTER_CENTER, AXES[a].2, egui::FontId::proportional(10.0), Color32::BLACK);
+            painter.circle(
+                p,
+                if hot { 9.0 } else { 7.5 },
+                col,
+                Stroke::new(if hot { 2.0 } else { 0.0 }, Color32::WHITE),
+            );
+            painter.text(
+                p,
+                egui::Align2::CENTER_CENTER,
+                AXES[a].2,
+                egui::FontId::proportional(10.0),
+                Color32::BLACK,
+            );
         } else {
-            painter.circle(p, if hot { 7.0 } else { 5.0 }, col.gamma_multiply(0.35), Stroke::new(1.0, col));
+            painter.circle(
+                p,
+                if hot { 7.0 } else { 5.0 },
+                col.gamma_multiply(0.35),
+                Stroke::new(1.0, col),
+            );
         }
     }
 }
 
 /// The axis end of the cross under `p`: (axis index, sign).
 pub fn triad_hit(cam: &Camera, rect: Rect, p: Pos2) -> Option<(usize, f64)> {
-    triad_tips(cam, rect).into_iter().filter(|t| t.2.distance(p) < 10.0).min_by(|a, b| a.2.distance(p).total_cmp(&b.2.distance(p))).map(|(a, s, _)| (a, s))
+    triad_tips(cam, rect)
+        .into_iter()
+        .filter(|t| t.2.distance(p) < 10.0)
+        .min_by(|a, b| a.2.distance(p).total_cmp(&b.2.distance(p)))
+        .map(|(a, s, _)| (a, s))
 }
 
 /// Points the camera along an axis: from the `sign` side of axis `a` toward `target`, at the
@@ -807,6 +1189,10 @@ pub fn look_along(cam: &mut Camera, a: usize, sign: f64, target: V3) {
     let e = AXES[a].0 * sign;
     cam.position = target + e * dist;
     // Top and bottom views keep +y up on the screen, the others +z.
-    let up = if a == 2 { v3(0.0, 1.0, 0.0) } else { v3(0.0, 0.0, 1.0) };
+    let up = if a == 2 {
+        v3(0.0, 1.0, 0.0)
+    } else {
+        v3(0.0, 0.0, 1.0)
+    };
     cam.look_at(target, up);
 }

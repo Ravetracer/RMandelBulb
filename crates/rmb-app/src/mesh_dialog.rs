@@ -48,7 +48,18 @@ pub struct MeshDialog {
 
 impl MeshDialog {
     pub fn new() -> Self {
-        MeshDialog { open: false, settings: MeshSettings::default(), path: None, voxels: false, vox: VoxelSettings::default(), vox_path: None, job: None, fitting: None, fitted: None, message: None }
+        MeshDialog {
+            open: false,
+            settings: MeshSettings::default(),
+            path: None,
+            voxels: false,
+            vox: VoxelSettings::default(),
+            vox_path: None,
+            job: None,
+            fitting: None,
+            fitted: None,
+            message: None,
+        }
     }
 
     /// The box to show in the view while the window is open.
@@ -95,7 +106,12 @@ impl MeshDialog {
     }
 
     /// Shows the window; returns a status message when an export finished.
-    pub fn show(&mut self, ctx: &egui::Context, scene: &Scene, gpu: Option<GpuContext>) -> Option<String> {
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        scene: &Scene,
+        gpu: Option<GpuContext>,
+    ) -> Option<String> {
         let mut finished = None;
         if let Some(job) = &self.job {
             match job.rx.try_recv() {
@@ -121,7 +137,9 @@ impl MeshDialog {
                     self.message = Some("No surface found within ±64: set the box by hand".into());
                     self.fitting = None;
                 }
-                Err(mpsc::TryRecvError::Empty) => ctx.request_repaint_after(std::time::Duration::from_millis(100)),
+                Err(mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(100))
+                }
                 Err(mpsc::TryRecvError::Disconnected) => self.fitting = None,
             }
         }
@@ -130,7 +148,11 @@ impl MeshDialog {
         }
         let mut open = self.open;
         let idle = self.job.is_none();
-        let title = if self.voxels { "Export voxels" } else { "Export mesh" };
+        let title = if self.voxels {
+            "Export voxels"
+        } else {
+            "Export mesh"
+        };
         egui::Window::new(title).id(egui::Id::new("mesh-export")).open(&mut open).resizable(false).collapsible(false).default_width(400.0).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.add_enabled_ui(idle, |ui| {
@@ -279,7 +301,13 @@ impl MeshDialog {
 
     fn start(&mut self, scene: &Scene, gpu: Option<GpuContext>) {
         let voxels = self.voxels;
-        let Some(path) = (if voxels { self.vox_path.clone() } else { self.path.clone() }) else { return };
+        let Some(path) = (if voxels {
+            self.vox_path.clone()
+        } else {
+            self.path.clone()
+        }) else {
+            return;
+        };
         let vox = self.vox.clone();
         let progress = Arc::new(AtomicU32::new(0));
         let cancel = Arc::new(AtomicBool::new(false));
@@ -292,27 +320,58 @@ impl MeshDialog {
                     eprintln!("3D model not loaded: {e}");
                 }
                 // The GPU computes the distances when there is one; the CPU otherwise.
-                let used = if voxels { rmb_core::voxel_export::limited(&settings, &vox) } else { settings.clone() };
+                let used = if voxels {
+                    rmb_core::voxel_export::limited(&settings, &vox)
+                } else {
+                    settings.clone()
+                };
                 let mut gpu_field = match gpu {
                     Some(ctx) => Some(rmb_gpu::GridField::new(ctx, &sc, Grid::new(&used))?),
                     None => None,
                 };
-                let field = gpu_field.as_mut().map(|f| f as &mut dyn rmb_core::mesh_export::Field);
+                let field = gpu_field
+                    .as_mut()
+                    .map(|f| f as &mut dyn rmb_core::mesh_export::Field);
                 let mut report = |p: f32| {
                     pr.store(p.to_bits(), Ordering::Relaxed);
                     !ca.load(Ordering::Relaxed)
                 };
                 if voxels {
-                    let (n, files) = rmb_core::voxel_export::export(&sc, &used, &vox, field, &path, &mut report)?;
-                    return Ok(format!("Saved {} ({n} voxels, {} file{})", path.display(), files.len(), if files.len() == 1 { "" } else { "s" }));
+                    let (n, files) = rmb_core::voxel_export::export(
+                        &sc,
+                        &used,
+                        &vox,
+                        field,
+                        &path,
+                        &mut report,
+                    )?;
+                    return Ok(format!(
+                        "Saved {} ({n} voxels, {} file{})",
+                        path.display(),
+                        files.len(),
+                        if files.len() == 1 { "" } else { "s" }
+                    ));
                 }
-                let (v, t, pieces) = rmb_core::mesh_export::export(&sc, &used, field, &path, &mut report)?;
-                let removed = if pieces > 0 { format!(", {pieces} loose pieces removed") } else { String::new() };
-                Ok(format!("Saved {} ({v} vertices, {t} triangles{removed})", path.display()))
+                let (v, t, pieces) =
+                    rmb_core::mesh_export::export(&sc, &used, field, &path, &mut report)?;
+                let removed = if pieces > 0 {
+                    format!(", {pieces} loose pieces removed")
+                } else {
+                    String::new()
+                };
+                Ok(format!(
+                    "Saved {} ({v} vertices, {t} triangles{removed})",
+                    path.display()
+                ))
             })();
             let _ = tx.send(res);
         });
         self.message = None;
-        self.job = Some(Job { progress, cancel, rx, started: Instant::now() });
+        self.job = Some(Job {
+            progress,
+            cancel,
+            rx,
+            started: Instant::now(),
+        });
     }
 }

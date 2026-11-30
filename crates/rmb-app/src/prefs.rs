@@ -100,7 +100,14 @@ pub enum Folder {
 }
 
 impl Folder {
-    pub const ALL: [Folder; 6] = [Folder::Scenes, Folder::Images, Folder::Movies, Folder::Models, Folder::Textures, Folder::Sounds];
+    pub const ALL: [Folder; 6] = [
+        Folder::Scenes,
+        Folder::Images,
+        Folder::Movies,
+        Folder::Models,
+        Folder::Textures,
+        Folder::Sounds,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -152,7 +159,14 @@ impl Folders {
 
 /// The folders of the preferences and the last folder used, for dialogs anywhere in the app.
 static DIALOG_DIRS: std::sync::Mutex<(Folders, Option<PathBuf>)> = std::sync::Mutex::new((
-    Folders { scenes: None, images: None, movies: None, models: None, textures: None, sounds: None },
+    Folders {
+        scenes: None,
+        images: None,
+        movies: None,
+        models: None,
+        textures: None,
+        sounds: None,
+    },
     None,
 ));
 
@@ -165,7 +179,10 @@ pub fn set_dialog_dirs(prefs: &Prefs) {
 
 /// A file dialog that starts in the folder for `kind` (else the last folder used).
 pub fn dialog(kind: Folder) -> rfd::FileDialog {
-    let dir = DIALOG_DIRS.lock().ok().and_then(|d| d.0.get(kind).cloned().or_else(|| d.1.clone()));
+    let dir = DIALOG_DIRS
+        .lock()
+        .ok()
+        .and_then(|d| d.0.get(kind).cloned().or_else(|| d.1.clone()));
     let d = rfd::FileDialog::new();
     match dir {
         Some(dir) if dir.is_dir() => d.set_directory(dir),
@@ -184,7 +201,10 @@ pub fn user_formula_dir() -> PathBuf {
 
 impl Prefs {
     pub fn load() -> Prefs {
-        std::fs::read_to_string(config_dir().join("prefs.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+        std::fs::read_to_string(config_dir().join("prefs.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
     }
 
     pub fn save(&self) -> Result<(), String> {

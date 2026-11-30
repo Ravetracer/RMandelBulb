@@ -16,7 +16,9 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
-use cranelift_codegen::ir::{AbiParam, Block, InstBuilder, MemFlagsData, SigRef, Signature, Type, Value, types};
+use cranelift_codegen::ir::{
+    AbiParam, Block, InstBuilder, MemFlagsData, SigRef, Signature, Type, Value, types,
+};
 use cranelift_codegen::isa::OwnedTargetIsa;
 use cranelift_codegen::settings::{self, Configurable};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
@@ -32,7 +34,8 @@ pub type JitFn = unsafe extern "C" fn(*mut f64) -> u8;
 
 /// `RMB_NO_JIT=1` forces the closure compiler (for comparisons).
 pub fn disabled() -> bool {
-    static OFF: LazyLock<bool> = LazyLock::new(|| std::env::var("RMB_NO_JIT").is_ok_and(|v| !v.is_empty() && v != "0"));
+    static OFF: LazyLock<bool> =
+        LazyLock::new(|| std::env::var("RMB_NO_JIT").is_ok_and(|v| !v.is_empty() && v != "0"));
     *OFF
 }
 
@@ -43,13 +46,17 @@ fn isa() -> Option<OwnedTargetIsa> {
         flags.set("opt_level", "speed").ok()?;
         flags.set("is_pic", "false").ok()?;
         flags.set("use_colocated_libcalls", "false").ok()?;
-        cranelift_native::builder().ok()?.finish(settings::Flags::new(flags)).ok()
+        cranelift_native::builder()
+            .ok()?
+            .finish(settings::Flags::new(flags))
+            .ok()
     });
     ISA.clone()
 }
 
 /// Cache of compiled functions by AST and layout (None: compilation failed).
-static CACHE: LazyLock<Mutex<HashMap<String, Option<usize>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static CACHE: LazyLock<Mutex<HashMap<String, Option<usize>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// Compiles `stmts` (an `iter` block) for `regs` registers in layout `l`. None if the host is
 /// not supported or compilation fails; the caller then keeps the closures.
@@ -58,7 +65,9 @@ pub(super) fn compile(stmts: &[Stmt], l: Layout, regs: usize) -> Option<JitFn> {
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     let addr = *cache.entry(key).or_insert_with(|| {
         // Cranelift reports bad input by panicking in places; treat that as a failure.
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build(stmts, l, regs))).ok().flatten()
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build(stmts, l, regs)))
+            .ok()
+            .flatten()
     });
     // SAFETY: the address is the entry of a finalized function with the `JitFn` signature;
     // its code is never freed.
@@ -84,7 +93,14 @@ fn build(stmts: &[Stmt], l: Layout, regs: usize) -> Option<usize> {
             s.returns.push(AbiParam::new(types::F64));
             s
         };
-        let sigs = [helper_sig(1), helper_sig(2), helper_sig(3), helper_sig(4), helper_sig(5)].map(|s| b.import_signature(s));
+        let sigs = [
+            helper_sig(1),
+            helper_sig(2),
+            helper_sig(3),
+            helper_sig(4),
+            helper_sig(5),
+        ]
+        .map(|s| b.import_signature(s));
         let entry = b.create_block();
         b.append_block_params_for_function_params(entry);
         b.switch_to_block(entry);
@@ -96,10 +112,21 @@ fn build(stmts: &[Stmt], l: Layout, regs: usize) -> Option<usize> {
         let mut used = vec![false; regs];
         let mut written = vec![false; regs];
         scan_block(stmts, l, &mut used, &mut written);
-        let mut g = Gen { b, ptr, vars: vec![None; regs], loops: Vec::new(), exit, sigs, layout: l, ok: true };
+        let mut g = Gen {
+            b,
+            ptr,
+            vars: vec![None; regs],
+            loops: Vec::new(),
+            exit,
+            sigs,
+            layout: l,
+            ok: true,
+        };
         for k in (0..regs).filter(|k| used[*k]) {
             let v = g.b.declare_var(types::F64);
-            let x = g.b.ins().load(types::F64, MemFlagsData::trusted(), base, (k * 8) as i32);
+            let x =
+                g.b.ins()
+                    .load(types::F64, MemFlagsData::trusted(), base, (k * 8) as i32);
             g.b.def_var(v, x);
             g.vars[k] = Some(v);
         }
@@ -111,7 +138,8 @@ fn build(stmts: &[Stmt], l: Layout, regs: usize) -> Option<usize> {
         for k in (0..regs).filter(|k| written[*k]) {
             if let Some(v) = g.vars[k] {
                 let x = g.b.use_var(v);
-                g.b.ins().store(MemFlagsData::trusted(), x, base, (k * 8) as i32);
+                g.b.ins()
+                    .store(MemFlagsData::trusted(), x, base, (k * 8) as i32);
             }
         }
         g.b.ins().return_(&[flow]);
@@ -190,7 +218,24 @@ fn cheap(e: &Expr) -> bool {
         Expr::Neg(a) | Expr::Not(a) => cheap(a),
         Expr::Bin(op, a, b) => *op != BinOp::Rem && cheap(a) && cheap(b),
         Expr::Call(f, args) => {
-            matches!(f, Abs | Sqrt | InvSqrt | Floor | Ceil | Fract | Round | Min | Max | Clamp | Sign | Sqr | Single | Select | Mix | Step) && args.iter().all(cheap)
+            matches!(
+                f,
+                Abs | Sqrt
+                    | InvSqrt
+                    | Floor
+                    | Ceil
+                    | Fract
+                    | Round
+                    | Min
+                    | Max
+                    | Clamp
+                    | Sign
+                    | Sqr
+                    | Single
+                    | Select
+                    | Mix
+                    | Step
+            ) && args.iter().all(cheap)
         }
     }
 }
@@ -251,7 +296,11 @@ impl Gen<'_> {
             Stmt::If(c, t, e) => {
                 let c = self.cond(c);
                 let (tb, merge) = (self.b.create_block(), self.b.create_block());
-                let eb = if e.is_empty() { merge } else { self.b.create_block() };
+                let eb = if e.is_empty() {
+                    merge
+                } else {
+                    self.b.create_block()
+                };
                 self.b.ins().brif(c, tb, &[], eb, &[]);
                 self.b.switch_to_block(tb);
                 let t_end = self.block(t);
@@ -277,7 +326,12 @@ impl Gen<'_> {
                 let n = self.b.declare_var(types::I64);
                 let start = self.b.ins().iconst(types::I64, *a);
                 self.b.def_var(n, start);
-                let (head, body_b, latch, done) = (self.b.create_block(), self.b.create_block(), self.b.create_block(), self.b.create_block());
+                let (head, body_b, latch, done) = (
+                    self.b.create_block(),
+                    self.b.create_block(),
+                    self.b.create_block(),
+                    self.b.create_block(),
+                );
                 self.b.ins().jump(head, &[]);
                 self.b.switch_to_block(head);
                 let k = self.b.use_var(n);
@@ -300,11 +354,19 @@ impl Gen<'_> {
                 let n = self.b.declare_var(types::I32);
                 let zero = self.b.ins().iconst(types::I32, 0);
                 self.b.def_var(n, zero);
-                let (head, body_b, latch, done) = (self.b.create_block(), self.b.create_block(), self.b.create_block(), self.b.create_block());
+                let (head, body_b, latch, done) = (
+                    self.b.create_block(),
+                    self.b.create_block(),
+                    self.b.create_block(),
+                    self.b.create_block(),
+                );
                 self.b.ins().jump(head, &[]);
                 self.b.switch_to_block(head);
                 let k = self.b.use_var(n);
-                let more = self.b.ins().icmp_imm_s(IntCC::UnsignedLessThan, k, LOOP_CAP as i64);
+                let more = self
+                    .b
+                    .ins()
+                    .icmp_imm_s(IntCC::UnsignedLessThan, k, LOOP_CAP as i64);
                 self.b.ins().brif(more, body_b, &[], done, &[]);
                 self.b.switch_to_block(body_b);
                 self.loop_body(body, latch, done);
@@ -323,7 +385,10 @@ impl Gen<'_> {
                         self.b.ins().jump(if brk { done } else { cont }, &[]);
                     }
                     None => {
-                        let code = self.b.ins().iconst(types::I8, if brk { BREAK } else { CONTINUE } as i64);
+                        let code = self
+                            .b
+                            .ins()
+                            .iconst(types::I8, if brk { BREAK } else { CONTINUE } as i64);
                         self.b.ins().jump(self.exit, &[code.into()]);
                     }
                 }
@@ -332,7 +397,14 @@ impl Gen<'_> {
             Stmt::SetCount(slot, n) => {
                 // As the closures (`cpu::count_value`): branch-free over the count registers.
                 let k = self.num(&Expr::Call(Func::Round, vec![slot.clone()]));
-                let v = self.num(&Expr::Call(Func::Clamp, vec![Expr::Call(Func::Round, vec![n.clone()]), Expr::Num(0.0), Expr::Num(1.0e9)]));
+                let v = self.num(&Expr::Call(
+                    Func::Clamp,
+                    vec![
+                        Expr::Call(Func::Round, vec![n.clone()]),
+                        Expr::Num(0.0),
+                        Expr::Num(1.0e9),
+                    ],
+                ));
                 for j in 0..COUNT_SLOTS {
                     let Some(var) = self.vars.get(self.layout.count + j).copied().flatten() else {
                         self.ok = false;
@@ -368,7 +440,11 @@ impl Gen<'_> {
                 let a = self.cond(a);
                 if cheap(rhs) {
                     let r = self.cond(rhs);
-                    return if *op == BinOp::And { self.b.ins().band(a, r) } else { self.b.ins().bor(a, r) };
+                    return if *op == BinOp::And {
+                        self.b.ins().band(a, r)
+                    } else {
+                        self.b.ins().bor(a, r)
+                    };
                 }
                 // Short circuit: the right side calls helpers.
                 let (rb, merge) = (self.b.create_block(), self.b.create_block());
@@ -465,7 +541,11 @@ impl Gen<'_> {
                 let (a, b) = (self.num(&args[1]), self.num(&args[2]));
                 return self.b.ins().select(c, a, b);
             }
-            let (ab, bb, merge) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+            let (ab, bb, merge) = (
+                self.b.create_block(),
+                self.b.create_block(),
+                self.b.create_block(),
+            );
             let res = self.b.append_block_param(merge, types::F64);
             self.b.ins().brif(c, ab, &[], bb, &[]);
             self.b.switch_to_block(ab);
@@ -479,7 +559,8 @@ impl Gen<'_> {
         }
         let a: Vec<Value> = args.iter().map(|e| self.num(e)).collect();
         let x = a[0];
-        let h1 = |g: &mut Self, h: extern "C" fn(f64) -> f64| g.helper(h as *const () as usize, &[x]);
+        let h1 =
+            |g: &mut Self, h: extern "C" fn(f64) -> f64| g.helper(h as *const () as usize, &[x]);
         match f {
             Abs => self.b.ins().fabs(x),
             Sqrt => self.b.ins().sqrt(x),
@@ -600,7 +681,10 @@ extern "C" fn h_map_sphere(n: f64, x: f64, y: f64, z: f64, ch: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use crate::formula::cpu::CpuFormula;
-    use crate::formula::lang::{STATE_AUX, STATE_COUNT, STATE_DR, STATE_ITER, STATE_JULIA, STATE_PX, STATE_ROUT, parse_library};
+    use crate::formula::lang::{
+        STATE_AUX, STATE_COUNT, STATE_DR, STATE_ITER, STATE_JULIA, STATE_PX, STATE_ROUT,
+        parse_library,
+    };
 
     struct Rng(u64);
     impl Rng {
@@ -616,7 +700,10 @@ mod tests {
     }
 
     fn same(a: f64, b: f64) -> bool {
-        a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan()) || a == b || (a - b).abs() <= 1e-12 * a.abs().max(b.abs())
+        a.to_bits() == b.to_bits()
+            || (a.is_nan() && b.is_nan())
+            || a == b
+            || (a - b).abs() <= 1e-12 * a.abs().max(b.abs())
     }
 
     /// Runs `iters` iterations natively and through the closures from the same registers;
@@ -662,7 +749,18 @@ mod tests {
             }
             for set in 0..4 {
                 // Defaults first, then random values within the parameter ranges.
-                let values: Vec<f64> = f.def.params.iter().map(|p| if set == 0 { p.default } else { rng.range(p.min, p.max) }).collect();
+                let values: Vec<f64> = f
+                    .def
+                    .params
+                    .iter()
+                    .map(|p| {
+                        if set == 0 {
+                            p.default
+                        } else {
+                            rng.range(p.min, p.max)
+                        }
+                    })
+                    .collect();
                 let consts = f.cpu.constants(&values);
                 if let Some(e) = (0..6).find_map(|_| compare(&f.cpu, &consts, &mut rng, 5)) {
                     failed.push(format!("{} (set {set}): {e}", f.def.name));
@@ -671,7 +769,12 @@ mod tests {
             }
         }
         assert!(lib.all().len() > 400);
-        assert!(failed.is_empty(), "{} formulas differ:\n{}", failed.len(), failed.join("\n"));
+        assert!(
+            failed.is_empty(),
+            "{} formulas differ:\n{}",
+            failed.len(),
+            failed.join("\n")
+        );
     }
 
     #[test]
@@ -700,7 +803,23 @@ mod tests {
         let def = &parse_library(src).unwrap()[0];
         let cpu = CpuFormula::compile(def);
         assert!(cpu.native().is_some());
-        let vals = [0.0, -0.0, 1.0, -1.0, 0.5, -2.5, 2.5, 3.5, 1e300, -1e300, f64::INFINITY, f64::NEG_INFINITY, f64::NAN, 1e-310, 0.7];
+        let vals = [
+            0.0,
+            -0.0,
+            1.0,
+            -1.0,
+            0.5,
+            -2.5,
+            2.5,
+            3.5,
+            1e300,
+            -1e300,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NAN,
+            1e-310,
+            0.7,
+        ];
         for &a in &vals {
             for &b in &vals {
                 let mut r = vec![0.0; cpu.iter_regs];
@@ -710,7 +829,12 @@ mod tests {
                 let mut c = r.clone();
                 assert_eq!(cpu.iter(&mut r), cpu.iter_closure(&mut c));
                 for k in 0..r.len() {
-                    assert!(same(r[k], c[k]), "x={a} y={b}: register {k}: {} != {}", r[k], c[k]);
+                    assert!(
+                        same(r[k], c[k]),
+                        "x={a} y={b}: register {k}: {} != {}",
+                        r[k],
+                        c[k]
+                    );
                 }
             }
         }

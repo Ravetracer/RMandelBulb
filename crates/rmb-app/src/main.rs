@@ -9,9 +9,6 @@ mod app;
 mod doc;
 mod explorer;
 mod export;
-mod mesh_dialog;
-mod net_window;
-mod queue_window;
 mod formula_editor;
 mod formulas_panel;
 mod gizmos;
@@ -20,9 +17,12 @@ mod icons;
 mod inspector;
 mod layers;
 mod manual;
+mod mesh_dialog;
+mod net_window;
 mod palette_editor;
 mod plants_editor;
 mod prefs;
+mod queue_window;
 mod render_view;
 mod sky_editor;
 mod theme;
@@ -49,10 +49,17 @@ fn main() -> eframe::Result {
             .with_inner_size([1480.0, 900.0])
             .with_min_inner_size([960.0, 600.0])
             .with_drag_and_drop(true)
-            .with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).unwrap_or_default()),
+            .with_icon(
+                eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
+                    .unwrap_or_default(),
+            ),
         renderer: eframe::Renderer::Wgpu,
         wgpu_options,
         ..Default::default()
     };
-    eframe::run_native("RMandelbulb3D", options, Box::new(move |cc| Ok(Box::new(app::App::new(cc, initial)))))
+    eframe::run_native(
+        "RMandelbulb3D",
+        options,
+        Box::new(move |cc| Ok(Box::new(app::App::new(cc, initial)))),
+    )
 }

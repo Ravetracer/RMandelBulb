@@ -113,7 +113,14 @@ pub struct GhostDef {
 
 impl Default for GhostDef {
     fn default() -> Self {
-        GhostDef { pos: 1.5, size: 0.05, brightness: 0.5, tint: [0.3, 1.0, 0.5], ring: false, softness: 1.0 }
+        GhostDef {
+            pos: 1.5,
+            size: 0.05,
+            brightness: 0.5,
+            tint: [0.3, 1.0, 0.5],
+            ring: false,
+            softness: 1.0,
+        }
     }
 }
 
@@ -128,13 +135,27 @@ impl LensFlare {
             .map(|i| {
                 let k = 2000 + i * 7;
                 let t = 0.25 + (0.4 + 1.6 * rnd(seed, k)) * self.ghost_spread;
-                let size = self.ghost_size * (0.35 + 1.3 * rnd(seed, k + 1) * rnd(seed, k + 1).sqrt() + 0.3 * (t - 1.0).abs());
+                let size = self.ghost_size
+                    * (0.35
+                        + 1.3 * rnd(seed, k + 1) * rnd(seed, k + 1).sqrt()
+                        + 0.3 * (t - 1.0).abs());
                 let tint = COATINGS[(first + i as usize * 5) % COATINGS.len()];
                 let brightness = 0.3 + 0.7 * rnd(seed, k + 3);
                 // About a third are large, faint and soft (like real lenses).
                 let big = rnd(seed, k + 6) < 0.3;
-                let (size, brightness, softness) = if big { (size * 2.4, brightness * 0.7, 2.5) } else { (size, brightness, 1.0) };
-                GhostDef { pos: t, size, brightness, tint: tint.map(|c| c as f32), ring: !big && rnd(seed, k + 5) < self.ghost_rings, softness }
+                let (size, brightness, softness) = if big {
+                    (size * 2.4, brightness * 0.7, 2.5)
+                } else {
+                    (size, brightness, 1.0)
+                };
+                GhostDef {
+                    pos: t,
+                    size,
+                    brightness,
+                    tint: tint.map(|c| c as f32),
+                    ring: !big && rnd(seed, k + 5) < self.ghost_rings,
+                    softness,
+                }
             })
             .collect()
     }
@@ -191,16 +212,120 @@ impl Default for LensFlare {
 impl LensFlare {
     /// Ready-made looks (enabled), to start from.
     pub fn presets() -> Vec<(&'static str, LensFlare)> {
-        let d = LensFlare { enabled: true, ..Default::default() };
+        let d = LensFlare {
+            enabled: true,
+            ..Default::default()
+        };
         vec![
             ("Classic", d.clone()),
-            ("Anamorphic", LensFlare { rays: 0, streak: 1.0, streak_length: 1.6, ghosts: 5, ghost_blades: 0, ghost_rings: 0.5, sparkles: 14, sparkle_intensity: 0.25, haze: 0.07, ..d.clone() }),
-            ("Sun", LensFlare { glow: 1.6, glow_size: 0.06, haze: 0.12, haze_size: 0.7, rays: 12, ray_intensity: 0.35, ray_length: 0.45, spikes: 60, spike_intensity: 0.15, ghosts: 8, ghost_size: 0.07, ring: 0.25, ring_size: 0.3, rainbow: 0.8, dirt: 0.6, tint: [1.0, 0.92, 0.8], ..d.clone() }),
-            ("Star", LensFlare { rays: 4, ray_intensity: 1.0, ray_length: 0.45, ray_random: 0.0, ray_rotation: 0.0, ray_width: 0.8, ghosts: 0, haze: 0.08, ..d.clone() }),
-            ("Spike ball", LensFlare { rays: 8, ray_intensity: 0.5, spikes: 120, spike_intensity: 0.3, spike_length: 0.35, ghosts: 0, haze: 0.08, ..d.clone() }),
-            ("Sci-fi", LensFlare { rays: 0, streak: 1.4, streak_length: 2.5, streak_width: 0.7, ghosts: 3, ghost_blades: 0, ghost_rings: 1.0, ghost_intensity: 0.2, ring: 0.2, rainbow: 0.0, sparkles: 24, sparkle_intensity: 0.4, haze: 0.08, ..d.clone() }),
-            ("Subtle", LensFlare { glow: 0.6, haze: 0.03, rays: 0, ghosts: 4, ghost_intensity: 0.12, ghost_blades: 0, ..d.clone() }),
-            ("Dirty lens", LensFlare { rays: 6, ray_intensity: 0.3, ghosts: 6, ghost_intensity: 0.15, dirt: 1.0, dirt_reach: 0.7, haze: 0.08, ..d.clone() }),
+            (
+                "Anamorphic",
+                LensFlare {
+                    rays: 0,
+                    streak: 1.0,
+                    streak_length: 1.6,
+                    ghosts: 5,
+                    ghost_blades: 0,
+                    ghost_rings: 0.5,
+                    sparkles: 14,
+                    sparkle_intensity: 0.25,
+                    haze: 0.07,
+                    ..d.clone()
+                },
+            ),
+            (
+                "Sun",
+                LensFlare {
+                    glow: 1.6,
+                    glow_size: 0.06,
+                    haze: 0.12,
+                    haze_size: 0.7,
+                    rays: 12,
+                    ray_intensity: 0.35,
+                    ray_length: 0.45,
+                    spikes: 60,
+                    spike_intensity: 0.15,
+                    ghosts: 8,
+                    ghost_size: 0.07,
+                    ring: 0.25,
+                    ring_size: 0.3,
+                    rainbow: 0.8,
+                    dirt: 0.6,
+                    tint: [1.0, 0.92, 0.8],
+                    ..d.clone()
+                },
+            ),
+            (
+                "Star",
+                LensFlare {
+                    rays: 4,
+                    ray_intensity: 1.0,
+                    ray_length: 0.45,
+                    ray_random: 0.0,
+                    ray_rotation: 0.0,
+                    ray_width: 0.8,
+                    ghosts: 0,
+                    haze: 0.08,
+                    ..d.clone()
+                },
+            ),
+            (
+                "Spike ball",
+                LensFlare {
+                    rays: 8,
+                    ray_intensity: 0.5,
+                    spikes: 120,
+                    spike_intensity: 0.3,
+                    spike_length: 0.35,
+                    ghosts: 0,
+                    haze: 0.08,
+                    ..d.clone()
+                },
+            ),
+            (
+                "Sci-fi",
+                LensFlare {
+                    rays: 0,
+                    streak: 1.4,
+                    streak_length: 2.5,
+                    streak_width: 0.7,
+                    ghosts: 3,
+                    ghost_blades: 0,
+                    ghost_rings: 1.0,
+                    ghost_intensity: 0.2,
+                    ring: 0.2,
+                    rainbow: 0.0,
+                    sparkles: 24,
+                    sparkle_intensity: 0.4,
+                    haze: 0.08,
+                    ..d.clone()
+                },
+            ),
+            (
+                "Subtle",
+                LensFlare {
+                    glow: 0.6,
+                    haze: 0.03,
+                    rays: 0,
+                    ghosts: 4,
+                    ghost_intensity: 0.12,
+                    ghost_blades: 0,
+                    ..d.clone()
+                },
+            ),
+            (
+                "Dirty lens",
+                LensFlare {
+                    rays: 6,
+                    ray_intensity: 0.3,
+                    ghosts: 6,
+                    ghost_intensity: 0.15,
+                    dirt: 1.0,
+                    dirt_reach: 0.7,
+                    haze: 0.08,
+                    ..d.clone()
+                },
+            ),
         ]
     }
 }
@@ -258,13 +383,24 @@ fn rnd(seed: u32, k: u32) -> f64 {
 }
 
 /// Lens coating tints for ghosts.
-const COATINGS: [[f64; 3]; 6] = [[0.25, 1.0, 0.4], [0.75, 0.3, 1.0], [1.0, 0.55, 0.15], [0.2, 0.5, 1.0], [1.0, 0.3, 0.45], [0.3, 1.0, 0.9]];
+const COATINGS: [[f64; 3]; 6] = [
+    [0.25, 1.0, 0.4],
+    [0.75, 0.3, 1.0],
+    [1.0, 0.55, 0.15],
+    [0.2, 0.5, 1.0],
+    [1.0, 0.3, 0.45],
+    [0.3, 1.0, 0.9],
+];
 
 /// Rainbow color at `t` (0..1, red outside).
 fn spectrum(t: f64) -> [f64; 3] {
     // Hue from violet (inside) to red (outside).
     let h = (1.0 - t.clamp(0.0, 1.0)) * 0.75 * 6.0;
-    [((h - 3.0).abs() - 1.0).clamp(0.0, 1.0), (2.0 - (h - 2.0).abs()).clamp(0.0, 1.0), (2.0 - (h - 4.0).abs()).clamp(0.0, 1.0)]
+    [
+        ((h - 3.0).abs() - 1.0).clamp(0.0, 1.0),
+        (2.0 - (h - 2.0).abs()).clamp(0.0, 1.0),
+        (2.0 - (h - 4.0).abs()).clamp(0.0, 1.0),
+    ]
 }
 
 fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
@@ -279,19 +415,38 @@ impl Prepared {
         let mut rays = Vec::new();
         let base_w = 0.0012 * s * f.ray_width.max(0.05);
         for i in 0..f.rays.min(64) {
-            let jit = (rnd(seed, i * 3) - 0.5) * f.ray_random * std::f64::consts::PI / f.rays.max(1) as f64;
-            let a = f.ray_rotation.to_radians() + std::f64::consts::TAU * i as f64 / f.rays as f64 + jit;
+            let jit = (rnd(seed, i * 3) - 0.5) * f.ray_random * std::f64::consts::PI
+                / f.rays.max(1) as f64;
+            let a = f.ray_rotation.to_radians()
+                + std::f64::consts::TAU * i as f64 / f.rays as f64
+                + jit;
             let r = f.ray_random.clamp(0.0, 1.0);
-            rays.push(Ray { cos: a.cos(), sin: a.sin(), len: f.ray_length * s * (1.0 - 0.6 * r * rnd(seed, i * 3 + 1)), width: base_w, int: f.ray_intensity * (1.0 - 0.6 * r * rnd(seed, i * 3 + 2)) });
+            rays.push(Ray {
+                cos: a.cos(),
+                sin: a.sin(),
+                len: f.ray_length * s * (1.0 - 0.6 * r * rnd(seed, i * 3 + 1)),
+                width: base_w,
+                int: f.ray_intensity * (1.0 - 0.6 * r * rnd(seed, i * 3 + 2)),
+            });
         }
         for i in 0..f.spikes.min(400) {
             let k = 1000 + i * 3;
             let a = rnd(seed, k) * std::f64::consts::TAU;
-            rays.push(Ray { cos: a.cos(), sin: a.sin(), len: f.spike_length * s * (0.2 + 0.8 * rnd(seed, k + 1)), width: base_w * 0.6, int: f.spike_intensity * (0.2 + 0.8 * rnd(seed, k + 2)) });
+            rays.push(Ray {
+                cos: a.cos(),
+                sin: a.sin(),
+                len: f.spike_length * s * (0.2 + 0.8 * rnd(seed, k + 1)),
+                width: base_w * 0.6,
+                int: f.spike_intensity * (0.2 + 0.8 * rnd(seed, k + 2)),
+            });
         }
         // Ghosts on the line from the light through the image center.
         let (cx, cy) = (w * 0.5, h * 0.5);
-        let defs = if f.ghost_list.is_empty() { f.generated_ghosts() } else { f.ghost_list.clone() };
+        let defs = if f.ghost_list.is_empty() {
+            f.generated_ghosts()
+        } else {
+            f.ghost_list.clone()
+        };
         let mix = f.ghost_colors.clamp(0.0, 1.0);
         let ghosts = defs
             .iter()
@@ -299,8 +454,17 @@ impl Prepared {
             .map(|(i, g)| {
                 let size = g.size * s;
                 let bright = f.ghost_intensity * g.brightness / (1.0 + 2.0 * g.size);
-                let color = [0, 1, 2].map(|c| (color[c] * (1.0 - mix) + g.tint[c] as f64 * mix) * bright);
-                Ghost { x: lx + (cx - lx) * g.pos, y: ly + (cy - ly) * g.pos, r: size, color, rot: rnd(seed, 2000 + i as u32 * 7 + 4) * 0.3, ring: g.ring, soft: (f.ghost_softness * g.softness).clamp(0.02, 1.0) }
+                let color =
+                    [0, 1, 2].map(|c| (color[c] * (1.0 - mix) + g.tint[c] as f64 * mix) * bright);
+                Ghost {
+                    x: lx + (cx - lx) * g.pos,
+                    y: ly + (cy - ly) * g.pos,
+                    r: size,
+                    color,
+                    rot: rnd(seed, 2000 + i as u32 * 7 + 4) * 0.3,
+                    ring: g.ring,
+                    soft: (f.ghost_softness * g.softness).clamp(0.02, 1.0),
+                }
             })
             .collect();
         let (sa, ca) = f.streak_angle.to_radians().sin_cos();
@@ -309,7 +473,14 @@ impl Prepared {
             let k = 3000 + i * 4;
             let along = (rnd(seed, k) * 2.0 - 1.0) * f.streak_length * s * 0.9;
             let off = (rnd(seed, k + 1) - 0.5) * 0.01 * s;
-            sparkles.push(Dot { x: lx + ca * along - sa * off, y: ly - sa * along - ca * off, r: (0.002 + 0.006 * rnd(seed, k + 2)) * s, int: f.sparkle_intensity * (0.3 + 0.7 * rnd(seed, k + 3)) * (1.0 - (along.abs() / (f.streak_length * s).max(1e-9)).min(1.0)) });
+            sparkles.push(Dot {
+                x: lx + ca * along - sa * off,
+                y: ly - sa * along - ca * off,
+                r: (0.002 + 0.006 * rnd(seed, k + 2)) * s,
+                int: f.sparkle_intensity
+                    * (0.3 + 0.7 * rnd(seed, k + 3))
+                    * (1.0 - (along.abs() / (f.streak_length * s).max(1e-9)).min(1.0)),
+            });
         }
         let mut dirt = Vec::new();
         if f.dirt > 0.0 {
@@ -319,14 +490,46 @@ impl Prepared {
                 dirt.push(Dot {
                     x: rnd(seed, k) * w,
                     y: rnd(seed, k + 1) * h,
-                    r: if big { (0.05 + 0.1 * rnd(seed, k + 2)) * s } else { (0.004 + 0.02 * rnd(seed, k + 2)) * s },
-                    int: f.dirt * if big { 0.04 } else { 0.12 * (0.3 + 0.7 * rnd(seed, k + 3)) },
+                    r: if big {
+                        (0.05 + 0.1 * rnd(seed, k + 2)) * s
+                    } else {
+                        (0.004 + 0.02 * rnd(seed, k + 2)) * s
+                    },
+                    int: f.dirt
+                        * if big {
+                            0.04
+                        } else {
+                            0.12 * (0.3 + 0.7 * rnd(seed, k + 3))
+                        },
                 });
             }
         }
-        let reach = [f.glow_size * 8.0, f.ray_length, f.spike_length, f.ring_size + 4.0 * f.ring_width].iter().cloned().fold(0.0, f64::max) * s;
-        let ghost_image = (!f.ghost_image.trim().is_empty()).then(|| crate::maps::get_any(&f.ghost_image)).flatten();
-        Prepared { lx, ly, s, color, f: f.clone(), rays, ghosts, sparkles, dirt, reach, ghost_image }
+        let reach = [
+            f.glow_size * 8.0,
+            f.ray_length,
+            f.spike_length,
+            f.ring_size + 4.0 * f.ring_width,
+        ]
+        .iter()
+        .cloned()
+        .fold(0.0, f64::max)
+            * s;
+        let ghost_image = (!f.ghost_image.trim().is_empty())
+            .then(|| crate::maps::get_any(&f.ghost_image))
+            .flatten();
+        Prepared {
+            lx,
+            ly,
+            s,
+            color,
+            f: f.clone(),
+            rays,
+            ghosts,
+            sparkles,
+            dirt,
+            reach,
+            ghost_image,
+        }
     }
 
     /// The flare's light at pixel center (`x`, `y`).
@@ -347,7 +550,9 @@ impl Prepared {
             let hz = (f.haze_size * s).max(1e-9);
             let q = r2 / (hz * hz);
             if q < 6.0 {
-                let k = f.haze * (0.6 * (-q).exp() + 0.4 * (-8.0 * q).exp()) * (1.0 - smoothstep(2.0, 6.0, q));
+                let k = f.haze
+                    * (0.6 * (-q).exp() + 0.4 * (-8.0 * q).exp())
+                    * (1.0 - smoothstep(2.0, 6.0, q));
                 add(&mut out, self.color, k);
             }
         }
@@ -355,7 +560,8 @@ impl Prepared {
             // Glow: sharp core with a long tail, and the wide haze.
             let g = (f.glow_size * s).max(1e-9);
             let q = r2 / (g * g);
-            let mut k = f.glow * ((-4.0 * q).exp() + 0.2 / (1.0 + 4.0 * q) * (1.0 - smoothstep(16.0, 64.0, q)));
+            let mut k = f.glow
+                * ((-4.0 * q).exp() + 0.2 / (1.0 + 4.0 * q) * (1.0 - smoothstep(16.0, 64.0, q)));
             // Diffraction star and fine spikes: tapering, fading lines.
             for ray in &self.rays {
                 let along = dx * ray.cos + dy * ray.sin;
@@ -368,7 +574,11 @@ impl Prepared {
                 if perp > 3.0 * w {
                     continue;
                 }
-                k += ray.int * (-(perp * perp) / (w * w)).exp() * (1.0 - x) * (1.0 - x) * (1.0 + 2.0 * (-8.0 * x).exp());
+                k += ray.int
+                    * (-(perp * perp) / (w * w)).exp()
+                    * (1.0 - x)
+                    * (1.0 - x)
+                    * (1.0 + 2.0 * (-8.0 * x).exp());
             }
             add(&mut out, self.color, k);
             // Halo ring.
@@ -396,10 +606,18 @@ impl Prepared {
             let len = (f.streak_length * s).max(1e-9);
             let w = (0.0015 * s * f.streak_width.max(0.05)).max(0.6);
             if perp.abs() < 12.0 * w && along.abs() < len * 3.0 {
-                let fall = (-along.abs() / (0.35 * len)).exp() * (1.0 - smoothstep(0.0, 3.0 * len, along.abs()));
-                let k = f.streak * fall * ((-(perp * perp) / (w * w)).exp() + 0.25 * (-(perp * perp) / (16.0 * w * w)).exp());
+                let fall = (-along.abs() / (0.35 * len)).exp()
+                    * (1.0 - smoothstep(0.0, 3.0 * len, along.abs()));
+                let k = f.streak
+                    * fall
+                    * ((-(perp * perp) / (w * w)).exp()
+                        + 0.25 * (-(perp * perp) / (16.0 * w * w)).exp());
                 let sc = f.streak_color.map(|v| v as f64);
-                add(&mut out, [0, 1, 2].map(|i| sc[i] * (0.7 + 0.3 * self.color[i])), k);
+                add(
+                    &mut out,
+                    [0, 1, 2].map(|i| sc[i] * (0.7 + 0.3 * self.color[i])),
+                    k,
+                );
             }
         }
         // Ghosts: aperture-shaped discs or rings with colored fringes.
@@ -424,11 +642,21 @@ impl Prepared {
             // Bokeh image: the ghost's square, turned like the aperture.
             let (rs, rc) = gh.rot.sin_cos();
             let (bx, by) = (gx * rc + gy * rs, gy * rc - gx * rs);
-            for (i, scale) in [1.0 + 0.04 * f.chromatic, 1.0, 1.0 - 0.04 * f.chromatic].iter().enumerate() {
+            for (i, scale) in [1.0 + 0.04 * f.chromatic, 1.0, 1.0 - 0.04 * f.chromatic]
+                .iter()
+                .enumerate()
+            {
                 let rho = gr / (gh.r * shape * scale);
                 let m = if let Some(img) = &self.ghost_image {
-                    let (u, v) = (0.5 + bx / (2.0 * gh.r * scale), 0.5 + by / (2.0 * gh.r * scale));
-                    if (0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v) { crate::texture::luminance(crate::texture::bilinear(img, u, v)) } else { 0.0 }
+                    let (u, v) = (
+                        0.5 + bx / (2.0 * gh.r * scale),
+                        0.5 + by / (2.0 * gh.r * scale),
+                    );
+                    if (0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v) {
+                        crate::texture::luminance(crate::texture::bilinear(img, u, v))
+                    } else {
+                        0.0
+                    }
                 } else if gh.ring {
                     let d = (rho - 0.85) / (0.06 + 0.2 * soft);
                     (-d * d).exp()
@@ -449,7 +677,11 @@ impl Prepared {
             }
             let k = sp.int * (-(sx * sx + sy * sy) / (sp.r * sp.r)).exp();
             let sc = f.streak_color.map(|v| v as f64);
-            add(&mut out, [0, 1, 2].map(|i| 0.5 * (sc[i] + self.color[i])), k);
+            add(
+                &mut out,
+                [0, 1, 2].map(|i| 0.5 * (sc[i] + self.color[i])),
+                k,
+            );
         }
         if !self.dirt.is_empty() {
             let reach = (f.dirt_reach * s).max(1e-9);
@@ -507,21 +739,38 @@ pub fn layer(scene: &Scene, width: u32, height: u32) -> Option<Vec<[f32; 3]>> {
     let (wi, hi) = (width.max(1) as usize, height.max(1) as usize);
     let (first, second) = if v.swap { (1.0, -1.0) } else { (-1.0, 1.0) };
     if scene.view.stereo == StereoMode::Anaglyph {
-        let (l, r) = (mono_layer(&eye_scene(first), width, height), mono_layer(&eye_scene(second), width, height));
+        let (l, r) = (
+            mono_layer(&eye_scene(first), width, height),
+            mono_layer(&eye_scene(second), width, height),
+        );
         if l.is_none() && r.is_none() {
             return None;
         }
         let zero = vec![[0.0f32; 3]; wi * hi];
         let (l, r) = (l.unwrap_or_else(|| zero.clone()), r.unwrap_or(zero));
-        return Some(l.iter().zip(&r).map(|(a, b)| v.anaglyph(a.map(f64::from), b.map(f64::from)).map(|x| x as f32)).collect());
+        return Some(
+            l.iter()
+                .zip(&r)
+                .map(|(a, b)| {
+                    v.anaglyph(a.map(f64::from), b.map(f64::from))
+                        .map(|x| x as f32)
+                })
+                .collect(),
+        );
     }
     let (ew, eh) = v.eye_size(width, height);
     let mut out = vec![[0.0f32; 3]; wi * hi];
     let mut any = false;
     for (k, eye) in [first, second].into_iter().enumerate() {
-        let Some(part) = mono_layer(&eye_scene(eye), ew, eh) else { continue };
+        let Some(part) = mono_layer(&eye_scene(eye), ew, eh) else {
+            continue;
+        };
         any = true;
-        let (ox, oy) = if scene.view.stereo == StereoMode::SideBySide { (k * ew as usize, 0) } else { (0, k * eh as usize) };
+        let (ox, oy) = if scene.view.stereo == StereoMode::SideBySide {
+            (k * ew as usize, 0)
+        } else {
+            (0, k * eh as usize)
+        };
         for y in 0..eh as usize {
             for x in 0..ew as usize {
                 if ox + x < wi && oy + y < hi {
@@ -547,7 +796,9 @@ fn mono_layer(scene: &Scene, width: u32, height: u32) -> Option<Vec<[f32; 3]>> {
             LightKind::Line => ((l.position + l.target) * 0.5, false),
             _ => (l.position, false),
         };
-        let Some((lx, ly)) = screen_pos(scene, p, directional, w, h) else { continue };
+        let Some((lx, ly)) = screen_pos(scene, p, directional, w, h) else {
+            continue;
+        };
         // Fades out as the light leaves the image.
         let out = (-lx).max(lx - w).max(-ly).max(ly - h).max(0.0);
         let edge = 1.0 - smoothstep(0.0, 0.35 * h, out);
@@ -556,9 +807,17 @@ fn mono_layer(scene: &Scene, width: u32, height: u32) -> Option<Vec<[f32; 3]>> {
         }
         let vis = crate::render::cpu::light_visibility(scene, p, directional, 0.012);
         let fog = if directional {
-            scene.fog.amount(scene.march.max_distance, crate::render::start_distance(scene), scene.march.max_distance)
+            scene.fog.amount(
+                scene.march.max_distance,
+                crate::render::start_distance(scene),
+                scene.march.max_distance,
+            )
         } else {
-            scene.fog.amount((p - scene.camera.position).length(), crate::render::start_distance(scene), scene.march.max_distance)
+            scene.fog.amount(
+                (p - scene.camera.position).length(),
+                crate::render::start_distance(scene),
+                scene.march.max_distance,
+            )
         };
         let k = l.flare.intensity * vis * edge * (1.0 - fog.clamp(0.0, 1.0));
         if k <= 1e-4 {
@@ -598,17 +857,34 @@ mod tests {
         // A point light in view, in front of the bulb (seen from the default camera).
         let cam = s.camera.clone();
         let p = cam.position + cam.forward * 1.0 + cam.right * 0.2 + cam.up * 0.1;
-        s.lighting.lights.push(crate::scene::Light { kind: LightKind::Point, position: p, flare: f, ..Default::default() });
+        s.lighting.lights.push(crate::scene::Light {
+            kind: LightKind::Point,
+            position: p,
+            flare: f,
+            ..Default::default()
+        });
         s
     }
 
     #[test]
     fn flare_is_brightest_at_the_light_and_absent_when_off() {
-        let s = scene_with_flare(LensFlare { enabled: true, ..Default::default() });
+        let s = scene_with_flare(LensFlare {
+            enabled: true,
+            ..Default::default()
+        });
         let (w, h) = (160u32, 90u32);
         let img = layer(&s, w, h).expect("flare in view");
-        let (lx, ly) = screen_pos(&s, s.lighting.lights.last().unwrap().position, false, w as f64, h as f64).unwrap();
-        let at = |x: f64, y: f64| img[(y as usize).min(h as usize - 1) * w as usize + (x as usize).min(w as usize - 1)][1];
+        let (lx, ly) = screen_pos(
+            &s,
+            s.lighting.lights.last().unwrap().position,
+            false,
+            w as f64,
+            h as f64,
+        )
+        .unwrap();
+        let at = |x: f64, y: f64| {
+            img[(y as usize).min(h as usize - 1) * w as usize + (x as usize).min(w as usize - 1)][1]
+        };
         assert!(at(lx, ly) > 0.5, "{}", at(lx, ly));
         assert!(at(lx, ly) > at(lx + 30.0, ly + 25.0) * 5.0);
         let off = scene_with_flare(LensFlare::default());
@@ -618,33 +894,70 @@ mod tests {
     #[test]
     fn hidden_light_has_no_flare() {
         // A light inside the bulb cannot be seen.
-        let mut s = scene_with_flare(LensFlare { enabled: true, ..Default::default() });
+        let mut s = scene_with_flare(LensFlare {
+            enabled: true,
+            ..Default::default()
+        });
         s.lighting.lights.last_mut().unwrap().position = v3(0.0, 0.0, 0.0);
         assert!(layer(&s, 64, 36).is_none());
     }
 
     #[test]
     fn hand_placed_ghosts_and_bokeh_image() {
-        let f = LensFlare { enabled: true, glow: 0.0, haze: 0.0, rays: 0, ..Default::default() };
+        let f = LensFlare {
+            enabled: true,
+            glow: 0.0,
+            haze: 0.0,
+            rays: 0,
+            ..Default::default()
+        };
         let (w, h) = (160u32, 90u32);
         let generated = layer(&scene_with_flare(f.clone()), w, h).unwrap();
         // The generated ghosts as a list: the same image.
-        let listed = LensFlare { ghost_list: f.generated_ghosts(), ..f.clone() };
+        let listed = LensFlare {
+            ghost_list: f.generated_ghosts(),
+            ..f.clone()
+        };
         assert_eq!(listed.ghost_list.len(), f.ghosts as usize);
-        assert_eq!(layer(&scene_with_flare(listed.clone()), w, h).unwrap(), generated);
+        assert_eq!(
+            layer(&scene_with_flare(listed.clone()), w, h).unwrap(),
+            generated
+        );
         // One big ghost at the image center.
-        let one = LensFlare { ghost_list: vec![GhostDef { pos: 1.0, size: 0.2, brightness: 2.0, ..Default::default() }], ..f.clone() };
+        let one = LensFlare {
+            ghost_list: vec![GhostDef {
+                pos: 1.0,
+                size: 0.2,
+                brightness: 2.0,
+                ..Default::default()
+            }],
+            ..f.clone()
+        };
         let img = layer(&scene_with_flare(one.clone()), w, h).unwrap();
         let center = img[(h as usize / 2) * w as usize + w as usize / 2];
         assert!(center[1] > 0.1, "{center:?}");
         // A bokeh image that is black on its left half darkens the ghost's left side.
         let file = std::env::temp_dir().join(format!("rmb-bokeh-{}.png", std::process::id()));
-        let px: Vec<u8> = (0..32 * 32).flat_map(|i| if i % 32 < 16 { [0, 0, 0, 255] } else { [255, 255, 255, 255] }).collect();
+        let px: Vec<u8> = (0..32 * 32)
+            .flat_map(|i| {
+                if i % 32 < 16 {
+                    [0, 0, 0, 255]
+                } else {
+                    [255, 255, 255, 255]
+                }
+            })
+            .collect();
         crate::io::image::write_png(&file, 32, 32, &px, None).unwrap();
-        let bokeh = LensFlare { ghost_image: file.to_string_lossy().into_owned(), ..one };
+        let bokeh = LensFlare {
+            ghost_image: file.to_string_lossy().into_owned(),
+            ..one
+        };
         let img = layer(&scene_with_flare(bokeh), w, h).unwrap();
         let (cx, cy) = (w as usize / 2, h as usize / 2);
-        let (gx, gy) = (img[cy * w as usize + cx - 8][1], img[cy * w as usize + cx + 8][1]);
+        let (gx, gy) = (
+            img[cy * w as usize + cx - 8][1],
+            img[cy * w as usize + cx + 8][1],
+        );
         assert!(gx < 0.2 * gy, "left {gx}, right {gy}");
         let _ = std::fs::remove_file(&file);
     }
@@ -654,7 +967,11 @@ mod tests {
         for (name, f) in LensFlare::presets() {
             let s = scene_with_flare(f);
             let img = layer(&s, 96, 54).unwrap_or_else(|| panic!("{name}"));
-            assert!(img.iter().all(|c| c.iter().all(|v| v.is_finite() && *v >= 0.0)), "{name}");
+            assert!(
+                img.iter()
+                    .all(|c| c.iter().all(|v| v.is_finite() && *v >= 0.0)),
+                "{name}"
+            );
         }
     }
 }

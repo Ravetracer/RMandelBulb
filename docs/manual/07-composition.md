@@ -149,9 +149,9 @@ is not needed for it, and the rest of the scene keeps its own setting.
 | Direction | Wind direction in degrees; the waves run mostly along it. | 0 |
 | Foam | White, broken foam on the highest crests, streaked along the wind. | 0.3 |
 | Shore waves | Waves running in toward the other objects and breaking on them, with foam along the coast (0 = none, 2 = strong surf). | 1 |
-| Spray | Drops splashing up where the waves break and flying in arcs (0 = none, 2 = high, wide splashes; needs shore waves). | 1 |
-| Drop size | Size of the spray drops (0.2–3; larger drops are fewer). | 1 |
-| Drop size variation | How much the drop sizes differ: 0 = all alike, 1 = from tiny to full size. | 0.5 |
+| Spray | White water bursting up where the waves hit the objects: plumes that fan out in jets, drift with the wind and thin out while the wave runs back, with fine drops glinting around them (0 = none, 2 = high, wide bursts; needs shore waves). The spray is lit by the sky and by the first directional light (the sun), including that light's shadow, so it glows when the sun shines through it. | 1 |
+| Drop size | Size of the spray drops (0.2–3); above 1 the plumes also stand farther apart. | 1 |
+| Drop size variation | How much the drop sizes differ: 0 = all alike, 1 = mostly tiny with a few full-size ones. | 0.5 |
 | Reflection | How strongly the water reflects (1 = like water, 2 = twice as much). | 1 |
 | Speed | How fast the waves move in animations (per second; 0 = still). Long waves run faster than ripples. | 1 |
 | Time | The moment of the waves: another value shows another wave pattern in a still image. Animations add the speed per second to it. | 0 |
@@ -175,13 +175,14 @@ together while their heights, sizes and moments stay random. Everything moves wi
 waves in animations. Objects just below the surface count as shallows: the waves break over
 them too.
 
-![Waves breaking on a fractal, with foam and spray](images/water-shore.jpg)
+![Waves breaking on a fractal: foam and a spray plume lit by the low sun](images/water-shore.jpg)
 
 !!! note
     The water is the last object combined into the scene, whatever its place in the list,
     so it sees all others. The surf reaches out about half a wave length; a fractal's
     distance estimate is often smaller than the real distance, so around fractals it can
-    reach a bit farther. Shore waves and spray cost some speed near the coast.
+    reach a bit farther. Shore waves and spray cost some speed near the coast. The spray is a
+    see-through volume, not a surface: it does not cast shadows and is not picked by clicks.
 
 #### Under water
 

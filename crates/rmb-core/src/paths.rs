@@ -11,7 +11,9 @@
 use std::path::PathBuf;
 
 fn env_dir(name: &str) -> Option<PathBuf> {
-    std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from)
+    std::env::var_os(name)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
 }
 
 fn home() -> Option<PathBuf> {
@@ -29,7 +31,8 @@ pub fn config_dir() -> PathBuf {
             home().map(|h| h.join(".config"))
         }
     });
-    base.unwrap_or_else(|| PathBuf::from(".")).join("rmandelbulb3d")
+    base.unwrap_or_else(|| PathBuf::from("."))
+        .join("rmandelbulb3d")
 }
 
 /// Folder of the caches (baked 3D models, network render files).

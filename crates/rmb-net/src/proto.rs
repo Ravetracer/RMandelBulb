@@ -24,12 +24,25 @@ impl Specs {
     /// The hardware of this machine; `gpu` is the graphics card the client renders with.
     pub fn of_this_machine(gpu: &str) -> Specs {
         use sysinfo::{CpuRefreshKind, MemoryRefreshKind, RefreshKind, System};
-        let sys = System::new_with_specifics(RefreshKind::nothing().with_cpu(CpuRefreshKind::nothing()).with_memory(MemoryRefreshKind::nothing().with_ram())).ok();
+        let sys = System::new_with_specifics(
+            RefreshKind::nothing()
+                .with_cpu(CpuRefreshKind::nothing())
+                .with_memory(MemoryRefreshKind::nothing().with_ram()),
+        )
+        .ok();
         Specs {
-            cpu: sys.as_ref().and_then(|s| s.cpus().first().map(|c| c.brand().trim().to_string())).unwrap_or_default(),
+            cpu: sys
+                .as_ref()
+                .and_then(|s| s.cpus().first().map(|c| c.brand().trim().to_string()))
+                .unwrap_or_default(),
             cores: System::physical_core_count().unwrap_or(0),
-            threads: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1),
-            ram_gb: (sys.as_ref().map_or(0, |s| s.total_memory()) as f64 / (1u64 << 30) as f64 * 10.0).round() / 10.0,
+            threads: std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(1),
+            ram_gb: (sys.as_ref().map_or(0, |s| s.total_memory()) as f64 / (1u64 << 30) as f64
+                * 10.0)
+                .round()
+                / 10.0,
             gpu: gpu.to_string(),
             os: std::env::consts::OS.to_string(),
         }
@@ -37,8 +50,17 @@ impl Specs {
 
     /// One line for lists: "RTX A2000, 8 cores, 32 GB".
     pub fn summary(&self) -> String {
-        let device = if self.gpu.is_empty() { format!("CPU {}", self.cpu) } else { self.gpu.clone() };
-        format!("{device}, {} cores, {:.0} GB, {}", self.cores.max(1), self.ram_gb, self.os)
+        let device = if self.gpu.is_empty() {
+            format!("CPU {}", self.cpu)
+        } else {
+            self.gpu.clone()
+        };
+        format!(
+            "{device}, {} cores, {:.0} GB, {}",
+            self.cores.max(1),
+            self.ram_gb,
+            self.os
+        )
     }
 }
 
@@ -113,33 +135,72 @@ pub struct JobSpec {
 #[serde(tag = "t")]
 pub enum Msg {
     /// Client, first message of a connection.
-    Welcome { version: String, name: String, id: u64, nonce: String, key: bool, busy: bool, specs: Specs },
+    Welcome {
+        version: String,
+        name: String,
+        id: u64,
+        nonce: String,
+        key: bool,
+        busy: bool,
+        specs: Specs,
+    },
     /// Server: `auth` = SHA-256 of nonce and key (when the client needs a key).
-    Hello { version: String, server: String, auth: Option<String> },
+    Hello {
+        version: String,
+        server: String,
+        auth: Option<String>,
+    },
     Accepted,
-    Rejected { reason: String },
+    Rejected {
+        reason: String,
+    },
     Job(Box<JobSpec>),
     /// Client: files it does not have yet.
-    Need { hashes: Vec<String> },
+    Need {
+        hashes: Vec<String>,
+    },
     /// Server: one file (bytes follow).
-    File { hash: String, bytes: u64 },
+    File {
+        hash: String,
+        bytes: u64,
+    },
     FilesDone,
     /// Client: ready for the next piece of work.
     Ready,
-    Work { unit: Unit, done: usize, total: usize },
+    Work {
+        unit: Unit,
+        done: usize,
+        total: usize,
+    },
     /// Server: nothing to do right now, ask again shortly.
     Wait,
     /// Server: the job is finished.
     Done,
-    Progress { unit: Unit, fraction: f32 },
-    Continue { done: usize, total: usize },
+    Progress {
+        unit: Unit,
+        fraction: f32,
+    },
+    Continue {
+        done: usize,
+        total: usize,
+    },
     /// Server: stop the current piece (another client finished it first).
     Cancel,
     /// Client: a finished piece (bytes follow: PNG for frames, float data for samples).
-    Result { unit: Unit, hash: String, bytes: u64 },
+    Result {
+        unit: Unit,
+        hash: String,
+        bytes: u64,
+    },
     /// Server: stored (`ok`), so the client may delete its copy; not ok: send again.
-    Ack { unit: Unit, ok: bool },
-    Failed { unit: Unit, error: String },
+    Ack {
+        unit: Unit,
+        ok: bool,
+    },
+    Failed {
+        unit: Unit,
+        error: String,
+    },
     Bye,
 }
 
@@ -181,10 +242,14 @@ pub fn recv(r: &mut impl Read) -> std::io::Result<(Msg, Vec<u8>)> {
     let n = m.blob_len();
     let mut blob = Vec::new();
     if n > 0 {
-        blob.try_reserve_exact(n as usize).map_err(std::io::Error::other)?;
+        blob.try_reserve_exact(n as usize)
+            .map_err(std::io::Error::other)?;
         r.take(n).read_to_end(&mut blob)?;
         if blob.len() as u64 != n {
-            return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "connection closed during a transfer"));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "connection closed during a transfer",
+            ));
         }
     }
     Ok((m, blob))
@@ -214,7 +279,12 @@ fn hex(b: &[u8]) -> String {
 pub fn random_u64() -> u64 {
     use std::hash::{BuildHasher, Hasher};
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-    h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+    h.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0),
+    );
     h.write_u32(std::process::id());
     h.finish()
 }
@@ -228,11 +298,22 @@ mod tests {
         let mut buf = Vec::new();
         send(&mut buf, &Msg::Ready, None).unwrap();
         let data = vec![7u8; 1000];
-        send(&mut buf, &Msg::Result { unit: Unit::Frame { f: 3 }, hash: sha256(&data), bytes: data.len() as u64 }, Some(&data)).unwrap();
+        send(
+            &mut buf,
+            &Msg::Result {
+                unit: Unit::Frame { f: 3 },
+                hash: sha256(&data),
+                bytes: data.len() as u64,
+            },
+            Some(&data),
+        )
+        .unwrap();
         let mut r = std::io::Cursor::new(buf);
         assert!(matches!(recv(&mut r).unwrap().0, Msg::Ready));
         let (m, blob) = recv(&mut r).unwrap();
-        let Msg::Result { unit, hash, .. } = m else { panic!("{m:?}") };
+        let Msg::Result { unit, hash, .. } = m else {
+            panic!("{m:?}")
+        };
         assert_eq!(unit, Unit::Frame { f: 3 });
         assert_eq!(hash, sha256(&blob));
         assert_eq!(blob, data);

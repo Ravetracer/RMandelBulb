@@ -5,8 +5,8 @@
 //! `--only a,b`: only the toggles whose label contains one of the words).
 use std::time::{Duration, Instant};
 
-use rmb_core::scene::AoMode;
 use rmb_core::Scene;
+use rmb_core::scene::AoMode;
 use rmb_gpu::renderer::{GpuContext, GpuRenderer};
 
 type Variant = (&'static str, Box<dyn Fn(&mut Scene)>);
@@ -27,7 +27,10 @@ fn medium(s: &mut Scene, f: impl Fn(&mut rmb_core::compose::WaterMedium)) {
 /// Changes the seabeds of `s`.
 fn seabed(s: &mut Scene, f: impl Fn(&mut rmb_core::compose::SceneObject)) {
     for o in &mut s.objects {
-        if matches!(o.shape, rmb_core::compose::Shape::Primitive(rmb_core::compose::Primitive::Seabed { .. })) {
+        if matches!(
+            o.shape,
+            rmb_core::compose::Shape::Primitive(rmb_core::compose::Primitive::Seabed { .. })
+        ) {
             f(o);
         }
     }
@@ -35,7 +38,8 @@ fn seabed(s: &mut Scene, f: impl Fn(&mut rmb_core::compose::SceneObject)) {
 
 fn main() {
     let mut scenes = Vec::new();
-    let (mut w, mut h, mut samples, mut bake, mut bake_u, mut full_only) = (1920u32, 1080u32, 8u32, false, false, false);
+    let (mut w, mut h, mut samples, mut bake, mut bake_u, mut full_only) =
+        (1920u32, 1080u32, 8u32, false, false, false);
     let mut only: Option<Vec<String>> = None;
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
@@ -46,8 +50,15 @@ fn main() {
             "--bake" => bake = true,
             "--bake-uniforms" => bake_u = true,
             "--full" => full_only = true,
-            "--only" => only = it.next().map(|v| v.split(',').map(str::to_string).collect()),
-            p => scenes.push((p.to_string(), rmb_core::io::load(std::path::Path::new(p)).expect("load"))),
+            "--only" => {
+                only = it
+                    .next()
+                    .map(|v| v.split(',').map(str::to_string).collect())
+            }
+            p => scenes.push((
+                p.to_string(),
+                rmb_core::io::load(std::path::Path::new(p)).expect("load"),
+            )),
         }
     }
     if scenes.is_empty() {
@@ -59,39 +70,122 @@ fn main() {
         let variants: Vec<Variant> = vec![
             ("full", Box::new(|_| {})),
             ("no AO", Box::new(|s| s.lighting.ao_mode = AoMode::Off)),
-            ("no shadows", Box::new(|s| s.lighting.lights.iter_mut().for_each(|l| l.shadows = false))),
+            (
+                "no shadows",
+                Box::new(|s| s.lighting.lights.iter_mut().for_each(|l| l.shadows = false)),
+            ),
             ("no lights", Box::new(|s| s.lighting.lights.clear())),
-            ("no AO, no lights", Box::new(|s| {
-                s.lighting.ao_mode = AoMode::Off;
-                s.lighting.lights.clear();
-            })),
+            (
+                "no AO, no lights",
+                Box::new(|s| {
+                    s.lighting.ao_mode = AoMode::Off;
+                    s.lighting.lights.clear();
+                }),
+            ),
             ("no refine", Box::new(|s| s.march.refine_steps = 0)),
-            ("no normal smoothing", Box::new(|s| s.march.smooth_normals = 0)),
+            (
+                "no normal smoothing",
+                Box::new(|s| s.march.smooth_normals = 0),
+            ),
             ("no caustics", Box::new(|s| medium(s, |m| m.caustics = 0.0))),
-            ("no light rays", Box::new(|s| medium(s, |m| m.light_rays = 0.0))),
-            ("no bubbles/part.", Box::new(|s| medium(s, |m| (m.bubbles, m.particles) = (0.0, 0.0)))),
-            ("opaque water", Box::new(|s| medium(s, |m| m.see_through = false))),
+            (
+                "no light rays",
+                Box::new(|s| medium(s, |m| m.light_rays = 0.0)),
+            ),
+            (
+                "no bubbles/part.",
+                Box::new(|s| medium(s, |m| (m.bubbles, m.particles) = (0.0, 0.0))),
+            ),
+            (
+                "opaque water",
+                Box::new(|s| medium(s, |m| m.see_through = false)),
+            ),
             ("no plants", Box::new(|s| seabed(s, |o| o.plants.clear()))),
-            ("no cover plants", Box::new(|s| {
-                s.plant_cover.species.clear();
-                s.objects.iter_mut().for_each(|o| o.cover.species.clear());
-            })),
-            ("plants, no rocks", Box::new(|s| seabed(s, |o| if let rmb_core::compose::Shape::Primitive(rmb_core::compose::Primitive::Seabed { rocks, .. }) = &mut o.shape { *rocks = 0.0 }))),
-            ("plants, no pebbles", Box::new(|s| seabed(s, |o| if let rmb_core::compose::Shape::Primitive(rmb_core::compose::Primitive::Seabed { pebbles, .. }) = &mut o.shape { *pebbles = 0.0 }))),
-            ("plants, no seaweed", Box::new(|s| seabed(s, |o| if let rmb_core::compose::Shape::Primitive(rmb_core::compose::Primitive::Seabed { seaweed, .. }) = &mut o.shape { *seaweed = 0.0 }))),
-            ("seabed, no ripples", Box::new(|s| seabed(s, |o| if let rmb_core::compose::Shape::Primitive(rmb_core::compose::Primitive::Seabed { ripples, .. }) = &mut o.shape { *ripples = 0.0 }))),
-            ("no seabed parts", Box::new(|s| {
-                seabed(s, |o| {
-                    o.plants.clear();
-                    if let rmb_core::compose::Shape::Primitive(rmb_core::compose::Primitive::Seabed { rocks, pebbles, seaweed, .. }) = &mut o.shape {
-                        (*rocks, *pebbles, *seaweed) = (0.0, 0.0, 0.0);
-                    }
-                })
-            })),
+            (
+                "no cover plants",
+                Box::new(|s| {
+                    s.plant_cover.species.clear();
+                    s.objects.iter_mut().for_each(|o| o.cover.species.clear());
+                }),
+            ),
+            (
+                "plants, no rocks",
+                Box::new(|s| {
+                    seabed(s, |o| {
+                        if let rmb_core::compose::Shape::Primitive(
+                            rmb_core::compose::Primitive::Seabed { rocks, .. },
+                        ) = &mut o.shape
+                        {
+                            *rocks = 0.0
+                        }
+                    })
+                }),
+            ),
+            (
+                "plants, no pebbles",
+                Box::new(|s| {
+                    seabed(s, |o| {
+                        if let rmb_core::compose::Shape::Primitive(
+                            rmb_core::compose::Primitive::Seabed { pebbles, .. },
+                        ) = &mut o.shape
+                        {
+                            *pebbles = 0.0
+                        }
+                    })
+                }),
+            ),
+            (
+                "plants, no seaweed",
+                Box::new(|s| {
+                    seabed(s, |o| {
+                        if let rmb_core::compose::Shape::Primitive(
+                            rmb_core::compose::Primitive::Seabed { seaweed, .. },
+                        ) = &mut o.shape
+                        {
+                            *seaweed = 0.0
+                        }
+                    })
+                }),
+            ),
+            (
+                "seabed, no ripples",
+                Box::new(|s| {
+                    seabed(s, |o| {
+                        if let rmb_core::compose::Shape::Primitive(
+                            rmb_core::compose::Primitive::Seabed { ripples, .. },
+                        ) = &mut o.shape
+                        {
+                            *ripples = 0.0
+                        }
+                    })
+                }),
+            ),
+            (
+                "no seabed parts",
+                Box::new(|s| {
+                    seabed(s, |o| {
+                        o.plants.clear();
+                        if let rmb_core::compose::Shape::Primitive(
+                            rmb_core::compose::Primitive::Seabed {
+                                rocks,
+                                pebbles,
+                                seaweed,
+                                ..
+                            },
+                        ) = &mut o.shape
+                        {
+                            (*rocks, *pebbles, *seaweed) = (0.0, 0.0, 0.0);
+                        }
+                    })
+                }),
+            ),
         ];
         let mut base = 0.0;
         for (label, change) in variants.iter().take(if full_only { 1 } else { usize::MAX }) {
-            if only.as_ref().is_some_and(|o| *label != "full" && !o.iter().any(|n| label.contains(n.as_str()))) {
+            if only
+                .as_ref()
+                .is_some_and(|o| *label != "full" && !o.iter().any(|n| label.contains(n.as_str())))
+            {
                 continue;
             }
             let mut s = scene.clone();
@@ -120,7 +214,11 @@ fn main() {
             if *label == "full" {
                 base = pass;
             }
-            println!("  {label:<18} {:>8.1} ms/pass  {:>5.0}%   (compile {compile:.1} s)", pass * 1000.0, pass / base * 100.0);
+            println!(
+                "  {label:<18} {:>8.1} ms/pass  {:>5.0}%   (compile {compile:.1} s)",
+                pass * 1000.0,
+                pass / base * 100.0
+            );
         }
     }
 }

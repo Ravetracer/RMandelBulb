@@ -43,7 +43,12 @@ pub struct PlantCover {
 
 impl Default for PlantCover {
     fn default() -> Self {
-        PlantCover { species: Vec::new(), region: None, sway_speed: 1.0, phase: 0.0 }
+        PlantCover {
+            species: Vec::new(),
+            region: None,
+            sway_speed: 1.0,
+            phase: 0.0,
+        }
     }
 }
 
@@ -55,7 +60,11 @@ impl PlantCover {
 
     /// The species that grow (at most `MAX_SPECIES`, as `PlantField::new`).
     pub fn growing(&self) -> Vec<&PlantSpecies> {
-        self.species.iter().filter(|s| s.enabled && s.density > 0.0 && s.height > 0.0).take(MAX_SPECIES).collect()
+        self.species
+            .iter()
+            .filter(|s| s.enabled && s.density > 0.0 && s.height > 0.0)
+            .take(MAX_SPECIES)
+            .collect()
     }
 
     pub fn active(&self) -> bool {
@@ -90,7 +99,10 @@ impl CoverRoot {
     /// Turn around the axis and sway phase offset (radians).
     pub fn angles(&self) -> (f64, f64) {
         let tau = std::f64::consts::TAU;
-        (((self.bits >> 2) & 0x7fff) as f64 / 32768.0 * tau, ((self.bits >> 17) & 0x7fff) as f64 / 32768.0 * tau)
+        (
+            ((self.bits >> 2) & 0x7fff) as f64 / 32768.0 * tau,
+            ((self.bits >> 17) & 0x7fff) as f64 / 32768.0 * tau,
+        )
     }
 }
 
@@ -120,7 +132,12 @@ pub fn cover_of(scene: &crate::Scene, host: usize) -> Option<&PlantCover> {
 /// Whether plants can be baked onto this shape (the seabed and the landscape have their own
 /// endless plants, water none).
 pub fn can_carry(shape: &Shape) -> bool {
-    !matches!(shape, Shape::Primitive(Primitive::Seabed { .. } | Primitive::Water { .. } | Primitive::Landscape { .. }))
+    !matches!(
+        shape,
+        Shape::Primitive(
+            Primitive::Seabed { .. } | Primitive::Water { .. } | Primitive::Landscape { .. }
+        )
+    )
 }
 
 /// Index into `Program::objects` of the scene's object `i` (`Program::for_scene` skips
@@ -133,7 +150,10 @@ pub fn program_index(scene: &crate::Scene, i: usize) -> Option<usize> {
 
 /// Placement settings of a species (what the roots depend on).
 fn placement_key(s: &PlantSpecies) -> String {
-    format!("{}|{}|{}|{}|{}|{}", s.density, s.clumping, s.spacing, s.upright, s.max_slope, s.seed)
+    format!(
+        "{}|{}|{}|{}|{}|{}",
+        s.density, s.clumping, s.spacing, s.upright, s.max_slope, s.seed
+    )
 }
 
 /// Bake key of host `host`: its shape (without its placement) and the cover's placement.
@@ -170,8 +190,15 @@ pub fn bake(scene: &crate::Scene, host: usize, progress: &dyn Fn(f32)) -> Result
 }
 
 /// [`bake`] that stops with an error when `cancel` is set.
-pub fn bake_ex(scene: &crate::Scene, host: usize, progress: &dyn Fn(f32), cancel: &AtomicBool) -> Result<RootSet, String> {
-    let cover = cover_of(scene, host).ok_or("this object cannot carry plants")?.clone();
+pub fn bake_ex(
+    scene: &crate::Scene,
+    host: usize,
+    progress: &dyn Fn(f32),
+    cancel: &AtomicBool,
+) -> Result<RootSet, String> {
+    let cover = cover_of(scene, host)
+        .ok_or("this object cannot carry plants")?
+        .clone();
     // The host alone: no covers (no recursive bakes), its model loaded.
     let mut s = scene.clone();
     s.plant_cover = PlantCover::default();
@@ -189,9 +216,13 @@ pub fn bake_ex(scene: &crate::Scene, host: usize, progress: &dyn Fn(f32), cancel
     let prog = Program::for_scene(&s);
     let mut notes = Vec::new();
     let region = match cover.region {
-        Some(r) => [[0, 1, 2].map(|k| r[0][k].min(r[1][k])), [0, 1, 2].map(|k| r[0][k].max(r[1][k]))],
+        Some(r) => [
+            [0, 1, 2].map(|k| r[0][k].min(r[1][k])),
+            [0, 1, 2].map(|k| r[0][k].max(r[1][k])),
+        ],
         None => {
-            let (r, limited) = fit_host(&prog, hp).ok_or("no surface found within ±64 units: set a region")?;
+            let (r, limited) =
+                fit_host(&prog, hp).ok_or("no surface found within ±64 units: set a region")?;
             if limited {
                 notes.push("the surface reaches beyond ±64 units: plants grow within ±64 only (set a region)".into());
             }
@@ -205,18 +236,35 @@ pub fn bake_ex(scene: &crate::Scene, host: usize, progress: &dyn Fn(f32), cancel
         let mut spacing = sp.spacing.abs().max(1e-6);
         let found = loop {
             let report = |f: f32| progress((k as f32 + f) / species.len() as f32);
-            match scatter(&prog, hp, region, sp, k, spacing, per_species, &report, cancel) {
+            match scatter(
+                &prog,
+                hp,
+                region,
+                sp,
+                k,
+                spacing,
+                per_species,
+                &report,
+                cancel,
+            ) {
                 Some(r) => break r,
                 None if cancel.load(Ordering::Relaxed) => return Err(CANCELLED.into()),
                 None => spacing *= 1.5,
             }
         };
         if spacing > sp.spacing.abs() * 1.0001 {
-            notes.push(format!("{}: spacing raised to {spacing:.4} (too many plants)", sp.name));
+            notes.push(format!(
+                "{}: spacing raised to {spacing:.4} (too many plants)",
+                sp.name
+            ));
         }
         roots.extend(found);
     }
-    Ok(RootSet { roots, region, notes })
+    Ok(RootSet {
+        roots,
+        region,
+        notes,
+    })
 }
 
 /// Box around the host's surface (as `mesh_export::fit_bounds`, host alone) and whether it was
@@ -244,8 +292,13 @@ fn fit_host(prog: &Program, hp: usize) -> Option<([[f64; 3]; 2], bool)> {
                 },
             )
             .collect();
-        if let Some((lo, hi)) = found.into_iter().flatten().reduce(|a, b| (vmin(a.0, b.0), vmax(a.1, b.1))) {
-            let touches = [lo.x, lo.y, lo.z].iter().any(|v| *v <= -r + step * 0.5) || [hi.x, hi.y, hi.z].iter().any(|v| *v >= r - step * 0.5);
+        if let Some((lo, hi)) = found
+            .into_iter()
+            .flatten()
+            .reduce(|a, b| (vmin(a.0, b.0), vmax(a.1, b.1)))
+        {
+            let touches = [lo.x, lo.y, lo.z].iter().any(|v| *v <= -r + step * 0.5)
+                || [hi.x, hi.y, hi.z].iter().any(|v| *v >= r - step * 0.5);
             if !touches || r >= 64.0 {
                 let (lo, hi) = (lo - v3(step, step, step), hi + v3(step, step, step));
                 return Some(([lo.to_array(), hi.to_array()], touches));
@@ -266,7 +319,12 @@ fn vmax(a: V3, b: V3) -> V3 {
 
 /// Unit gradient of the host's estimate at `p` (tetrahedron differences, offset `e`).
 fn gradient(ev: &mut Evaluator, hp: usize, p: V3, e: f64, h: f64) -> Option<V3> {
-    let ks = [v3(1.0, -1.0, -1.0), v3(-1.0, -1.0, 1.0), v3(-1.0, 1.0, -1.0), v3(1.0, 1.0, 1.0)];
+    let ks = [
+        v3(1.0, -1.0, -1.0),
+        v3(-1.0, -1.0, 1.0),
+        v3(-1.0, 1.0, -1.0),
+        v3(1.0, 1.0, 1.0),
+    ];
     let mut g = V3::ZERO;
     for k in ks {
         g += k * ev.host_distance(hp, p + k * e, h);
@@ -277,7 +335,17 @@ fn gradient(ev: &mut Evaluator, hp: usize, p: V3, e: f64, h: f64) -> Option<V3> 
 
 /// The roots of one species at `spacing` (None: too many, raise the spacing; or cancelled).
 #[allow(clippy::too_many_arguments)]
-fn scatter(prog: &Program, hp: usize, region: [[f64; 3]; 2], sp: &PlantSpecies, k: usize, spacing: f64, max_roots: usize, progress: &dyn Fn(f32), cancel: &AtomicBool) -> Option<Vec<CoverRoot>> {
+fn scatter(
+    prog: &Program,
+    hp: usize,
+    region: [[f64; 3]; 2],
+    sp: &PlantSpecies,
+    k: usize,
+    spacing: f64,
+    max_roots: usize,
+    progress: &dyn Fn(f32),
+    cancel: &AtomicBool,
+) -> Option<Vec<CoverRoot>> {
     let lo = V3::from(region[0]);
     let ext = V3::from(region[1]) - lo;
     let longest = ext.x.max(ext.y).max(ext.z).max(spacing);
@@ -316,7 +384,18 @@ fn scatter(prog: &Program, hp: usize, region: [[f64; 3]; 2], sp: &PlantSpecies, 
             if cells.len() * 8 > MAX_CELLS {
                 return None;
             }
-            cells = cells.iter().flat_map(|c| (0..8).map(move |b| [c[0] * 2 + (b & 1), c[1] * 2 + ((b >> 1) & 1), c[2] * 2 + ((b >> 2) & 1)])).collect();
+            cells = cells
+                .iter()
+                .flat_map(|c| {
+                    (0..8).map(move |b| {
+                        [
+                            c[0] * 2 + (b & 1),
+                            c[1] * 2 + ((b >> 1) & 1),
+                            c[2] * 2 + ((b >> 2) & 1),
+                        ]
+                    })
+                })
+                .collect();
         }
     }
     let share = sp.density.clamp(0.0, 1.0);
@@ -345,7 +424,9 @@ fn scatter(prog: &Program, hp: usize, region: [[f64; 3]; 2], sp: &PlantSpecies, 
                 }
                 if clumping > 0.0 {
                     let q = (cl + v3(0.5, 0.5, 0.5) * spacing) * (1.0 / (PATCH_SPACINGS * spacing));
-                    let clump = (2.5 * crate::render::value_noise([q.x + 3.7, q.y + 9.1, q.z + 1.3]) - 1.0).clamp(0.0, 1.0);
+                    let clump =
+                        (2.5 * crate::render::value_noise([q.x + 3.7, q.y + 9.1, q.z + 1.3]) - 1.0)
+                            .clamp(0.0, 1.0);
                     if h0 >= share * (1.0 + (clump - 1.0) * clumping) {
                         return None;
                     }
@@ -354,7 +435,12 @@ fn scatter(prog: &Program, hp: usize, region: [[f64; 3]; 2], sp: &PlantSpecies, 
                 let mut p = V3::ZERO;
                 let mut d = 0.0;
                 for a in 0..3 {
-                    p = cl + v3(0.15 + 0.7 * h(1 + 3 * a), 0.15 + 0.7 * h(2 + 3 * a), 0.15 + 0.7 * h(3 + 3 * a)) * spacing;
+                    p = cl
+                        + v3(
+                            0.15 + 0.7 * h(1 + 3 * a),
+                            0.15 + 0.7 * h(2 + 3 * a),
+                            0.15 + 0.7 * h(3 + 3 * a),
+                        ) * spacing;
                     d = ev.host_distance(hp, p, tol);
                     if d > tol {
                         break;
@@ -392,7 +478,11 @@ fn scatter(prog: &Program, hp: usize, region: [[f64; 3]; 2], sp: &PlantSpecies, 
                     return None;
                 }
                 let axis = n * (1.0 - upright) + up * upright;
-                let mut axis = if axis.length() > 1e-6 { axis.normalize() } else { n };
+                let mut axis = if axis.length() > 1e-6 {
+                    axis.normalize()
+                } else {
+                    n
+                };
                 // Never into the host (under overhangs up points into it): at most 75° from
                 // the normal.
                 let out = axis.dot(n);
@@ -403,8 +493,15 @@ fn scatter(prog: &Program, hp: usize, region: [[f64; 3]; 2], sp: &PlantSpecies, 
                         axis = n;
                     }
                 }
-                let bits = k as u32 | ((h(10) * 32768.0) as u32 & 0x7fff) << 2 | ((h(11) * 32768.0) as u32 & 0x7fff) << 17;
-                Some(CoverRoot { pos: p.to_f32(), axis: axis.to_f32(), size: h(12) as f32, bits })
+                let bits = k as u32
+                    | ((h(10) * 32768.0) as u32 & 0x7fff) << 2
+                    | ((h(11) * 32768.0) as u32 & 0x7fff) << 17;
+                Some(CoverRoot {
+                    pos: p.to_f32(),
+                    axis: axis.to_f32(),
+                    size: h(12) as f32,
+                    bits,
+                })
             },
         )
         .flatten()
@@ -446,7 +543,11 @@ struct Cache {
 
 fn cache() -> &'static Cache {
     static CACHE: OnceLock<Cache> = OnceLock::new();
-    CACHE.get_or_init(|| Cache { map: Mutex::new(HashMap::new()), done: Condvar::new(), clock: AtomicU64::new(0) })
+    CACHE.get_or_init(|| Cache {
+        map: Mutex::new(HashMap::new()),
+        done: Condvar::new(),
+        clock: AtomicU64::new(0),
+    })
 }
 
 fn lock(c: &Cache) -> MutexGuard<'_, HashMap<u64, (u64, Entry)>> {
@@ -458,7 +559,11 @@ const KEEP: usize = 24;
 
 fn start_entry(map: &mut HashMap<u64, (u64, Entry)>, key: u64) -> Arc<AtomicU32> {
     while map.len() >= KEEP {
-        let oldest = map.iter().filter(|(_, (_, e))| !matches!(e, Entry::Baking(_))).min_by_key(|(_, (t, _))| *t).map(|(k, _)| *k);
+        let oldest = map
+            .iter()
+            .filter(|(_, (_, e))| !matches!(e, Entry::Baking(_)))
+            .min_by_key(|(_, (t, _))| *t)
+            .map(|(k, _)| *k);
         match oldest {
             Some(k) => {
                 map.remove(&k);
@@ -467,11 +572,23 @@ fn start_entry(map: &mut HashMap<u64, (u64, Entry)>, key: u64) -> Arc<AtomicU32>
         }
     }
     let progress = Arc::new(AtomicU32::new(0f32.to_bits()));
-    map.insert(key, (cache().clock.fetch_add(1, Ordering::Relaxed), Entry::Baking(progress.clone())));
+    map.insert(
+        key,
+        (
+            cache().clock.fetch_add(1, Ordering::Relaxed),
+            Entry::Baking(progress.clone()),
+        ),
+    );
     progress
 }
 
-fn run_bake(scene: &crate::Scene, host: usize, key: u64, progress: &AtomicU32, cancel: &AtomicBool) -> Result<Arc<RootSet>, String> {
+fn run_bake(
+    scene: &crate::Scene,
+    host: usize,
+    key: u64,
+    progress: &AtomicU32,
+    cancel: &AtomicBool,
+) -> Result<Arc<RootSet>, String> {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         bake_ex(
             scene,
@@ -530,15 +647,20 @@ pub fn request(scene: &crate::Scene, host: usize) -> Option<Status> {
     let cancel = Arc::new(AtomicBool::new(false));
     {
         static RUNNING: OnceLock<Mutex<HashMap<usize, Arc<AtomicBool>>>> = OnceLock::new();
-        let mut running = RUNNING.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+        let mut running = RUNNING
+            .get_or_init(Default::default)
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if let Some(old) = running.insert(host, cancel.clone()) {
             old.store(true, Ordering::Relaxed);
         }
     }
     let scene = scene.clone();
-    let spawned = std::thread::Builder::new().name("rmb-plant-bake".into()).spawn(move || {
-        let _ = run_bake(&scene, host, key, &progress, &cancel);
-    });
+    let spawned = std::thread::Builder::new()
+        .name("rmb-plant-bake".into())
+        .spawn(move || {
+            let _ = run_bake(&scene, host, key, &progress, &cancel);
+        });
     if let Err(e) = spawned {
         let msg = format!("cannot start the plant bake: {e}");
         lock(c).insert(key, (0, Entry::Failed(msg.clone())));
@@ -562,12 +684,20 @@ pub fn get(scene: &crate::Scene, host: usize) -> Option<Result<Arc<RootSet>, Str
     }
     let progress = start_entry(&mut map, key);
     drop(map);
-    Some(run_bake(scene, host, key, &progress, &AtomicBool::new(false)))
+    Some(run_bake(
+        scene,
+        host,
+        key,
+        &progress,
+        &AtomicBool::new(false),
+    ))
 }
 
 /// Hosts of the scene with growing plants (0 the main fractal, i + 1 object i).
 pub fn hosts(scene: &crate::Scene) -> Vec<usize> {
-    (0..=scene.objects.len()).filter(|&h| cover_of(scene, h).is_some_and(|c| c.active())).collect()
+    (0..=scene.objects.len())
+        .filter(|&h| cover_of(scene, h).is_some_and(|c| c.active()))
+        .collect()
 }
 
 /// Bakes the plants of all hosts (blocking); returns the failures.
@@ -575,7 +705,11 @@ pub fn load(scene: &crate::Scene) -> Vec<String> {
     let mut failed = Vec::new();
     for h in hosts(scene) {
         if let Some(Err(e)) = get(scene, h) {
-            let name = if h == 0 { "main fractal".to_string() } else { scene.objects[h - 1].name.clone() };
+            let name = if h == 0 {
+                "main fractal".to_string()
+            } else {
+                scene.objects[h - 1].name.clone()
+            };
             failed.push(format!("plants on {name}: {e}"));
         }
     }
@@ -584,7 +718,6 @@ pub fn load(scene: &crate::Scene) -> Vec<String> {
 
 // ---------------------------------------------------------------------------------------------
 // Field
-
 
 /// The roots of one species sorted into a grid: corner, cell size, cells per axis; the roots
 /// of cell c are `roots[starts[c]..starts[c + 1]]` (cells x fastest).
@@ -647,7 +780,12 @@ impl SpeciesGrid {
         }
         let n = count(cell);
         let index = |r: &CoverRoot| {
-            let c = [0, 1, 2].map(|k| (((r.pos[k] as f64 - [lo.x, lo.y, lo.z][k]) / cell).floor().max(0.0) as usize).min(n[k] - 1));
+            let c = [0, 1, 2].map(|k| {
+                (((r.pos[k] as f64 - [lo.x, lo.y, lo.z][k]) / cell)
+                    .floor()
+                    .max(0.0) as usize)
+                    .min(n[k] - 1)
+            });
             c[0] + n[0] * (c[1] + n[1] * c[2])
         };
         let mut starts = vec![0u32; n[0] * n[1] * n[2] + 1];
@@ -664,30 +802,60 @@ impl SpeciesGrid {
             sorted[fill[c] as usize] = *r;
             fill[c] += 1;
         }
-        Some(SpeciesGrid { origin: lo, cell, n, starts, roots: sorted, r_max })
+        Some(SpeciesGrid {
+            origin: lo,
+            cell,
+            n,
+            starts,
+            roots: sorted,
+            r_max,
+        })
     }
 }
 
 impl CoverField {
     pub fn new(set: &RootSet, cover: &PlantCover) -> Option<CoverField> {
-        let species: Vec<PlacedSpecies> = cover.growing().into_iter().enumerate().map(|(i, s)| PlacedSpecies::new(s, i)).collect();
+        let species: Vec<PlacedSpecies> = cover
+            .growing()
+            .into_iter()
+            .enumerate()
+            .map(|(i, s)| PlacedSpecies::new(s, i))
+            .collect();
         if species.is_empty() || set.roots.is_empty() {
             return None;
         }
-        let reach: Vec<f64> = species.iter().map(|s| s.template.extent + PLANT_SWAY * s.sway * s.template.top * s.template.top).collect();
+        let reach: Vec<f64> = species
+            .iter()
+            .map(|s| s.template.extent + PLANT_SWAY * s.sway * s.template.top * s.template.top)
+            .collect();
         let grids: Vec<SpeciesGrid> = (0..species.len())
             .filter_map(|k| {
-                let roots: Vec<CoverRoot> = set.roots.iter().filter(|r| r.species() == k).copied().collect();
+                let roots: Vec<CoverRoot> = set
+                    .roots
+                    .iter()
+                    .filter(|r| r.species() == k)
+                    .copied()
+                    .collect();
                 SpeciesGrid::new(roots, (species[k].height * reach[k]).max(1e-9))
             })
             .collect();
-        (!grids.is_empty()).then_some(CoverField { species, reach, grids })
+        (!grids.is_empty()).then_some(CoverField {
+            species,
+            reach,
+            grids,
+        })
     }
 
     /// The color of a species' branches or leaves at `height` (0 root .. 1 top).
     pub fn color(&self, species: usize, leaf: bool, height: f64) -> [f64; 3] {
-        let Some(s) = self.species.get(species) else { return [0.5; 3] };
-        let c = if leaf { &s.leaf_colors } else { &s.branch_colors };
+        let Some(s) = self.species.get(species) else {
+            return [0.5; 3];
+        };
+        let c = if leaf {
+            &s.leaf_colors
+        } else {
+            &s.branch_colors
+        };
         [0, 1, 2].map(|i| c[0][i] as f64 + (c[1][i] as f64 - c[0][i] as f64) * height)
     }
 
@@ -699,7 +867,12 @@ impl CoverField {
     /// `min_size`: level of detail, the thinnest branch drawn (host units; 0 all).
     pub fn nearest(&self, q: V3, phase: f64, limit: f64, min_size: f64) -> Option<PlantHit> {
         let p = [q.x, q.y, q.z];
-        let mut best = PlantHit { d: limit, species: 0, leaf: false, height: 0.0 };
+        let mut best = PlantHit {
+            d: limit,
+            species: 0,
+            leaf: false,
+            height: 0.0,
+        };
         for g in &self.grids {
             let o = [g.origin.x, g.origin.y, g.origin.z];
             let c = g.cell;
@@ -717,11 +890,20 @@ impl CoverField {
                 best.d = out;
                 continue;
             }
-            let ci = [0, 1, 2].map(|k| (((p[k] - o[k]) / c).floor() as i64).clamp(0, g.n[k] as i64 - 1));
+            let ci =
+                [0, 1, 2].map(|k| (((p[k] - o[k]) / c).floor() as i64).clamp(0, g.n[k] as i64 - 1));
             // The cells within reach of the bound, at most COVER_SPAN beyond the point's cell.
             let r = best.d + g.r_max;
-            let lo = [0, 1, 2].map(|k| (((p[k] - r - o[k]) / c).floor() as i64).max(ci[k] - COVER_SPAN).max(0));
-            let hi = [0, 1, 2].map(|k| (((p[k] + r - o[k]) / c).floor() as i64).min(ci[k] + COVER_SPAN).min(g.n[k] as i64 - 1));
+            let lo = [0, 1, 2].map(|k| {
+                (((p[k] - r - o[k]) / c).floor() as i64)
+                    .max(ci[k] - COVER_SPAN)
+                    .max(0)
+            });
+            let hi = [0, 1, 2].map(|k| {
+                (((p[k] + r - o[k]) / c).floor() as i64)
+                    .min(ci[k] + COVER_SPAN)
+                    .min(g.n[k] as i64 - 1)
+            });
             // Roots beyond the scanned block are at least its edge away (sides with cells beyond).
             let mut edge = f64::MAX;
             for k in 0..3 {
@@ -734,7 +916,12 @@ impl CoverField {
             }
             let far = (edge - g.r_max).max(out);
             if far < best.d {
-                best = PlantHit { d: far, species: 0, leaf: false, height: 0.0 };
+                best = PlantHit {
+                    d: far,
+                    species: 0,
+                    leaf: false,
+                    height: 0.0,
+                };
             }
             for z in lo[2]..=hi[2] {
                 for y in lo[1]..=hi[1] {
@@ -782,7 +969,12 @@ impl CoverField {
         if let Some((dd, seg)) = t.distance(lp, best.d / size * warp, min_size / size) {
             let dd = dd * size / warp;
             if dd < best.d {
-                *best = PlantHit { d: dd, species: k, leaf: t.segs[seg].leaf, height: (lp.z / t.top).clamp(0.0, 1.0) };
+                *best = PlantHit {
+                    d: dd,
+                    species: k,
+                    leaf: t.segs[seg].leaf,
+                    height: (lp.z / t.top).clamp(0.0, 1.0),
+                };
             }
         }
     }
@@ -801,9 +993,19 @@ pub struct HostCover {
 pub fn field(set: &Arc<RootSet>, cover: &PlantCover) -> Option<Arc<CoverField>> {
     type Entry = (Arc<RootSet>, String, Arc<CoverField>);
     static CACHE: OnceLock<Mutex<Vec<Entry>>> = OnceLock::new();
-    let key = cover.growing().iter().map(|s| serde_json::to_string(s).unwrap_or_default()).collect::<Vec<_>>().join(";");
+    let key = cover
+        .growing()
+        .iter()
+        .map(|s| serde_json::to_string(s).unwrap_or_default())
+        .collect::<Vec<_>>()
+        .join(";");
     let cache = CACHE.get_or_init(Default::default);
-    if let Some((_, _, f)) = cache.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(r, k, _)| Arc::ptr_eq(r, set) && *k == key) {
+    if let Some((_, _, f)) = cache
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(r, k, _)| Arc::ptr_eq(r, set) && *k == key)
+    {
         return Some(f.clone());
     }
     let f = Arc::new(CoverField::new(set, cover)?);
@@ -826,7 +1028,14 @@ mod tests {
         let mut o = SceneObject::default();
         o.transform.position = v3(5.0, 0.0, 0.0);
         let mut k = PlantSpecies::preset("Kelp").unwrap();
-        (k.spacing, k.height, k.density, k.clumping, k.max_slope, k.upright) = (0.05, 0.04, 1.0, 0.0, slope, upright);
+        (
+            k.spacing,
+            k.height,
+            k.density,
+            k.clumping,
+            k.max_slope,
+            k.upright,
+        ) = (0.05, 0.04, 1.0, 0.0, slope, upright);
         o.cover.species.push(k);
         s.objects.push(o);
         s
@@ -842,7 +1051,10 @@ mod tests {
         let (mut upper, mut lower) = (0, 0);
         for r in &set.roots {
             let p = V3::from(r.pos.map(|v| v as f64));
-            assert!((p.length() - 0.5).abs() < 1e-3, "root off the surface: {p:?}");
+            assert!(
+                (p.length() - 0.5).abs() < 1e-3,
+                "root off the surface: {p:?}"
+            );
             // Along the normal (upright 0).
             let a = V3::from(r.axis.map(|v| v as f64));
             assert!(a.dot(p.normalize()) > 0.99, "axis {a:?} at {p:?}");
@@ -858,17 +1070,31 @@ mod tests {
     fn cover_grows_on_the_bulb_and_obeys_slope_and_upright() {
         let mut s = crate::Scene::default();
         let mut k = PlantSpecies::preset("Kelp").unwrap();
-        (k.spacing, k.height, k.density, k.clumping, k.max_slope, k.upright) = (0.06, 0.05, 1.0, 0.0, 40.0, 0.0);
+        (
+            k.spacing,
+            k.height,
+            k.density,
+            k.clumping,
+            k.max_slope,
+            k.upright,
+        ) = (0.06, 0.05, 1.0, 0.0, 40.0, 0.0);
         s.plant_cover.species.push(k);
         let set = bake(&s, 0, &|_| {}).unwrap();
         assert!(set.roots.len() > 100, "{}", set.roots.len());
-        let prog = Program::for_scene(&crate::Scene { plant_cover: PlantCover::default(), ..s.clone() });
+        let prog = Program::for_scene(&crate::Scene {
+            plant_cover: PlantCover::default(),
+            ..s.clone()
+        });
         let mut ev = prog.evaluator();
         for r in &set.roots {
             let p = V3::from(r.pos.map(|v| v as f64));
             let d = ev.host_distance(0, p, 1e-4);
             assert!(d < 0.06 * 0.002 + 1e-6, "root {p:?} {d} above the bulb");
-            assert!(r.axis[2] as f64 >= 40f64.to_radians().cos() - 1e-3, "too steep: {:?}", r.axis);
+            assert!(
+                r.axis[2] as f64 >= 40f64.to_radians().cos() - 1e-3,
+                "too steep: {:?}",
+                r.axis
+            );
         }
         // Straight up with upright 1.
         s.plant_cover.species[0].upright = 1.0;
@@ -878,8 +1104,14 @@ mod tests {
         s.plant_cover.species[0].max_slope = 180.0;
         for r in &bake(&s, 0, &|_| {}).unwrap().roots {
             let p = V3::from(r.pos.map(|v| v as f64));
-            let Some(n) = gradient(&mut ev, 0, p, 0.06 * 0.01, 0.06 * 0.002) else { continue };
-            assert!(V3::from(r.axis.map(|v| v as f64)).dot(n) > MIN_OUT - 0.02, "axis {:?} into the bulb at {p:?}", r.axis);
+            let Some(n) = gradient(&mut ev, 0, p, 0.06 * 0.01, 0.06 * 0.002) else {
+                continue;
+            };
+            assert!(
+                V3::from(r.axis.map(|v| v as f64)).dot(n) > MIN_OUT - 0.02,
+                "axis {:?} into the bulb at {p:?}",
+                r.axis
+            );
         }
     }
 
@@ -892,16 +1124,26 @@ mod tests {
         for i in 0..3000 {
             let f = |a: f64| (i as f64 * a) % 1.0 * 2.0 - 1.0;
             let p = v3(f(0.6180339), f(0.7548776), f(0.5698403)) * 0.62;
-            let Some(h) = field.nearest(p, 1.3, 1e9, 0.0) else { continue };
+            let Some(h) = field.nearest(p, 1.3, 1e9, 0.0) else {
+                continue;
+            };
             if h.d <= 1e-4 {
                 continue;
             }
             checked += 1;
             for k in 0..26 {
-                let dir = v3(((k % 3) as f64) - 1.0, ((k / 3 % 3) as f64) - 1.0, ((k / 9) as f64) - 1.0 + if k == 13 { 1.0 } else { 0.0 });
+                let dir = v3(
+                    ((k % 3) as f64) - 1.0,
+                    ((k / 3 % 3) as f64) - 1.0,
+                    ((k / 9) as f64) - 1.0 + if k == 13 { 1.0 } else { 0.0 },
+                );
                 let q = p + dir.normalize() * (h.d * 0.98);
                 let inside = field.nearest(q, 1.3, 1e9, 0.0).is_some_and(|g| g.d < -1e-9);
-                assert!(!inside, "bound {} at {p:?} reaches into a plant at {q:?}", h.d);
+                assert!(
+                    !inside,
+                    "bound {} at {p:?} reaches into a plant at {q:?}",
+                    h.d
+                );
             }
         }
         assert!(checked > 500, "{checked}");
@@ -911,7 +1153,10 @@ mod tests {
     fn cover_grows_on_exact_surfaces() {
         // A plane (exact distance) in a region box.
         let mut s = crate::Scene::default();
-        let mut o = SceneObject { shape: Shape::Primitive(Primitive::Plane), ..Default::default() };
+        let mut o = SceneObject {
+            shape: Shape::Primitive(Primitive::Plane),
+            ..Default::default()
+        };
         let mut k = PlantSpecies::preset("Kelp").unwrap();
         (k.spacing, k.density, k.clumping) = (0.2, 1.0, 0.0);
         o.cover.species.push(k);
@@ -919,7 +1164,11 @@ mod tests {
         s.objects.push(o);
         let set = bake(&s, 1, &|_| {}).unwrap();
         assert!(set.roots.len() > 60, "{}", set.roots.len());
-        assert!(set.roots.iter().all(|r| r.pos[2] > 0.0 && r.pos[2] < 0.001 && r.pos[0].abs() <= 1.0));
+        assert!(
+            set.roots
+                .iter()
+                .all(|r| r.pos[2] > 0.0 && r.pos[2] < 0.001 && r.pos[0].abs() <= 1.0)
+        );
     }
 
     #[test]
@@ -930,8 +1179,14 @@ mod tests {
         assert_eq!(prog.covers.len(), 1);
         assert_eq!(prog.covers[0].host, 1);
         // Just above a root: the plant is nearer than the sphere and colors the hit.
-        let r = *prog.covers[0].field.grids[0].roots.iter().max_by(|a, b| a.pos[2].total_cmp(&b.pos[2])).unwrap();
-        let p = v3(5.0, 0.0, 0.0) + V3::from(r.pos.map(|v| v as f64)) + V3::from(r.axis.map(|v| v as f64)) * 0.01;
+        let r = *prog.covers[0].field.grids[0]
+            .roots
+            .iter()
+            .max_by(|a, b| a.pos[2].total_cmp(&b.pos[2]))
+            .unwrap();
+        let p = v3(5.0, 0.0, 0.0)
+            + V3::from(r.pos.map(|v| v as f64))
+            + V3::from(r.axis.map(|v| v as f64)) * 0.01;
         let o = prog.evaluator().orbit(p, 1e-5);
         assert!(o.plant >= crate::plants::PLANT_COLOR, "{o:?}");
         assert_eq!(o.object, 1);

@@ -36,7 +36,11 @@ impl AudioLevels {
         let x = t * self.rate;
         let i = x.floor() as usize;
         if i + 1 >= self.levels.len() {
-            return if i < self.levels.len() { self.levels[i].map(|v| v as f64) } else { [0.0; 4] };
+            return if i < self.levels.len() {
+                self.levels[i].map(|v| v as f64)
+            } else {
+                [0.0; 4]
+            };
         }
         let f = (x - i as f64) as f32;
         let (a, b) = (self.levels[i], self.levels[i + 1]);
@@ -45,7 +49,11 @@ impl AudioLevels {
 
     /// Length of the analysed sound in seconds.
     pub fn duration(&self) -> f64 {
-        if self.rate > 0.0 { self.levels.len() as f64 / self.rate } else { 0.0 }
+        if self.rate > 0.0 {
+            self.levels.len() as f64 / self.rate
+        } else {
+            0.0
+        }
     }
 }
 
@@ -54,18 +62,43 @@ pub fn analyse(path: &Path, ffmpeg: &Path) -> Result<AudioLevels, String> {
     let mut child = Command::new(ffmpeg)
         .args(["-v", "error", "-i"])
         .arg(path)
-        .args(["-ac", "1", "-ar", &SAMPLE_RATE.to_string(), "-f", "f32le", "-"])
+        .args([
+            "-ac",
+            "1",
+            "-ar",
+            &SAMPLE_RATE.to_string(),
+            "-f",
+            "f32le",
+            "-",
+        ])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("ffmpeg could not be started: {e}"))?;
     let mut bytes = Vec::new();
-    child.stdout.take().ok_or("no output from ffmpeg")?.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    child
+        .stdout
+        .take()
+        .ok_or("no output from ffmpeg")?
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
     if !out.status.success() || bytes.is_empty() {
-        return Err(format!("{}: {}", path.display(), String::from_utf8_lossy(&out.stderr).lines().next().unwrap_or("could not be read")));
+        return Err(format!(
+            "{}: {}",
+            path.display(),
+            String::from_utf8_lossy(&out.stderr)
+                .lines()
+                .next()
+                .unwrap_or("could not be read")
+        ));
     }
-    let samples: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect();
+    let samples: Vec<f32> = bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| f32::from_le_bytes(*c))
+        .collect();
     let mut levels = levels_of(&samples, SAMPLE_RATE as f64);
     levels.source = path.to_string_lossy().into_owned();
     Ok(levels)
@@ -98,10 +131,16 @@ pub fn levels_of(samples: &[f32], rate: f64) -> AudioLevels {
     for (k, nk) in norm.iter_mut().enumerate() {
         let mut v: Vec<f64> = raw.iter().map(|r| r[k]).collect();
         v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-        let p = v.get((v.len() as f64 * 0.95) as usize).copied().unwrap_or(0.0);
+        let p = v
+            .get((v.len() as f64 * 0.95) as usize)
+            .copied()
+            .unwrap_or(0.0);
         *nk = if p > 1e-9 { p } else { 1.0 };
     }
-    let (attack, release) = (1.0 - (-1.0 / (0.02 * RATE)).exp(), 1.0 - (-1.0 / (0.25 * RATE)).exp());
+    let (attack, release) = (
+        1.0 - (-1.0 / (0.02 * RATE)).exp(),
+        1.0 - (-1.0 / (0.25 * RATE)).exp(),
+    );
     let mut env = [0.0f64; 4];
     let levels = raw
         .iter()
@@ -114,7 +153,11 @@ pub fn levels_of(samples: &[f32], rate: f64) -> AudioLevels {
             env.map(|v| ((v * 1000.0).round() / 1000.0) as f32)
         })
         .collect();
-    AudioLevels { source: String::new(), rate: RATE, levels }
+    AudioLevels {
+        source: String::new(),
+        rate: RATE,
+        levels,
+    }
 }
 
 #[cfg(test)]
@@ -128,7 +171,11 @@ mod tests {
         let s: Vec<f32> = (0..22050)
             .map(|n| {
                 let t = n as f64 / rate;
-                (if t < 0.5 { (std::f64::consts::TAU * 60.0 * t).sin() } else { 0.5 * (std::f64::consts::TAU * 5000.0 * t).sin() }) as f32
+                (if t < 0.5 {
+                    (std::f64::consts::TAU * 60.0 * t).sin()
+                } else {
+                    0.5 * (std::f64::consts::TAU * 5000.0 * t).sin()
+                }) as f32
             })
             .collect();
         let l = levels_of(&s, rate);

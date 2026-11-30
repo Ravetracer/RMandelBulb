@@ -52,9 +52,15 @@ fn visit_one(scene: &mut Scene, f: &mut dyn FnMut(FileRef, &mut String)) {
                 continue;
             }
             f(FileRef::Model, &mut m.path);
-            let dir = Path::new(&m.path).parent().map(Path::to_path_buf).unwrap_or_default();
+            let dir = Path::new(&m.path)
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_default();
             for mo in &mut m.materials {
-                for s in [&mut mo.bump, &mut mo.specular, &mut mo.normal].into_iter().chain(mo.texture.as_mut()) {
+                for s in [&mut mo.bump, &mut mo.specular, &mut mo.normal]
+                    .into_iter()
+                    .chain(mo.texture.as_mut())
+                {
                     if !s.trim().is_empty() {
                         f(FileRef::ModelImage(dir.clone()), s);
                     }
@@ -78,7 +84,10 @@ pub fn resolve_image(name: &str) -> Option<PathBuf> {
     if p.is_file() {
         return Some(p.to_path_buf());
     }
-    crate::maps::search_dirs().into_iter().map(|d| d.join(name)).find(|f| f.is_file())
+    crate::maps::search_dirs()
+        .into_iter()
+        .map(|d| d.join(name))
+        .find(|f| f.is_file())
 }
 
 /// The files a 3D model reads: the model, OBJ material libraries and their images, glTF
@@ -86,7 +95,11 @@ pub fn resolve_image(name: &str) -> Option<PathBuf> {
 pub fn model_files(model: &Path) -> Vec<PathBuf> {
     let mut out = vec![model.to_path_buf()];
     let dir = model.parent().unwrap_or(Path::new("."));
-    let ext = model.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
+    let ext = model
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
     let add = |out: &mut Vec<PathBuf>, rel: &str| {
         let rel = rel.trim().replace('\\', "/");
         if rel.is_empty() || rel.starts_with("data:") {
@@ -106,8 +119,13 @@ pub fn model_files(model: &Path) -> Vec<PathBuf> {
                     // Images of the material library: the last word of map/bump lines.
                     for l in std::fs::read_to_string(&mtl).unwrap_or_default().lines() {
                         let l = l.trim();
-                        let key = l.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
-                        if (key.starts_with("map_") || matches!(key.as_str(), "bump" | "disp" | "decal" | "norm" | "refl"))
+                        let key = l
+                            .split_whitespace()
+                            .next()
+                            .unwrap_or("")
+                            .to_ascii_lowercase();
+                        if (key.starts_with("map_")
+                            || matches!(key.as_str(), "bump" | "disp" | "decal" | "norm" | "refl"))
                             && let Some(file) = l.split_whitespace().last()
                         {
                             add(&mut out, file);
@@ -117,7 +135,9 @@ pub fn model_files(model: &Path) -> Vec<PathBuf> {
             }
         }
         "gltf" => {
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(model).unwrap_or_default()) {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(
+                &std::fs::read_to_string(model).unwrap_or_default(),
+            ) {
                 for key in ["buffers", "images"] {
                     for item in v.get(key).and_then(|b| b.as_array()).into_iter().flatten() {
                         if let Some(uri) = item.get("uri").and_then(|u| u.as_str()) {
@@ -163,11 +183,24 @@ mod tests {
     fn visits_models_images_and_keyframes() {
         let mut s = Scene::default();
         s.background.image = "sky.jpg".into();
-        let mut m = crate::compose::ModelRef { path: "/models/ship.obj".into(), ..Default::default() };
-        m.materials.push(crate::mesh::MaterialOverride { name: "hull".into(), bump: "hull_bump.png".into(), ..Default::default() });
-        s.objects.push(crate::compose::SceneObject { shape: crate::compose::Shape::Model(m), ..Default::default() });
+        let mut m = crate::compose::ModelRef {
+            path: "/models/ship.obj".into(),
+            ..Default::default()
+        };
+        m.materials.push(crate::mesh::MaterialOverride {
+            name: "hull".into(),
+            bump: "hull_bump.png".into(),
+            ..Default::default()
+        });
+        s.objects.push(crate::compose::SceneObject {
+            shape: crate::compose::Shape::Model(m),
+            ..Default::default()
+        });
         let mut anim = crate::animation::Animation::default();
-        anim.keyframes.push(crate::animation::Keyframe { scene: s.clone(), ..Default::default() });
+        anim.keyframes.push(crate::animation::Keyframe {
+            scene: s.clone(),
+            ..Default::default()
+        });
         s.animation = Some(anim);
         let mut seen = Vec::new();
         visit(&mut s, &mut |k, name| {
@@ -176,9 +209,21 @@ mod tests {
         });
         assert_eq!(seen.len(), 6, "{seen:?}");
         // The model's folder after its own rename (relative images sit next to the new path).
-        assert!(seen.contains(&(FileRef::ModelImage(PathBuf::from("/x/models")), "hull_bump.png".into())), "{seen:?}");
+        assert!(
+            seen.contains(&(
+                FileRef::ModelImage(PathBuf::from("/x/models")),
+                "hull_bump.png".into()
+            )),
+            "{seen:?}"
+        );
         assert_eq!(s.background.image, "/xsky.jpg");
-        assert_eq!(s.animation.as_ref().unwrap().keyframes[0].scene.background.image, "/xsky.jpg");
+        assert_eq!(
+            s.animation.as_ref().unwrap().keyframes[0]
+                .scene
+                .background
+                .image,
+            "/xsky.jpg"
+        );
         assert_eq!(percent_decode("my%20tex.png"), "my tex.png");
     }
 }

@@ -38,7 +38,8 @@ use std::fmt;
 
 /// Names of the state registers, in register order.
 pub const STATE_NAMES: [&str; 24] = [
-    "x", "y", "z", "w", "cx", "cy", "cz", "cw", "dr", "i", "rout", "rold", "px", "py", "pz", "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "julia",
+    "x", "y", "z", "w", "cx", "cy", "cz", "cw", "dr", "i", "rout", "rold", "px", "py", "pz", "a0",
+    "a1", "a2", "a3", "a4", "a5", "a6", "a7", "julia",
 ];
 pub const STATE_COUNT: usize = STATE_NAMES.len();
 /// Register index of the derivative.
@@ -87,8 +88,8 @@ enum Tok {
 }
 
 const SYMBOLS: [&str; 27] = [
-    "+=", "-=", "*=", "/=", "==", "!=", "<=", ">=", "&&", "||", "..", "+", "-", "*", "/", "%", "<", ">", "=", "!", "(", ")", "{", "}", "[",
-    "]", ",",
+    "+=", "-=", "*=", "/=", "==", "!=", "<=", ">=", "&&", "||", "..", "+", "-", "*", "/", "%", "<",
+    ">", "=", "!", "(", ")", "{", "}", "[", "]", ",",
 ];
 
 fn lex(src: &str) -> Res<Vec<(Tok, usize)>> {
@@ -110,9 +111,13 @@ fn lex(src: &str) -> Res<Vec<(Tok, usize)>> {
         } else if c == b';' {
             // Statement separators are optional; `;` is accepted and ignored.
             i += 1;
-        } else if c.is_ascii_digit() || (c == b'.' && b.get(i + 1).is_some_and(|d| d.is_ascii_digit())) {
+        } else if c.is_ascii_digit()
+            || (c == b'.' && b.get(i + 1).is_some_and(|d| d.is_ascii_digit()))
+        {
             let start = i;
-            while i < b.len() && (b[i].is_ascii_digit() || (b[i] == b'.' && b.get(i + 1) != Some(&b'.'))) {
+            while i < b.len()
+                && (b[i].is_ascii_digit() || (b[i] == b'.' && b.get(i + 1) != Some(&b'.')))
+            {
                 i += 1;
             }
             if i < b.len() && (b[i] == b'e' || b[i] == b'E') {
@@ -125,7 +130,10 @@ fn lex(src: &str) -> Res<Vec<(Tok, usize)>> {
                 }
             }
             let s = &src[start..i];
-            let v = s.parse::<f64>().map_err(|_| LangError { line, msg: format!("bad number '{s}'") })?;
+            let v = s.parse::<f64>().map_err(|_| LangError {
+                line,
+                msg: format!("bad number '{s}'"),
+            })?;
             out.push((Tok::Num(v), line));
         } else if c.is_ascii_alphabetic() || c == b'_' {
             let start = i;
@@ -143,12 +151,21 @@ fn lex(src: &str) -> Res<Vec<(Tok, usize)>> {
                 i += 1;
             }
             if i >= b.len() {
-                return Err(LangError { line, msg: "unterminated string".into() });
+                return Err(LangError {
+                    line,
+                    msg: "unterminated string".into(),
+                });
             }
             out.push((Tok::Str(src[start..i].to_string()), line));
             i += 1;
         } else {
-            let sym = SYMBOLS.iter().find(|s| src[i..].starts_with(**s)).ok_or_else(|| LangError { line, msg: format!("unexpected character '{}'", c as char) })?;
+            let sym = SYMBOLS
+                .iter()
+                .find(|s| src[i..].starts_with(**s))
+                .ok_or_else(|| LangError {
+                    line,
+                    msg: format!("unexpected character '{}'", c as char),
+                })?;
             out.push((Tok::Sym(sym), line));
             i += sym.len();
         }
@@ -443,7 +460,10 @@ impl Scope<'_> {
         }
         let i = self.local_names.len();
         self.local_names.push(name.to_string());
-        self.frames.last_mut().expect("scope frame").push((name.to_string(), i));
+        self.frames
+            .last_mut()
+            .expect("scope frame")
+            .push((name.to_string(), i));
         VarRef::Local(i)
     }
 }
@@ -458,7 +478,10 @@ impl Parser {
     }
 
     fn err<T>(&self, msg: impl Into<String>) -> Res<T> {
-        Err(LangError { line: self.line(), msg: msg.into() })
+        Err(LangError {
+            line: self.line(),
+            msg: msg.into(),
+        })
     }
 
     fn next(&mut self) -> Tok {
@@ -479,7 +502,11 @@ impl Parser {
     }
 
     fn expect(&mut self, sym: &str) -> Res<()> {
-        if self.eat(sym) { Ok(()) } else { self.err(format!("expected '{sym}', found {:?}", self.peek())) }
+        if self.eat(sym) {
+            Ok(())
+        } else {
+            self.err(format!("expected '{sym}', found {:?}", self.peek()))
+        }
     }
 
     fn ident(&mut self) -> Res<String> {
@@ -500,7 +527,11 @@ impl Parser {
         let neg = self.eat("-");
         match self.next() {
             Tok::Num(v) => Ok(if neg { -v } else { v }),
-            Tok::Ident(s) if s == "pi" => Ok(if neg { -std::f64::consts::PI } else { std::f64::consts::PI }),
+            Tok::Ident(s) if s == "pi" => Ok(if neg {
+                -std::f64::consts::PI
+            } else {
+                std::f64::consts::PI
+            }),
             t => self.err(format!("expected a number, found {t:?}")),
         }
     }
@@ -587,23 +618,51 @@ impl Parser {
                     if kind == ParamKind::Bool {
                         (min, max) = (0.0, 1.0);
                     }
-                    if kind == ParamKind::Angle && min == default.min(0.0) && max == default.max(1.0) * 2.0 {
+                    if kind == ParamKind::Angle
+                        && min == default.min(0.0)
+                        && max == default.max(1.0) * 2.0
+                    {
                         (min, max) = (-180.0, 180.0);
                     }
-                    if f.params.iter().any(|p| p.ident == ident) || STATE_NAMES.contains(&ident.as_str()) {
-                        return self.err(format!("parameter '{ident}' is defined twice or shadows a state variable"));
+                    if f.params.iter().any(|p| p.ident == ident)
+                        || STATE_NAMES.contains(&ident.as_str())
+                    {
+                        return self.err(format!(
+                            "parameter '{ident}' is defined twice or shadows a state variable"
+                        ));
                     }
-                    f.params.push(ParamDef { ident, label, default, min, max, kind });
+                    f.params.push(ParamDef {
+                        ident,
+                        label,
+                        default,
+                        min,
+                        max,
+                        kind,
+                    });
                 }
                 "init" => {
-                    let mut sc = Scope { params: &f.params, derived: Vec::new(), frames: vec![Vec::new()], local_names: Vec::new(), init: true, loops: 0 };
+                    let mut sc = Scope {
+                        params: &f.params,
+                        derived: Vec::new(),
+                        frames: vec![Vec::new()],
+                        local_names: Vec::new(),
+                        init: true,
+                        loops: 0,
+                    };
                     self.expect("{")?;
                     f.init = self.block_body(&mut sc)?;
                     f.derived = sc.derived;
                     f.init_locals = sc.local_names.len();
                 }
                 "iter" => {
-                    let mut sc = Scope { params: &f.params, derived: f.derived.clone(), frames: vec![Vec::new()], local_names: Vec::new(), init: false, loops: 0 };
+                    let mut sc = Scope {
+                        params: &f.params,
+                        derived: f.derived.clone(),
+                        frames: vec![Vec::new()],
+                        local_names: Vec::new(),
+                        init: false,
+                        loops: 0,
+                    };
                     self.expect("{")?;
                     f.iter = self.block_body(&mut sc)?;
                     f.locals = sc.local_names;
@@ -617,8 +676,15 @@ impl Parser {
             return self.err(format!("formula '{}' has no iter block", f.name));
         }
         for a in &f.aliases {
-            if let Some(bad) = a.params.iter().find(|p| *p != "_" && !f.params.iter().any(|q| q.ident == **p)) {
-                return self.err(format!("alias '{}' maps to unknown parameter '{bad}'", a.name));
+            if let Some(bad) = a
+                .params
+                .iter()
+                .find(|p| *p != "_" && !f.params.iter().any(|q| q.ident == **p))
+            {
+                return self.err(format!(
+                    "alias '{}' maps to unknown parameter '{bad}'",
+                    a.name
+                ));
             }
         }
         Ok(f)
@@ -666,7 +732,9 @@ impl Parser {
                 let b = self.number()? as i64;
                 self.expect("{")?;
                 sc.frames.push(Vec::new());
-                let VarRef::Local(idx) = sc.declare(&n) else { return self.err("loop counter must be local") };
+                let VarRef::Local(idx) = sc.declare(&n) else {
+                    return self.err("loop counter must be local");
+                };
                 sc.loops += 1;
                 let body = self.block_body(sc);
                 sc.loops -= 1;
@@ -696,13 +764,24 @@ impl Parser {
                 if sc.loops == 0 {
                     return self.err(format!("'{name}' outside a loop"));
                 }
-                Ok(if name == "break" { Stmt::Break } else { Stmt::Continue })
+                Ok(if name == "break" {
+                    Stmt::Break
+                } else {
+                    Stmt::Continue
+                })
             }
             _ => {
-                let target = sc.lookup(&name).ok_or_else(|| LangError { line: self.line(), msg: format!("unknown variable '{name}'") })?;
+                let target = sc.lookup(&name).ok_or_else(|| LangError {
+                    line: self.line(),
+                    msg: format!("unknown variable '{name}'"),
+                })?;
                 match target {
-                    VarRef::Param(_) => return self.err(format!("'{name}' is a parameter and read only")),
-                    VarRef::State(s) if is_read_only(s) => return self.err(format!("'{name}' is read only")),
+                    VarRef::Param(_) => {
+                        return self.err(format!("'{name}' is a parameter and read only"));
+                    }
+                    VarRef::State(s) if is_read_only(s) => {
+                        return self.err(format!("'{name}' is read only"));
+                    }
                     _ => {}
                 }
                 let op = match self.next() {
@@ -711,7 +790,11 @@ impl Parser {
                     Tok::Sym("-=") => Some(BinOp::Sub),
                     Tok::Sym("*=") => Some(BinOp::Mul),
                     Tok::Sym("/=") => Some(BinOp::Div),
-                    t => return self.err(format!("expected an assignment after '{name}', found {t:?}")),
+                    t => {
+                        return self.err(format!(
+                            "expected an assignment after '{name}', found {t:?}"
+                        ));
+                    }
                 };
                 let e = self.expr(sc)?;
                 self.check_float(&e)?;
@@ -744,7 +827,11 @@ impl Parser {
     }
 
     fn check_float(&self, e: &Expr) -> Res<()> {
-        if is_bool(e) { self.err("expected a number, found a condition") } else { Ok(()) }
+        if is_bool(e) {
+            self.err("expected a number, found a condition")
+        } else {
+            Ok(())
+        }
     }
 
     fn expr(&mut self, sc: &mut Scope) -> Res<Expr> {
@@ -777,7 +864,11 @@ impl Parser {
             let rhs = self.binary(sc, prec + 1)?;
             let logic = matches!(op, BinOp::And | BinOp::Or);
             if logic != is_bool(&lhs) || logic != is_bool(&rhs) {
-                return self.err(if logic { "'&&' and '||' need conditions on both sides" } else { "arithmetic or comparison on a condition" });
+                return self.err(if logic {
+                    "'&&' and '||' need conditions on both sides"
+                } else {
+                    "arithmetic or comparison on a condition"
+                });
             }
             lhs = Expr::Bin(op, Box::new(lhs), Box::new(rhs));
         }
@@ -816,7 +907,10 @@ impl Parser {
             }
             Tok::Ident(n) => {
                 if self.eat("(") {
-                    let (func, arity) = Func::from_name(&n).ok_or_else(|| LangError { line: self.line(), msg: format!("unknown function '{n}'") })?;
+                    let (func, arity) = Func::from_name(&n).ok_or_else(|| LangError {
+                        line: self.line(),
+                        msg: format!("unknown function '{n}'"),
+                    })?;
                     let mut args = Vec::new();
                     if !self.eat(")") {
                         loop {
@@ -828,12 +922,14 @@ impl Parser {
                         }
                     }
                     if args.len() != arity {
-                        return self.err(format!("'{n}' takes {arity} arguments, got {}", args.len()));
+                        return self
+                            .err(format!("'{n}' takes {arity} arguments, got {}", args.len()));
                     }
                     for (k, a) in args.iter().enumerate() {
                         let want_bool = func == Func::Select && k == 0;
                         if is_bool(a) != want_bool {
-                            return self.err(format!("argument {} of '{n}' has the wrong type", k + 1));
+                            return self
+                                .err(format!("argument {} of '{n}' has the wrong type", k + 1));
                         }
                     }
                     return Ok(Expr::Call(func, args));
@@ -841,7 +937,10 @@ impl Parser {
                 match n.as_str() {
                     "pi" => Ok(Expr::Num(std::f64::consts::PI)),
                     "tau" => Ok(Expr::Num(std::f64::consts::TAU)),
-                    _ => sc.lookup(&n).map(Expr::Var).ok_or_else(|| LangError { line: self.line(), msg: format!("unknown variable '{n}'") }),
+                    _ => sc.lookup(&n).map(Expr::Var).ok_or_else(|| LangError {
+                        line: self.line(),
+                        msg: format!("unknown variable '{n}'"),
+                    }),
                 }
             }
             t => self.err(format!("unexpected {t:?}")),
@@ -923,20 +1022,36 @@ pub fn map_number_args(stmts: &[Stmt]) -> Vec<Expr> {
 pub fn is_bool(e: &Expr) -> bool {
     match e {
         Expr::Not(_) => true,
-        Expr::Bin(op, ..) => matches!(op, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge | BinOp::Eq | BinOp::Ne | BinOp::And | BinOp::Or),
+        Expr::Bin(op, ..) => matches!(
+            op,
+            BinOp::Lt
+                | BinOp::Le
+                | BinOp::Gt
+                | BinOp::Ge
+                | BinOp::Eq
+                | BinOp::Ne
+                | BinOp::And
+                | BinOp::Or
+        ),
         _ => false,
     }
 }
 
 /// Parses a formula library source (any number of `formula` blocks).
 pub fn parse_library(src: &str) -> Result<Vec<FormulaDef>, LangError> {
-    Ok(parse_library_texts(src)?.into_iter().map(|(d, _)| d).collect())
+    Ok(parse_library_texts(src)?
+        .into_iter()
+        .map(|(d, _)| d)
+        .collect())
 }
 
 /// [`parse_library`] with the source text of each formula (its lines from `formula` to the
 /// closing brace, with the comment lines right above it).
 pub fn parse_library_texts(src: &str) -> Result<Vec<(FormulaDef, String)>, LangError> {
-    let mut p = Parser { toks: lex(src)?, pos: 0 };
+    let mut p = Parser {
+        toks: lex(src)?,
+        pos: 0,
+    };
     let lines: Vec<&str> = src.lines().collect();
     let mut out = Vec::new();
     while *p.peek() != Tok::Eof {
@@ -945,10 +1060,17 @@ pub fn parse_library_texts(src: &str) -> Result<Vec<(FormulaDef, String)>, LangE
         let last = p.toks[p.pos.saturating_sub(1)].1;
         // Comment lines directly above belong to the formula.
         let mut start = first.saturating_sub(1);
-        while start > 0 && lines.get(start - 1).is_some_and(|l| l.trim_start().starts_with("//")) {
+        while start > 0
+            && lines
+                .get(start - 1)
+                .is_some_and(|l| l.trim_start().starts_with("//"))
+        {
             start -= 1;
         }
-        let text = lines.get(start..last.min(lines.len())).map(|l| l.join("\n")).unwrap_or_default();
+        let text = lines
+            .get(start..last.min(lines.len()))
+            .map(|l| l.join("\n"))
+            .unwrap_or_default();
         out.push((def, text + "\n"));
     }
     Ok(out)

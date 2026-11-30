@@ -39,7 +39,13 @@ fn queue_file() -> PathBuf {
 impl QueueWindow {
     pub fn new() -> Self {
         let queue = Queue::load(&queue_file()).unwrap_or_default();
-        QueueWindow { open: false, queue, active: false, running: None, message: None }
+        QueueWindow {
+            open: false,
+            queue,
+            active: false,
+            running: None,
+            message: None,
+        }
     }
 
     pub fn busy(&self) -> bool {
@@ -47,7 +53,11 @@ impl QueueWindow {
     }
 
     pub fn waiting(&self) -> usize {
-        self.queue.jobs.iter().filter(|j| j.state == JobState::Waiting).count()
+        self.queue
+            .jobs
+            .iter()
+            .filter(|j| j.state == JobState::Waiting)
+            .count()
     }
 
     fn save(&mut self) {
@@ -65,7 +75,11 @@ impl QueueWindow {
     }
 
     /// Updates the running job, starts the next one; returns a message when a job ended.
-    pub fn poll(&mut self, gpu: Option<GpuContext>, ffmpeg: Option<&std::path::Path>) -> Option<String> {
+    pub fn poll(
+        &mut self,
+        gpu: Option<GpuContext>,
+        ffmpeg: Option<&std::path::Path>,
+    ) -> Option<String> {
         let mut msg = None;
         if let Some(r) = &self.running
             && let Ok(res) = r.rx.try_recv()
@@ -111,10 +125,18 @@ impl QueueWindow {
         let ffmpeg = rmb_core::video::ffmpeg_program(ffmpeg);
         let (pr, ca) = (progress.clone(), cancel.clone());
         std::thread::spawn(move || {
-            let r = rmb_gpu::batch::run_job(&job, gpu, &ffmpeg, &ca, |p| pr.store(p.to_bits(), Ordering::Relaxed));
+            let r = rmb_gpu::batch::run_job(&job, gpu, &ffmpeg, &ca, |p| {
+                pr.store(p.to_bits(), Ordering::Relaxed)
+            });
             let _ = tx.send(r);
         });
-        self.running = Some(Running { id: self.queue.jobs[i].id, progress, cancel, rx, started: Instant::now() });
+        self.running = Some(Running {
+            id: self.queue.jobs[i].id,
+            progress,
+            cancel,
+            rx,
+            started: Instant::now(),
+        });
     }
 
     pub fn show(&mut self, ctx: &egui::Context) {

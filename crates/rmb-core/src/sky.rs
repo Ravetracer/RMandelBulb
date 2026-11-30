@@ -137,16 +137,93 @@ impl Default for Sky {
 
 /// Preset atmospheres: name, Rayleigh color + strength, Mie color + amount, Mie direction
 /// per channel, density, ground color, sun color, ozone.
-type SkyPreset = (&'static str, [f32; 3], f64, [f32; 3], f64, [f64; 3], f64, [f32; 3], [f32; 3], f64);
+type SkyPreset = (
+    &'static str,
+    [f32; 3],
+    f64,
+    [f32; 3],
+    f64,
+    [f64; 3],
+    f64,
+    [f32; 3],
+    [f32; 3],
+    f64,
+);
 
 const PRESETS: &[SkyPreset] = &[
-    ("Earth clear", [0.15, 0.4, 1.0], 0.25, [1.0, 1.0, 1.0], 0.025, [0.76; 3], 1.0, [0.3, 0.28, 0.25], [1.0, 0.98, 0.95], 1.0),
-    ("Earth hazy", [0.15, 0.4, 1.0], 0.25, [1.0, 0.98, 0.95], 0.3, [0.7; 3], 1.0, [0.3, 0.28, 0.25], [1.0, 0.97, 0.92], 1.0),
+    (
+        "Earth clear",
+        [0.15, 0.4, 1.0],
+        0.25,
+        [1.0, 1.0, 1.0],
+        0.025,
+        [0.76; 3],
+        1.0,
+        [0.3, 0.28, 0.25],
+        [1.0, 0.98, 0.95],
+        1.0,
+    ),
+    (
+        "Earth hazy",
+        [0.15, 0.4, 1.0],
+        0.25,
+        [1.0, 0.98, 0.95],
+        0.3,
+        [0.7; 3],
+        1.0,
+        [0.3, 0.28, 0.25],
+        [1.0, 0.97, 0.92],
+        1.0,
+    ),
     // Butterscotch dust by day; the dust scatters blue more forward: blue sunsets.
-    ("Mars", [0.15, 0.4, 1.0], 0.02, [1.0, 0.68, 0.42], 0.45, [0.55, 0.65, 0.88], 1.0, [0.45, 0.25, 0.14], [1.0, 0.95, 0.9], 0.0),
-    ("Titan", [0.3, 0.45, 1.0], 0.05, [1.0, 0.55, 0.18], 1.4, [0.6, 0.62, 0.65], 1.5, [0.3, 0.18, 0.08], [1.0, 0.9, 0.75], 0.0),
-    ("Alien green", [0.25, 1.0, 0.35], 0.3, [0.9, 1.0, 0.85], 0.08, [0.75; 3], 1.0, [0.2, 0.25, 0.15], [1.0, 0.95, 0.85], 0.0),
-    ("Alien violet", [0.75, 0.2, 1.0], 0.3, [1.0, 0.85, 1.0], 0.1, [0.75; 3], 1.0, [0.22, 0.15, 0.25], [1.0, 0.82, 0.72], 0.0),
+    (
+        "Mars",
+        [0.15, 0.4, 1.0],
+        0.02,
+        [1.0, 0.68, 0.42],
+        0.45,
+        [0.55, 0.65, 0.88],
+        1.0,
+        [0.45, 0.25, 0.14],
+        [1.0, 0.95, 0.9],
+        0.0,
+    ),
+    (
+        "Titan",
+        [0.3, 0.45, 1.0],
+        0.05,
+        [1.0, 0.55, 0.18],
+        1.4,
+        [0.6, 0.62, 0.65],
+        1.5,
+        [0.3, 0.18, 0.08],
+        [1.0, 0.9, 0.75],
+        0.0,
+    ),
+    (
+        "Alien green",
+        [0.25, 1.0, 0.35],
+        0.3,
+        [0.9, 1.0, 0.85],
+        0.08,
+        [0.75; 3],
+        1.0,
+        [0.2, 0.25, 0.15],
+        [1.0, 0.95, 0.85],
+        0.0,
+    ),
+    (
+        "Alien violet",
+        [0.75, 0.2, 1.0],
+        0.3,
+        [1.0, 0.85, 1.0],
+        0.1,
+        [0.75; 3],
+        1.0,
+        [0.22, 0.15, 0.25],
+        [1.0, 0.82, 0.72],
+        0.0,
+    ),
 ];
 
 impl Sky {
@@ -156,8 +233,20 @@ impl Sky {
 
     /// Sets the atmosphere (not the sun's place or the stars) to a preset.
     pub fn apply_preset(&mut self, name: &str) -> bool {
-        let Some(p) = PRESETS.iter().find(|p| p.0 == name) else { return false };
-        (self.rayleigh_color, self.rayleigh, self.mie_color, self.mie, self.mie_direction, self.density, self.ground_color, self.sun_color, self.ozone) = (p.1, p.2, p.3, p.4, p.5, p.6, p.7, p.8, p.9);
+        let Some(p) = PRESETS.iter().find(|p| p.0 == name) else {
+            return false;
+        };
+        (
+            self.rayleigh_color,
+            self.rayleigh,
+            self.mie_color,
+            self.mie,
+            self.mie_direction,
+            self.density,
+            self.ground_color,
+            self.sun_color,
+            self.ozone,
+        ) = (p.1, p.2, p.3, p.4, p.5, p.6, p.7, p.8, p.9);
         true
     }
 
@@ -185,7 +274,11 @@ pub fn solar_enu(latitude: f64, day: f64, hour: f64) -> (f64, f64, f64) {
     let decl = (-23.44f64).to_radians() * (std::f64::consts::TAU * (day + 10.0) / 365.0).cos();
     let h = (15.0 * (hour - 12.0)).to_radians();
     let phi = latitude.clamp(-90.0, 90.0).to_radians();
-    (-decl.cos() * h.sin(), phi.cos() * decl.sin() - phi.sin() * decl.cos() * h.cos(), phi.sin() * decl.sin() + phi.cos() * decl.cos() * h.cos())
+    (
+        -decl.cos() * h.sin(),
+        phi.cos() * decl.sin() - phi.sin() * decl.cos() * h.cos(),
+        phi.sin() * decl.sin() + phi.cos() * decl.cos() * h.cos(),
+    )
 }
 
 /// Relative air mass at `sin_el` (sine of the elevation; Kasten and Young 1989), the horizon's
@@ -251,8 +344,18 @@ impl SkyFrame {
         let scale = SUN_SCALE * sky.brightness.max(0.0);
         // Ozone lies above the scattering air: the full air mass for both.
         let oz = [0, 1, 2].map(|k| OZONE[k] * sky.ozone.max(0.0) * dens * m_sun);
-        let through = |m: f64| [0, 1, 2].map(|k| sky.sun_color[k] as f64 * scale * (-(beta_r[k] + MIE_EXT * beta_m[k]) * m - oz[k]).exp() * fade);
-        let (sun_light, sun_air) = (through(m_sun), through((m_sun * SUN_PATH_SHARE).min(SUN_PATH_MAX)));
+        let through = |m: f64| {
+            [0, 1, 2].map(|k| {
+                sky.sun_color[k] as f64
+                    * scale
+                    * (-(beta_r[k] + MIE_EXT * beta_m[k]) * m - oz[k]).exp()
+                    * fade
+            })
+        };
+        let (sun_light, sun_air) = (
+            through(m_sun),
+            through((m_sun * SUN_PATH_SHARE).min(SUN_PATH_MAX)),
+        );
         let half = (sky.sun_size.max(0.01) * 0.5).to_radians();
         SkyFrame {
             sun,
@@ -262,7 +365,13 @@ impl SkyFrame {
             sun_light,
             sun_air,
             sun_cos: half.cos(),
-            sun_disk: [0, 1, 2].map(|k| sky.sun_color[k] as f64 * scale * 50.0 * sky.sun_brightness.max(0.0) * smoothstep(-1.0, 0.5, el)),
+            sun_disk: [0, 1, 2].map(|k| {
+                sky.sun_color[k] as f64
+                    * scale
+                    * 50.0
+                    * sky.sun_brightness.max(0.0)
+                    * smoothstep(-1.0, 0.5, el)
+            }),
             ground: sky.ground_color.map(|c| c as f64),
             stars: sky.stars.clamp(0.0, 1.0),
             star_brightness: sky.star_brightness.max(0.0) * sky.brightness.max(0.0),
@@ -290,11 +399,20 @@ fn atmosphere(f: &SkyFrame, d: V3) -> ([f64; 3], [f64; 3]) {
     let mut trans = [0.0; 3];
     for k in 0..3 {
         let g = f.mie_g[k];
-        let mie = (1.0 - g * g) / (4.0 * std::f64::consts::PI * (1.0 + g * g - 2.0 * g * mu).max(1e-9).powf(1.5));
+        let mie = (1.0 - g * g)
+            / (4.0 * std::f64::consts::PI * (1.0 + g * g - 2.0 * g * mu).max(1e-9).powf(1.5));
         let ext = f.beta_r[k] + MIE_EXT * f.beta_m[k];
         let t = (-ext * m).exp();
-        let scattered = if ext > 1e-12 { (f.beta_r[k] * rayleigh + f.beta_m[k] * mie) / ext } else { 0.0 };
-        let fill = if ext > 1e-12 { f.beta_r[k] / ext * MULTI / (4.0 * std::f64::consts::PI) } else { 0.0 };
+        let scattered = if ext > 1e-12 {
+            (f.beta_r[k] * rayleigh + f.beta_m[k] * mie) / ext
+        } else {
+            0.0
+        };
+        let fill = if ext > 1e-12 {
+            f.beta_r[k] / ext * MULTI / (4.0 * std::f64::consts::PI)
+        } else {
+            0.0
+        };
         light[k] = f.sun_air[k] * (scattered + fill) * (1.0 - t);
         trans[k] = t;
     }
@@ -317,7 +435,11 @@ fn radiance_ex(f: &SkyFrame, d: V3, sources: bool) -> [f64; 3] {
     if d.z < 0.0 {
         // The ground, lit by the sun and the sky above, hazed toward the horizon's color.
         let h = v3(d.x, d.y, 0.0);
-        let h = if h.length() > 1e-9 { h.normalize() } else { v3(1.0, 0.0, 0.0) };
+        let h = if h.length() > 1e-9 {
+            h.normalize()
+        } else {
+            v3(1.0, 0.0, 0.0)
+        };
         let (haze, _) = atmosphere(f, h);
         let lit = (f.sun.z.max(0.0) / std::f64::consts::PI + 0.05) * GROUND_LIGHT;
         let w = (d.z * GROUND_FADE).exp();
@@ -361,7 +483,11 @@ fn star(f: &SkyFrame, d: V3) -> [f64; 3] {
         return [0.0; 3];
     }
     // The star in the middle part of its cell, on the sphere's surface direction.
-    let s = v3(cx + 0.2 + 0.6 * h(1), cy + 0.2 + 0.6 * h(2), cz + 0.2 + 0.6 * h(3));
+    let s = v3(
+        cx + 0.2 + 0.6 * h(1),
+        cy + 0.2 + 0.6 * h(2),
+        cz + 0.2 + 0.6 * h(3),
+    );
     let dist = (p - s.normalize() * p.length()).length();
     let r = 0.06 + 0.05 * h(4);
     if dist >= r {
@@ -403,13 +529,23 @@ pub fn sync_sun(scene: &mut crate::Scene) -> bool {
     let f = SkyFrame::new(&scene.sky);
     let light = f.sun_ground_light();
     let peak = light.iter().fold(0.0f64, |a, b| a.max(*b));
-    let color = if peak > 1e-9 { light.map(|v| (v / peak) as f32) } else { scene.sky.sun_color };
+    let color = if peak > 1e-9 {
+        light.map(|v| (v / peak) as f32)
+    } else {
+        scene.sky.sun_color
+    };
     let intensity = peak * scene.sky.sun_light_strength.max(0.0) * 2.5;
-    let (az, el) = (f.sun.y.atan2(f.sun.x).to_degrees(), f.sun.z.clamp(-1.0, 1.0).asin().to_degrees());
+    let (az, el) = (
+        f.sun.y.atan2(f.sun.x).to_degrees(),
+        f.sun.z.clamp(-1.0, 1.0).asin().to_degrees(),
+    );
     // Without any light the sky adds light 1 (the sun must light the scene).
     let added = scene.lighting.lights.is_empty();
     if added {
-        scene.lighting.lights.push(crate::scene::Light { shadows: true, ..Default::default() });
+        scene.lighting.lights.push(crate::scene::Light {
+            shadows: true,
+            ..Default::default()
+        });
     }
     let l = &mut scene.lighting.lights[0];
     let before = l.clone();
@@ -456,7 +592,13 @@ mod tests {
     }
 
     fn at_hour(h: f64) -> Sky {
-        Sky { hour: h, latitude: 0.0, day: 80.0, stars: 0.0, ..Sky::default() }
+        Sky {
+            hour: h,
+            latitude: 0.0,
+            day: 80.0,
+            stars: 0.0,
+            ..Sky::default()
+        }
     }
 
     #[test]
@@ -470,9 +612,18 @@ mod tests {
         assert!(solar_enu(0.0, 80.0, 7.0).0 > 0.9 && solar_enu(0.0, 80.0, 17.0).0 < -0.9);
         // Noon height at 45° north in June: 90 - 45 + 23.44.
         let u = solar_enu(45.0, 172.0, 12.0).2;
-        assert!((u.asin().to_degrees() - 68.44).abs() < 0.3, "{}", u.asin().to_degrees());
+        assert!(
+            (u.asin().to_degrees() - 68.44).abs() < 0.3,
+            "{}",
+            u.asin().to_degrees()
+        );
         // North at +y: the noon sun of the north is in the south (-y).
-        let s = Sky { latitude: 45.0, day: 172.0, hour: 12.0, ..Sky::default() };
+        let s = Sky {
+            latitude: 45.0,
+            day: 172.0,
+            hour: 12.0,
+            ..Sky::default()
+        };
         assert!(s.sun_dir().y < -0.3, "{:?}", s.sun_dir());
     }
 
@@ -484,14 +635,23 @@ mod tests {
         assert!(zenith[2] > 2.0 * zenith[0], "{zenith:?}");
         // The horizon is paler (less blue against red) than the zenith.
         let horizon = radiance(&noon, v3(1.0, 0.0, 0.02).normalize());
-        assert!(horizon[2] / horizon[0] < zenith[2] / zenith[0], "{horizon:?} {zenith:?}");
+        assert!(
+            horizon[2] / horizon[0] < zenith[2] / zenith[0],
+            "{horizon:?} {zenith:?}"
+        );
         // At sunset the sky near the sun is red-orange.
         let sunset = at_hour(17.9);
         let f = SkyFrame::new(&sunset);
-        let toward = radiance(&f, (v3(f.sun.x, f.sun.y, 0.0).normalize() + v3(0.0, 0.0, 0.05)).normalize());
+        let toward = radiance(
+            &f,
+            (v3(f.sun.x, f.sun.y, 0.0).normalize() + v3(0.0, 0.0, 0.05)).normalize(),
+        );
         assert!(toward[0] > toward[2] * 1.5, "{toward:?}");
         // At night: dark, but the stars show.
-        let night = Sky { stars: 1.0, ..at_hour(0.5) };
+        let night = Sky {
+            stars: 1.0,
+            ..at_hour(0.5)
+        };
         let f = SkyFrame::new(&night);
         assert!(lum(radiance(&f, v3(0.3, 0.1, 0.9).normalize())) < 1e-3);
         let mut lit = 0;
@@ -520,7 +680,10 @@ mod tests {
         assert!(day[0] > day[2], "butterscotch by day: {day:?}");
         // Just above and below the horizon: about the same color.
         let f = SkyFrame::new(&s);
-        let (a, b) = (radiance(&f, v3(1.0, 0.0, 1e-4).normalize()), radiance(&f, v3(1.0, 0.0, -1e-4).normalize()));
+        let (a, b) = (
+            radiance(&f, v3(1.0, 0.0, 1e-4).normalize()),
+            radiance(&f, v3(1.0, 0.0, -1e-4).normalize()),
+        );
         for k in 0..3 {
             assert!((a[k] - b[k]).abs() < 0.02 * a[k].max(0.01), "{a:?} {b:?}");
         }
@@ -529,11 +692,17 @@ mod tests {
     #[test]
     fn ozone_keeps_the_twilight_sky_blue() {
         let zenith = |ozone: f64| {
-            let s = Sky { ozone, ..at_hour(18.05) };
+            let s = Sky {
+                ozone,
+                ..at_hour(18.05)
+            };
             radiance(&SkyFrame::new(&s), v3(0.0, 0.0, 1.0))
         };
         let (with, without) = (zenith(1.0), zenith(0.0));
-        assert!(with[2] > with[1] * 1.5 && with[2] / with[1] > without[2] / without[1], "{with:?} {without:?}");
+        assert!(
+            with[2] > with[1] * 1.5 && with[2] / with[1] > without[2] / without[1],
+            "{with:?} {without:?}"
+        );
     }
 
     #[test]
@@ -555,7 +724,11 @@ mod tests {
         sync_sun(&mut hemi);
         let amount = scene.lighting.ambient;
         let lt = &hemi.lighting;
-        assert!(lt.sky_color[2] > 0.05 && lt.sky_color[2] > lt.sky_color[0], "{:?}", lt.sky_color);
+        assert!(
+            lt.sky_color[2] > 0.05 && lt.sky_color[2] > lt.sky_color[0],
+            "{:?}",
+            lt.sky_color
+        );
         let mut edited = scene.clone();
         edited.lighting.ambient = amount * 2.0 + 0.1;
         sync_sun(&mut edited);
@@ -563,11 +736,20 @@ mod tests {
         // Without lights the sky adds light 1.
         let mut bare = scene.clone();
         bare.lighting.lights.clear();
-        assert!(sync_sun(&mut bare) && bare.lighting.lights.len() == 1 && bare.lighting.lights[0].intensity > 0.5);
+        assert!(
+            sync_sun(&mut bare)
+                && bare.lighting.lights.len() == 1
+                && bare.lighting.lights[0].intensity > 0.5
+        );
         // Low sun: redder and weaker.
         scene.sky.hour = 6.3;
         sync_sun(&mut scene);
         let low = &scene.lighting.lights[0];
-        assert!(low.color[2] < low.color[0] * 0.8 && low.intensity < l.intensity, "{:?} {}", low.color, low.intensity);
+        assert!(
+            low.color[2] < low.color[0] * 0.8 && low.intensity < l.intensity,
+            "{:?} {}",
+            low.color,
+            low.intensity
+        );
     }
 }

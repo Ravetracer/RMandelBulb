@@ -118,8 +118,17 @@ impl Clouds {
 
     /// Sets the look of a preset (not the height, size, wind or reach).
     pub fn apply_preset(&mut self, name: &str) -> bool {
-        let Some(p) = PRESETS.iter().find(|p| p.0 == name) else { return false };
-        (self.coverage, self.density, self.kind, self.thickness, self.darkness, self.cirrus) = (p.1, p.2, p.3, p.4, p.5, p.6);
+        let Some(p) = PRESETS.iter().find(|p| p.0 == name) else {
+            return false;
+        };
+        (
+            self.coverage,
+            self.density,
+            self.kind,
+            self.thickness,
+            self.darkness,
+            self.cirrus,
+        ) = (p.1, p.2, p.3, p.4, p.5, p.6);
         true
     }
 }
@@ -139,9 +148,20 @@ fn bake_volume() -> Vec<u32> {
         .into_par_iter()
         .map(|i| {
             let (x, y, z) = (i % n, (i / n) % n, i / (n * n));
-            let p = [(x as f64 + 0.5) / n as f64, (y as f64 + 0.5) / n as f64, (z as f64 + 0.5) / n as f64];
-            let perlin = (0..4).map(|o| value_noise_tiled(p, 4 << o, 11 + o) * 0.5f64.powi(o)).sum::<f64>() / 1.875;
-            let wf = |f: i32, seed: i32| worley(p, f, seed) * 0.625 + worley(p, f * 2, seed + 1) * 0.25 + worley(p, f * 4, seed + 2) * 0.125;
+            let p = [
+                (x as f64 + 0.5) / n as f64,
+                (y as f64 + 0.5) / n as f64,
+                (z as f64 + 0.5) / n as f64,
+            ];
+            let perlin = (0..4)
+                .map(|o| value_noise_tiled(p, 4 << o, 11 + o) * 0.5f64.powi(o))
+                .sum::<f64>()
+                / 1.875;
+            let wf = |f: i32, seed: i32| {
+                worley(p, f, seed) * 0.625
+                    + worley(p, f * 2, seed + 1) * 0.25
+                    + worley(p, f * 4, seed + 2) * 0.125
+            };
             let shape_worley = wf(4, 100);
             // Perlin-Worley: billowy cells with Perlin's continuity.
             let r = (shape_worley + perlin * (1.0 - shape_worley) - 0.35) / 0.65;
@@ -161,7 +181,14 @@ fn worley(p: [f64; 3], freq: i32, seed: i32) -> f64 {
             for dx in -1..=1 {
                 let c = [cell[0] + dx, cell[1] + dy, cell[2] + dz];
                 let w = c.map(|v| v.rem_euclid(freq));
-                let h = |k: i32| crate::render::hash3(w[0].wrapping_add(seed.wrapping_mul(7919)).wrapping_add(k * 104_729), w[1], w[2]) as f64;
+                let h = |k: i32| {
+                    crate::render::hash3(
+                        w[0].wrapping_add(seed.wrapping_mul(7919))
+                            .wrapping_add(k * 104_729),
+                        w[1],
+                        w[2],
+                    ) as f64
+                };
                 let f = [c[0] as f64 + h(0), c[1] as f64 + h(1), c[2] as f64 + h(2)];
                 let d = (0..3).map(|k| (q[k] - f[k]).powi(2)).sum::<f64>();
                 best = best.min(d);
@@ -180,7 +207,11 @@ fn value_noise_tiled(p: [f64; 3], freq: i32, seed: i32) -> f64 {
         t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
     });
     let h = |dx: i32, dy: i32, dz: i32| {
-        let c = [(i[0] as i32 + dx).rem_euclid(freq), (i[1] as i32 + dy).rem_euclid(freq), (i[2] as i32 + dz).rem_euclid(freq)];
+        let c = [
+            (i[0] as i32 + dx).rem_euclid(freq),
+            (i[1] as i32 + dy).rem_euclid(freq),
+            (i[2] as i32 + dz).rem_euclid(freq),
+        ];
         crate::render::hash3(c[0].wrapping_add(seed.wrapping_mul(7919)), c[1], c[2]) as f64
     };
     let lerp = |a: f64, b: f64, t: f64| a + (b - a) * t;
@@ -206,7 +237,11 @@ pub fn noise(v: V3) -> [f64; 4] {
             let wy = if dy == 0 { 1.0 - ty } else { ty };
             for dx in 0..2 {
                 let wx = if dx == 0 { 1.0 - tx } else { tx };
-                let (x, y, z) = ((x0 + dx).rem_euclid(n), (y0 + dy).rem_euclid(n), (z0 + dz).rem_euclid(n));
+                let (x, y, z) = (
+                    (x0 + dx).rem_euclid(n),
+                    (y0 + dy).rem_euclid(n),
+                    (z0 + dz).rem_euclid(n),
+                );
                 let t = vol[((z * n + y) * n + x) as usize];
                 let w = wx * wy * wz;
                 for (k, o) in out.iter_mut().enumerate() {
@@ -308,7 +343,10 @@ impl CloudFrame {
             sigma: c.density.max(0.0) * EXTINCTION / size,
             size,
             light_step: size.min(thick) * 0.025,
-            wind: [wa.cos() * c.wind_speed * c.time, wa.sin() * c.wind_speed * c.time],
+            wind: [
+                wa.cos() * c.wind_speed * c.time,
+                wa.sin() * c.wind_speed * c.time,
+            ],
             evolve: c.evolution * c.time,
             coverage: c.coverage.clamp(0.0, 1.0),
             kind: c.kind.clamp(0.0, 2.0),
@@ -322,7 +360,11 @@ impl CloudFrame {
             amb_down: down,
             tint: c.tint.map(|t| t as f64 * albedo),
             origin: V3::from_array(c.origin),
-            curve: if c.planet_radius > 0.0 { 0.5 / c.planet_radius } else { 0.0 },
+            curve: if c.planet_radius > 0.0 {
+                0.5 / c.planet_radius
+            } else {
+                0.0
+            },
         }
     }
 }
@@ -332,7 +374,11 @@ fn profile(h: f64, kind: f64) -> f64 {
     let stratus = smoothstep(0.0, 0.08, h) * smoothstep(0.4, 0.15, h);
     let cumulus = smoothstep(0.0, 0.15, h) * smoothstep(1.0, 0.45, h);
     let nimbus = smoothstep(0.0, 0.06, h) * smoothstep(1.0, 0.8, h);
-    if kind < 1.0 { stratus + (cumulus - stratus) * kind } else { cumulus + (nimbus - cumulus) * (kind - 1.0) }
+    if kind < 1.0 {
+        stratus + (cumulus - stratus) * kind
+    } else {
+        cumulus + (nimbus - cumulus) * (kind - 1.0)
+    }
 }
 
 /// The coverage map at `u` (units of 12 cloud sizes, march.wgsl `cloud_cover_map`): regional
@@ -342,9 +388,13 @@ fn profile(h: f64, kind: f64) -> f64 {
 fn cover_map(ux: f64, uy: f64) -> (f64, [f64; 2]) {
     let vn = crate::compose::water_noise;
     let regional = vn(ux + 3.1, uy + 7.7);
-    let place = vn(ux * 4.0 + 11.3, uy * 4.0 + 2.9) * 0.65 + vn(ux * 10.0 + 5.5, uy * 10.0 + 19.1) * 0.35;
+    let place =
+        vn(ux * 4.0 + 11.3, uy * 4.0 + 2.9) * 0.65 + vn(ux * 10.0 + 5.5, uy * 10.0 + 19.1) * 0.35;
     let cn = (0.5 + (regional * 0.45 + place * 0.55 - 0.5) * 2.2).clamp(0.0, 1.0);
-    let shift = [vn(ux * 1.7 + 31.0, uy * 1.7 + 3.0) * 10.0, vn(ux * 1.7 + 8.0, uy * 1.7 + 41.0) * 10.0];
+    let shift = [
+        vn(ux * 1.7 + 31.0, uy * 1.7 + 3.0) * 10.0,
+        vn(ux * 1.7 + 8.0, uy * 1.7 + 41.0) * 10.0,
+    ];
     (cn, shift)
 }
 
@@ -365,12 +415,16 @@ pub fn density(cf: &CloudFrame, p: V3, fine: bool) -> f64 {
     let q = v3(p.x - cf.wind[0], p.y - cf.wind[1], hz);
     // Where clouds may form: the coverage, varied by a map that does not repeat (the noise
     // volume tiles, which small clouds showed as one pattern stamped all over the sky).
-    let (cn, shift) = cover_map(q.x * cf.cover_scale / NOISE_N as f64, q.y * cf.cover_scale / NOISE_N as f64);
+    let (cn, shift) = cover_map(
+        q.x * cf.cover_scale / NOISE_N as f64,
+        q.y * cf.cover_scale / NOISE_N as f64,
+    );
     // Anvils: towering clouds spread at their top.
     let anvil = (cf.kind - 1.0).max(0.0) * smoothstep(0.65, 0.95, h) * 0.3;
     // The regional variation fades out toward full coverage (no holes in overcast).
     let vary = 0.6 * (2.0 * (1.0 - cf.coverage)).min(1.0);
-    let cov = ((cf.coverage + (cn - 0.5) * vary + anvil).clamp(0.0, 1.0)) * smoothstep(0.0, 0.1, cf.coverage);
+    let cov = ((cf.coverage + (cn - 0.5) * vary + anvil).clamp(0.0, 1.0))
+        * smoothstep(0.0, 0.1, cf.coverage);
     if cov <= 0.0 {
         return 0.0;
     }
@@ -382,7 +436,11 @@ pub fn density(cf: &CloudFrame, p: V3, fine: bool) -> f64 {
         return 0.0;
     }
     if fine && cf.detail > 0.0 {
-        let dn = noise(v3(q.x * cf.detail_scale, q.y * cf.detail_scale, q.z * cf.detail_scale + cf.evolve));
+        let dn = noise(v3(
+            q.x * cf.detail_scale,
+            q.y * cf.detail_scale,
+            q.z * cf.detail_scale + cf.evolve,
+        ));
         let df = dn[1] * 0.625 + dn[2] * 0.25 + dn[3] * 0.125;
         // Wisps at the bottom, billows at the top.
         let m = df + (1.0 - 2.0 * df) * (h * 8.0).clamp(0.0, 1.0);
@@ -413,7 +471,11 @@ fn slab(cf: &CloudFrame, o: V3, d: V3, lo: f64, hi: f64) -> Option<(f64, f64)> {
     ts[..n].sort_by(|x, y| x.total_cmp(y));
     for i in 0..n {
         let (t0, t1) = (ts[i], if i + 1 < n { ts[i + 1] } else { f64::MAX });
-        let mid = if t1 == f64::MAX { t0 + 1.0 } else { 0.5 * (t0 + t1) };
+        let mid = if t1 == f64::MAX {
+            t0 + 1.0
+        } else {
+            0.5 * (t0 + t1)
+        };
         let h = g(mid);
         if h > lo && h < hi {
             return Some((t0, t1));
@@ -456,21 +518,42 @@ fn light_depth(cf: &CloudFrame, p: V3) -> f64 {
 /// for rays that miss the scene): what passes (`keep`, 0..1) and the light they add.
 /// `jitter` (0..1) offsets the steps; `air` is the sky's air color in direction `d` (far
 /// clouds fade into it); `flash`: lightning inside the clouds (`storm::StormFrame`).
-pub fn march(cf: &CloudFrame, o: V3, d: V3, t_end: f64, jitter: f64, air: [f64; 3], flash: &[crate::storm::CloudLight]) -> (f64, [f64; 3]) {
+pub fn march(
+    cf: &CloudFrame,
+    o: V3,
+    d: V3,
+    t_end: f64,
+    jitter: f64,
+    air: [f64; 3],
+    flash: &[crate::storm::CloudLight],
+) -> (f64, [f64; 3]) {
     let mu = d.dot(cf.sun);
     // Cirrus behind everything (only on rays to the open sky).
     let (mut keep, mut add) = (1.0, [0.0; 3]);
     if cf.cirrus > 0.0 && t_end == f64::MAX && d.z > 1e-4 {
         let ow = o + cf.origin;
-        let [r0, r1] = roots(cf.curve * (d.x * d.x + d.y * d.y), d.z + 2.0 * cf.curve * (ow.x * d.x + ow.y * d.y), height(cf, ow) - cf.cirrus_height);
-        let t = [r0, r1].into_iter().filter(|r| *r > 0.0).fold(f64::MAX, f64::min);
+        let [r0, r1] = roots(
+            cf.curve * (d.x * d.x + d.y * d.y),
+            d.z + 2.0 * cf.curve * (ow.x * d.x + ow.y * d.y),
+            height(cf, ow) - cf.cirrus_height,
+        );
+        let t = [r0, r1]
+            .into_iter()
+            .filter(|r| *r > 0.0)
+            .fold(f64::MAX, f64::min);
         if t < f64::MAX {
             let q = ow + d * t;
             let s = cf.shape_scale * 0.35;
-            let n = noise(v3((q.x - cf.wind[0] * 2.0) * s * 0.4, (q.y - cf.wind[1] * 2.0) * s * 1.6, 3.5 + cf.evolve * 0.3));
+            let n = noise(v3(
+                (q.x - cf.wind[0] * 2.0) * s * 0.4,
+                (q.y - cf.wind[1] * 2.0) * s * 1.6,
+                3.5 + cf.evolve * 0.3,
+            ));
             let streak = smoothstep(0.45, 0.8, n[1] * 0.7 + n[2] * 0.3);
             let a = (streak * cf.cirrus * 0.6 * (-t / (cf.reach * 3.0)).exp()).clamp(0.0, 1.0);
-            let light = [0, 1, 2].map(|k| (cf.sun_light[k] * phase(mu, 0.6) * 0.5 + cf.amb_up[k] * AMBIENT) * cf.tint[k]);
+            let light = [0, 1, 2].map(|k| {
+                (cf.sun_light[k] * phase(mu, 0.6) * 0.5 + cf.amb_up[k] * AMBIENT) * cf.tint[k]
+            });
             keep = 1.0 - a;
             add = light.map(|l| l * a);
         }
@@ -485,12 +568,18 @@ pub fn march(cf: &CloudFrame, o: V3, d: V3, t_end: f64, jitter: f64, air: [f64; 
         let shade = 1.0 - 0.7 * deck;
         return (keep * shade, add.map(|a| a * shade));
     }
-    let Some((t0, t1_full)) = slab(cf, o, d, cf.base, cf.top) else { return (keep, add) };
+    let Some((t0, t1_full)) = slab(cf, o, d, cf.base, cf.top) else {
+        return (keep, add);
+    };
     if open && deck > 0.0 && t1_full > cf.reach {
         let far = t1_full - t0.max(cf.reach);
         let a = deck * (1.0 - (-far * 0.15 * cf.sigma).exp());
         if a > 0.0 {
-            let cloud = [0, 1, 2].map(|k| (cf.sun_light[k] * phase(mu, 0.5) * 0.6 * (-2.0 * cf.coverage).exp() + cf.amb_up[k] * AMBIENT) * cf.tint[k]);
+            let cloud = [0, 1, 2].map(|k| {
+                (cf.sun_light[k] * phase(mu, 0.5) * 0.6 * (-2.0 * cf.coverage).exp()
+                    + cf.amb_up[k] * AMBIENT)
+                    * cf.tint[k]
+            });
             let color = [0, 1, 2].map(|k| 0.5 * (cloud[k] + air[k]));
             add = [0, 1, 2].map(|k| add[k] * (1.0 - a) + color[k] * a);
             keep *= 1.0 - a;
@@ -530,7 +619,11 @@ pub fn march(cf: &CloudFrame, o: V3, d: V3, t_end: f64, jitter: f64, air: [f64; 
         let h = (height(cf, p + cf.origin) - cf.base) / (cf.top - cf.base);
         let a = (-cf.sigma * dn * dt).exp();
         let w = trans * (1.0 - a);
-        let fl = if flash.is_empty() { [0.0; 3] } else { crate::storm::cloud_light(flash, p, cf.top - cf.base, cf.sigma) };
+        let fl = if flash.is_empty() {
+            [0.0; 3]
+        } else {
+            crate::storm::cloud_light(flash, p, cf.top - cf.base, cf.sigma)
+        };
         for (k, l) in light.iter_mut().enumerate() {
             let amb = cf.amb_down[k] + (cf.amb_up[k] - cf.amb_down[k]) * h;
             *l += w * (cf.sun_light[k] * sun + amb * AMBIENT + fl[k]) * cf.tint[k];
@@ -590,7 +683,9 @@ pub fn hemispheres(cf: &CloudFrame, f: &SkyFrame) -> ([f64; 3], [f64; 3]) {
 
 /// Share of the sun's light that passes the clouds from `p` toward `l` (cloud shadows).
 pub fn shadow(cf: &CloudFrame, p: V3, l: V3) -> f64 {
-    let Some((t0, t1)) = slab(cf, p, l, cf.base, cf.top) else { return 1.0 };
+    let Some((t0, t1)) = slab(cf, p, l, cf.base, cf.top) else {
+        return 1.0;
+    };
     let t1 = t1.min(t0 + cf.reach);
     let dt = (t1 - t0) / SHADOW_STEPS as f64;
     let mut depth = 0.0;
@@ -605,7 +700,10 @@ mod tests {
     use super::*;
 
     fn frame(coverage: f64) -> CloudFrame {
-        let mut sky = Sky { hour: 11.0, ..Sky::default() };
+        let mut sky = Sky {
+            hour: 11.0,
+            ..Sky::default()
+        };
         sky.clouds.enabled = true;
         sky.clouds.coverage = coverage;
         CloudFrame::new(&sky, &SkyFrame::new(&sky))
@@ -656,11 +754,25 @@ mod tests {
             (0..400)
                 .filter(|i| {
                     let (x, y) = ((i % 20) as f64 * 8.5, (i / 20) as f64 * 6.5);
-                    density(&cf, v3(x, y, cf.base + 0.3 * (cf.top - cf.base) - (x * x + y * y) * cf.curve), true) > 0.0
+                    density(
+                        &cf,
+                        v3(
+                            x,
+                            y,
+                            cf.base + 0.3 * (cf.top - cf.base) - (x * x + y * y) * cf.curve,
+                        ),
+                        true,
+                    ) > 0.0
                 })
                 .count()
         };
-        assert!(count(0.9) > count(0.6) && count(0.6) > count(0.3), "{} {} {}", count(0.9), count(0.6), count(0.3));
+        assert!(
+            count(0.9) > count(0.6) && count(0.6) > count(0.3),
+            "{} {} {}",
+            count(0.9),
+            count(0.6),
+            count(0.3)
+        );
     }
 
     #[test]
@@ -683,7 +795,12 @@ mod tests {
         let cf = frame(0.5);
         assert!(cf.curve > 0.0);
         let (lo, hi) = (cf.base, cf.top);
-        for (o, d) in [(v3(0.0, 0.0, 0.0), v3(0.7, 0.1, 0.05)), (v3(3.0, -2.0, 7.0), v3(0.2, 0.9, 0.0)), (v3(0.0, 0.0, 12.0), v3(0.5, 0.5, -0.3)), (v3(0.0, 0.0, 0.3), v3(1.0, 0.0, 0.0))] {
+        for (o, d) in [
+            (v3(0.0, 0.0, 0.0), v3(0.7, 0.1, 0.05)),
+            (v3(3.0, -2.0, 7.0), v3(0.2, 0.9, 0.0)),
+            (v3(0.0, 0.0, 12.0), v3(0.5, 0.5, -0.3)),
+            (v3(0.0, 0.0, 0.3), v3(1.0, 0.0, 0.0)),
+        ] {
             let d = d.normalize();
             let span = slab(&cf, o, d, lo, hi);
             // Walk: the first stretch inside the layer.
@@ -713,7 +830,8 @@ mod tests {
             }
         }
         // A level ray from near the ground reaches the cloud base (flat: never).
-        let (a, _) = slab(&cf, v3(0.0, 0.0, 0.3), v3(1.0, 0.0, 0.0), lo, hi).expect("curved layer at the horizon");
+        let (a, _) = slab(&cf, v3(0.0, 0.0, 0.3), v3(1.0, 0.0, 0.0), lo, hi)
+            .expect("curved layer at the horizon");
         assert!(a < 1000.0, "{a}");
     }
 
@@ -737,13 +855,20 @@ mod tests {
 
     #[test]
     fn the_wind_moves_the_clouds() {
-        let mut sky = Sky { hour: 11.0, ..Sky::default() };
+        let mut sky = Sky {
+            hour: 11.0,
+            ..Sky::default()
+        };
         sky.clouds.enabled = true;
         let f = SkyFrame::new(&sky);
         let a = CloudFrame::new(&sky, &f);
         sky.clouds.time = 10.0;
         let b = CloudFrame::new(&sky, &f);
-        let at = |cf: &CloudFrame| (0..200).map(|i| density(cf, v3(i as f64 * 0.37, 1.0, cf.base + 1.0), true)).collect::<Vec<_>>();
+        let at = |cf: &CloudFrame| {
+            (0..200)
+                .map(|i| density(cf, v3(i as f64 * 0.37, 1.0, cf.base + 1.0), true))
+                .collect::<Vec<_>>()
+        };
         assert_ne!(at(&a), at(&b));
         // Moved along the wind: the field at time 10 equals the one at 0, shifted by the
         // wind's way (detail evolution off).

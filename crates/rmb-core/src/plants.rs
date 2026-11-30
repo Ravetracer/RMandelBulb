@@ -37,19 +37,34 @@ pub struct PlantRule {
 
 impl Default for PlantRule {
     fn default() -> Self {
-        PlantRule { symbol: 'F', replacement: "F".into(), weight: 1.0, params: String::new(), condition: String::new() }
+        PlantRule {
+            symbol: 'F',
+            replacement: "F".into(),
+            weight: 1.0,
+            params: String::new(),
+            condition: String::new(),
+        }
     }
 }
 
 impl PlantRule {
     /// A classic rule (no parameters, no condition).
     pub fn new(symbol: char, replacement: &str, weight: f64) -> PlantRule {
-        PlantRule { symbol, replacement: replacement.into(), weight, ..PlantRule::default() }
+        PlantRule {
+            symbol,
+            replacement: replacement.into(),
+            weight,
+            ..PlantRule::default()
+        }
     }
 
     /// The parameter names.
     pub fn param_names(&self) -> Vec<String> {
-        self.params.split(',').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect()
+        self.params
+            .split(',')
+            .map(|p| p.trim().to_string())
+            .filter(|p| !p.is_empty())
+            .collect()
     }
 }
 
@@ -153,35 +168,69 @@ impl Default for PlantSpecies {
 /// The preset plants: name, start string, rules (symbol, replacement, weight), generations,
 /// angle, angle variation, length scale, thickness, thinning, leaf length, leaf width,
 /// tropism, height, spacing, density, clumping, sway, branch colors, leaf colors.
-type PresetRow = (&'static str, &'static str, &'static [(&'static str, &'static str, f64)], u32, [f64; 9], [f64; 5], [[f32; 3]; 4]);
+type PresetRow = (
+    &'static str,
+    &'static str,
+    &'static [(&'static str, &'static str, f64)],
+    u32,
+    [f64; 9],
+    [f64; 5],
+    [[f32; 3]; 4],
+);
 
 const PRESETS: &[PresetRow] = &[
     (
         "Kelp",
         "FFFA",
-        &[("A", "F[&&L]///F[^^L]///A", 0.6), ("A", "F[&&L]//F[&L]//A", 0.4)],
+        &[
+            ("A", "F[&&L]///F[^^L]///A", 0.6),
+            ("A", "F[&&L]//F[&L]//A", 0.4),
+        ],
         7,
         [22.0, 8.0, 0.8, 0.03, 0.8, 3.0, 0.22, 0.1, 0.0],
         [0.9, 0.7, 0.45, 0.7, 0.8],
-        [[0.25, 0.2, 0.06], [0.4, 0.33, 0.1], [0.3, 0.26, 0.06], [0.6, 0.5, 0.15]],
+        [
+            [0.25, 0.2, 0.06],
+            [0.4, 0.33, 0.1],
+            [0.3, 0.26, 0.06],
+            [0.6, 0.5, 0.15],
+        ],
     ),
     (
         "Sea fan",
         "FA",
-        &[("A", "F[+A][-A]", 0.6), ("A", "F[+A]A", 0.2), ("A", "F[-A]A", 0.2)],
+        &[
+            ("A", "F[+A][-A]", 0.6),
+            ("A", "F[+A]A", 0.2),
+            ("A", "F[-A]A", 0.2),
+        ],
         8,
         [22.0, 8.0, 0.88, 0.06, 0.75, 0.0, 0.3, 0.04, 0.0],
         [0.5, 0.9, 0.3, 0.4, 0.15],
-        [[0.45, 0.08, 0.12], [0.85, 0.3, 0.35], [0.85, 0.3, 0.35], [0.95, 0.5, 0.5]],
+        [
+            [0.45, 0.08, 0.12],
+            [0.85, 0.3, 0.35],
+            [0.85, 0.3, 0.35],
+            [0.95, 0.5, 0.5],
+        ],
     ),
     (
         "Staghorn coral",
         "[&A]///[&A]///[&A]///[A]",
-        &[("A", "F[&+A]F[&-A]A", 0.5), ("A", "F[^/A]FA", 0.3), ("A", "FA", 0.2)],
+        &[
+            ("A", "F[&+A]F[&-A]A", 0.5),
+            ("A", "F[^/A]FA", 0.3),
+            ("A", "FA", 0.2),
+        ],
         5,
         [30.0, 10.0, 0.72, 0.1, 0.85, 0.0, 0.3, 0.1, 0.0],
         [0.35, 0.6, 0.4, 0.6, 0.0],
-        [[0.75, 0.62, 0.45], [0.95, 0.85, 0.7], [0.95, 0.85, 0.7], [1.0, 0.95, 0.85]],
+        [
+            [0.75, 0.62, 0.45],
+            [0.95, 0.85, 0.7],
+            [0.95, 0.85, 0.7],
+            [1.0, 0.95, 0.85],
+        ],
     ),
     (
         "Algae tuft",
@@ -190,7 +239,12 @@ const PRESETS: &[PresetRow] = &[
         6,
         [14.0, 10.0, 0.9, 0.035, 0.9, 1.4, 0.35, -0.04, 0.0],
         [0.25, 0.25, 0.5, 0.8, 1.0],
-        [[0.12, 0.28, 0.08], [0.3, 0.5, 0.12], [0.2, 0.45, 0.1], [0.5, 0.7, 0.2]],
+        [
+            [0.12, 0.28, 0.08],
+            [0.3, 0.5, 0.12],
+            [0.2, 0.45, 0.1],
+            [0.5, 0.7, 0.2],
+        ],
     ),
     (
         "Fern weed",
@@ -199,7 +253,12 @@ const PRESETS: &[PresetRow] = &[
         5,
         [55.0, 8.0, 0.65, 0.025, 0.7, 1.6, 0.3, 0.05, 0.0],
         [0.3, 0.35, 0.6, 0.6, 0.7],
-        [[0.15, 0.2, 0.05], [0.25, 0.35, 0.08], [0.15, 0.32, 0.1], [0.4, 0.55, 0.15]],
+        [
+            [0.15, 0.2, 0.05],
+            [0.25, 0.35, 0.08],
+            [0.15, 0.32, 0.1],
+            [0.4, 0.55, 0.15],
+        ],
     ),
     // Parametric: a stem with alternating side branches (lengths and widths shrink by the
     // arguments); tips shorter than 0.08 turn into leaves.
@@ -207,16 +266,33 @@ const PRESETS: &[PresetRow] = &[
         "Monopodial tree",
         "A(1, 0.06)",
         &[
-            ("A(l, w)", "!(w)F(l)[&(45)B(l*0.6, w*0.707)]/(137.5)A(l*0.9, w*0.707)", 1.0),
-            ("B(l, w) : l >= 0.08", "!(w)F(l)[-(45)C(l*0.6, w*0.707)]C(l*0.9, w*0.707)", 1.0),
-            ("C(l, w) : l >= 0.08", "!(w)F(l)[+(45)B(l*0.6, w*0.707)]B(l*0.9, w*0.707)", 1.0),
+            (
+                "A(l, w)",
+                "!(w)F(l)[&(45)B(l*0.6, w*0.707)]/(137.5)A(l*0.9, w*0.707)",
+                1.0,
+            ),
+            (
+                "B(l, w) : l >= 0.08",
+                "!(w)F(l)[-(45)C(l*0.6, w*0.707)]C(l*0.9, w*0.707)",
+                1.0,
+            ),
+            (
+                "C(l, w) : l >= 0.08",
+                "!(w)F(l)[+(45)B(l*0.6, w*0.707)]B(l*0.9, w*0.707)",
+                1.0,
+            ),
             ("B(l, w) : l < 0.08", "L(0.12)", 1.0),
             ("C(l, w) : l < 0.08", "L(0.12)", 1.0),
         ],
         10,
         [0.0, 4.0, 1.0, 0.06, 1.0, 1.0, 0.45, 0.0, 0.0],
         [0.8, 1.0, 0.4, 0.2, 0.1],
-        [[0.3, 0.2, 0.12], [0.42, 0.3, 0.18], [0.15, 0.35, 0.08], [0.35, 0.55, 0.12]],
+        [
+            [0.3, 0.2, 0.12],
+            [0.42, 0.3, 0.18],
+            [0.15, 0.35, 0.08],
+            [0.35, 0.55, 0.12],
+        ],
     ),
     // Parametric: three branches per node; old branches grow longer (F) and thicker (!) every
     // generation.
@@ -224,14 +300,23 @@ const PRESETS: &[PresetRow] = &[
         "Ternary tree",
         "!(1)F(200)/(45)A",
         &[
-            ("A", "!(1.732)F(50)[&(18.95)F(50)AL(35)]/(94.74)[&(18.95)F(50)AL(35)]/(132.63)[&(18.95)F(50)AL(35)]", 1.0),
+            (
+                "A",
+                "!(1.732)F(50)[&(18.95)F(50)AL(35)]/(94.74)[&(18.95)F(50)AL(35)]/(132.63)[&(18.95)F(50)AL(35)]",
+                1.0,
+            ),
             ("F(l)", "F(l*1.109)", 1.0),
             ("!(w)", "!(w*1.732)", 1.0),
         ],
         5,
         [0.0, 5.0, 1.0, 0.06, 1.0, 1.0, 0.4, -0.05, 0.0],
         [0.6, 0.8, 0.4, 0.3, 0.15],
-        [[0.28, 0.2, 0.13], [0.4, 0.3, 0.2], [0.2, 0.4, 0.1], [0.45, 0.6, 0.15]],
+        [
+            [0.28, 0.2, 0.13],
+            [0.4, 0.3, 0.2],
+            [0.2, 0.4, 0.1],
+            [0.45, 0.6, 0.15],
+        ],
     ),
     // Land plants (parametric). A conifer: a stem adds a whorl of five drooping branches per
     // generation, so the lower branches are older and longer; needles along the branches.
@@ -239,15 +324,28 @@ const PRESETS: &[PresetRow] = &[
         "Pine",
         "!(0.03)F(0.25)A(1)",
         &[
-            ("A(l) : l > 0.2", "!(0.025*l)F(0.12)[&(105)B(0.5*l)]/(72)[&(105)B(0.5*l)]/(72)[&(105)B(0.5*l)]/(72)[&(105)B(0.5*l)]/(72)[&(105)B(0.5*l)]/(41)A(l*0.9)", 1.0),
+            (
+                "A(l) : l > 0.2",
+                "!(0.025*l)F(0.12)[&(105)B(0.5*l)]/(72)[&(105)B(0.5*l)]/(72)[&(105)B(0.5*l)]/(72)[&(105)B(0.5*l)]/(72)[&(105)B(0.5*l)]/(41)A(l*0.9)",
+                1.0,
+            ),
             ("A(l) : l <= 0.2", "!(0.004)F(0.12)L(0.08)", 1.0),
-            ("B(l) : l > 0.06", "!(0.016*l)F(l*0.4)[-(50)L(0.06)][+(50)L(0.06)]B(l*0.75)", 1.0),
+            (
+                "B(l) : l > 0.06",
+                "!(0.016*l)F(l*0.4)[-(50)L(0.06)][+(50)L(0.06)]B(l*0.75)",
+                1.0,
+            ),
             ("B(l) : l <= 0.06", "L(0.06)", 1.0),
         ],
         18,
         [0.0, 6.0, 1.0, 0.03, 1.0, 1.0, 0.15, -0.03, 0.0],
         [0.06, 0.05, 0.7, 0.5, 0.08],
-        [[0.25, 0.17, 0.1], [0.35, 0.25, 0.15], [0.07, 0.2, 0.08], [0.12, 0.3, 0.12]],
+        [
+            [0.25, 0.17, 0.1],
+            [0.35, 0.25, 0.15],
+            [0.07, 0.2, 0.08],
+            [0.12, 0.3, 0.12],
+        ],
     ),
     // A trunk that forks into two or three branches (or grows on) per generation into a round
     // crown, leaves in threes at the tips.
@@ -255,52 +353,104 @@ const PRESETS: &[PresetRow] = &[
         "Broadleaf tree",
         "!(0.06)F(0.6)/(30)A(0.35, 0.045)",
         &[
-            ("A(l, w) : l >= 0.05", "!(w)F(l)[&(35)A(l*0.78, w*0.72)]/(137)[&(30)A(l*0.75, w*0.72)]", 0.5),
-            ("A(l, w) : l >= 0.05", "!(w)F(l)[&(38)A(l*0.78, w*0.72)]/(120)[&(32)A(l*0.76, w*0.72)]/(120)[&(36)A(l*0.72, w*0.72)]", 0.25),
+            (
+                "A(l, w) : l >= 0.05",
+                "!(w)F(l)[&(35)A(l*0.78, w*0.72)]/(137)[&(30)A(l*0.75, w*0.72)]",
+                0.5,
+            ),
+            (
+                "A(l, w) : l >= 0.05",
+                "!(w)F(l)[&(38)A(l*0.78, w*0.72)]/(120)[&(32)A(l*0.76, w*0.72)]/(120)[&(36)A(l*0.72, w*0.72)]",
+                0.25,
+            ),
             ("A(l, w) : l >= 0.05", "!(w)F(l)/(90)A(l*0.85, w*0.8)", 0.25),
-            ("A(l, w) : l < 0.05", "[&(30)L(0.09)]/(120)[&(30)L(0.09)]/(120)[&(30)L(0.09)]", 1.0),
+            (
+                "A(l, w) : l < 0.05",
+                "[&(30)L(0.09)]/(120)[&(30)L(0.09)]/(120)[&(30)L(0.09)]",
+                1.0,
+            ),
         ],
         10,
         [0.0, 12.0, 1.0, 0.06, 1.0, 1.0, 0.55, 0.06, 0.0],
         [0.07, 0.06, 0.6, 0.6, 0.08],
-        [[0.3, 0.22, 0.15], [0.4, 0.32, 0.22], [0.12, 0.3, 0.06], [0.3, 0.48, 0.1]],
+        [
+            [0.3, 0.22, 0.15],
+            [0.4, 0.32, 0.22],
+            [0.12, 0.3, 0.06],
+            [0.3, 0.48, 0.1],
+        ],
     ),
     // Five stems from the ground, branching densely, leaves at the tips.
     (
         "Bush",
         "[&(20)A(0.3)]/(72)[&(35)A(0.28)]/(72)[&(25)A(0.32)]/(72)[&(40)A(0.26)]/(72)[&(30)A(0.3)]",
         &[
-            ("A(l) : l >= 0.07", "!(l*0.06)F(l)[+(35)A(l*0.72)][-(35)L(0.12)]/(90)A(l*0.8)", 0.6),
-            ("A(l) : l >= 0.07", "!(l*0.06)F(l)[&(35)A(l*0.72)]/(137)[^(30)A(l*0.7)]", 0.4),
+            (
+                "A(l) : l >= 0.07",
+                "!(l*0.06)F(l)[+(35)A(l*0.72)][-(35)L(0.12)]/(90)A(l*0.8)",
+                0.6,
+            ),
+            (
+                "A(l) : l >= 0.07",
+                "!(l*0.06)F(l)[&(35)A(l*0.72)]/(137)[^(30)A(l*0.7)]",
+                0.4,
+            ),
             ("A(l) : l < 0.07", "L(0.12)[+(40)L(0.1)][-(40)L(0.1)]", 1.0),
         ],
         7,
         [0.0, 10.0, 1.0, 0.03, 1.0, 1.0, 0.5, 0.02, 0.0],
         [0.025, 0.03, 0.5, 0.7, 0.12],
-        [[0.25, 0.2, 0.12], [0.3, 0.28, 0.15], [0.1, 0.25, 0.06], [0.22, 0.4, 0.1]],
+        [
+            [0.25, 0.2, 0.12],
+            [0.3, 0.28, 0.15],
+            [0.1, 0.25, 0.06],
+            [0.22, 0.4, 0.1],
+        ],
     ),
     // Thin blades bending outward.
     (
         "Grass tuft",
         "[&(8)B]/(40)[&(22)B]/(60)[&(14)B]/(70)[&(30)B]/(50)[&(18)B]/(80)[&(26)B]/(55)[&(12)B]/(45)[&(34)B]/(60)[&(20)B]",
-        &[("B", "!(0.012)F(0.3)&(10)!(0.009)F(0.28)&(14)!(0.006)F(0.24)&(20)!(0.003)F(0.18)", 1.0)],
+        &[(
+            "B",
+            "!(0.012)F(0.3)&(10)!(0.009)F(0.28)&(14)!(0.006)F(0.24)&(20)!(0.003)F(0.18)",
+            1.0,
+        )],
         1,
         [0.0, 8.0, 1.0, 0.012, 1.0, 1.0, 0.2, 0.0, 0.0],
         [0.012, 0.012, 0.8, 0.6, 0.4],
-        [[0.18, 0.32, 0.08], [0.45, 0.55, 0.2], [0.18, 0.32, 0.08], [0.45, 0.55, 0.2]],
+        [
+            [0.18, 0.32, 0.08],
+            [0.45, 0.55, 0.2],
+            [0.18, 0.32, 0.08],
+            [0.45, 0.55, 0.2],
+        ],
     ),
     // Three stems with a cup of five petals each (petal colors from the base to the tip).
     (
         "Flowers",
         "[&(6)S(0.9)]/(120)[&(14)S(0.7)]/(120)[&(10)S(0.8)]",
         &[
-            ("S(h)", "!(0.012)F(h*0.4)/(137)F(h*0.35)/(137)F(h*0.25)P", 1.0),
-            ("P", "[&(55)L(0.14)]/(72)[&(55)L(0.14)]/(72)[&(55)L(0.14)]/(72)[&(55)L(0.14)]/(72)[&(55)L(0.14)]", 1.0),
+            (
+                "S(h)",
+                "!(0.012)F(h*0.4)/(137)F(h*0.35)/(137)F(h*0.25)P",
+                1.0,
+            ),
+            (
+                "P",
+                "[&(55)L(0.14)]/(72)[&(55)L(0.14)]/(72)[&(55)L(0.14)]/(72)[&(55)L(0.14)]/(72)[&(55)L(0.14)]",
+                1.0,
+            ),
         ],
         2,
         [0.0, 8.0, 1.0, 0.012, 1.0, 1.0, 0.45, 0.0, 0.0],
         [0.015, 0.025, 0.5, 0.8, 0.3],
-        [[0.15, 0.3, 0.08], [0.25, 0.45, 0.12], [0.95, 0.85, 0.25], [0.95, 0.3, 0.5]],
+        [
+            [0.15, 0.3, 0.08],
+            [0.25, 0.45, 0.12],
+            [0.95, 0.85, 0.25],
+            [0.95, 0.3, 0.5],
+        ],
     ),
 ];
 
@@ -309,8 +459,18 @@ fn preset_rule(head: &str, replacement: &str, weight: f64) -> PlantRule {
     let (sym_params, condition) = head.split_once(':').unwrap_or((head, ""));
     let sym_params = sym_params.trim();
     let symbol = sym_params.chars().next().unwrap_or('A');
-    let params = sym_params[symbol.len_utf8()..].trim().trim_start_matches('(').trim_end_matches(')').to_string();
-    PlantRule { symbol, replacement: replacement.into(), weight, params, condition: condition.trim().into() }
+    let params = sym_params[symbol.len_utf8()..]
+        .trim()
+        .trim_start_matches('(')
+        .trim_end_matches(')')
+        .to_string();
+    PlantRule {
+        symbol,
+        replacement: replacement.into(),
+        weight,
+        params,
+        condition: condition.trim().into(),
+    }
 }
 
 impl PlantSpecies {
@@ -321,7 +481,15 @@ impl PlantSpecies {
 
     /// Names of the presets meant for land (landscapes list them first).
     pub fn land_preset_names() -> Vec<&'static str> {
-        vec!["Pine", "Broadleaf tree", "Bush", "Grass tuft", "Flowers", "Monopodial tree", "Ternary tree"]
+        vec![
+            "Pine",
+            "Broadleaf tree",
+            "Bush",
+            "Grass tuft",
+            "Flowers",
+            "Monopodial tree",
+            "Ternary tree",
+        ]
     }
 
     /// A preset plant by name.
@@ -332,7 +500,10 @@ impl PlantSpecies {
             name: n.to_string(),
             enabled: true,
             axiom: axiom.to_string(),
-            rules: rules.iter().map(|(head, r, w)| preset_rule(head, r, *w)).collect(),
+            rules: rules
+                .iter()
+                .map(|(head, r, w)| preset_rule(head, r, *w))
+                .collect(),
             iterations: *iterations,
             angle: g[0],
             angle_variation: g[1],
@@ -349,7 +520,11 @@ impl PlantSpecies {
             clumping: p[3],
             sway: p[4],
             upright: 0.6,
-            max_slope: if land.contains(&name) { LAND_SLOPE } else { 180.0 },
+            max_slope: if land.contains(&name) {
+                LAND_SLOPE
+            } else {
+                180.0
+            },
             zones: GRASS_ZONES,
             min_height: -NO_HEIGHT_LIMIT,
             max_height: NO_HEIGHT_LIMIT,
@@ -364,7 +539,10 @@ impl PlantSpecies {
     pub fn check(&self) -> Option<String> {
         static CHECKED: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
         let key = self.growth_key();
-        let mut map = CHECKED.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+        let mut map = CHECKED
+            .get_or_init(Default::default)
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if let Some(e) = map.get(&key) {
             return e.clone();
         }
@@ -378,7 +556,16 @@ impl PlantSpecies {
 
     /// The fields that shape the template (not placement or colors), as a cache key.
     fn growth_key(&self) -> String {
-        let rules: Vec<String> = self.rules.iter().map(|r| format!("{}({}):{}>{}:{}", r.symbol, r.params, r.condition, r.replacement, r.weight)).collect();
+        let rules: Vec<String> = self
+            .rules
+            .iter()
+            .map(|r| {
+                format!(
+                    "{}({}):{}>{}:{}",
+                    r.symbol, r.params, r.condition, r.replacement, r.weight
+                )
+            })
+            .collect();
         format!(
             "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
             self.axiom,
@@ -413,7 +600,10 @@ struct Rng(u64);
 
 impl Rng {
     fn next(&mut self) -> f64 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         let x = (((self.0 >> 18) ^ self.0) >> 27) as u32;
         let rot = (self.0 >> 59) as u32;
         x.rotate_right(rot) as f64 / 4_294_967_296.0
@@ -458,7 +648,9 @@ fn parse_modules(s: &str) -> Result<Vec<ModuleExpr>, String> {
             let mut parts = Vec::new();
             let mut k = j;
             loop {
-                let Some(&d) = chars.get(k) else { return Err(format!("'{c}(' is not closed")) };
+                let Some(&d) = chars.get(k) else {
+                    return Err(format!("'{c}(' is not closed"));
+                };
                 k += 1;
                 match d {
                     '(' => {
@@ -482,7 +674,10 @@ fn parse_modules(s: &str) -> Result<Vec<ModuleExpr>, String> {
                 parts.push(cur);
             }
             for part in parts {
-                args.push(crate::expr::Expr::parse(part.trim()).map_err(|e| format!("{c}({}): {e}", part.trim()))?);
+                args.push(
+                    crate::expr::Expr::parse(part.trim())
+                        .map_err(|e| format!("{c}({}): {e}", part.trim()))?,
+                );
             }
             i = k;
         }
@@ -493,7 +688,14 @@ fn parse_modules(s: &str) -> Result<Vec<ModuleExpr>, String> {
 
 /// Evaluates the arguments of `m` with `vars`.
 fn eval_module(m: &ModuleExpr, vars: &dyn Fn(&str) -> Option<f64>) -> Result<Module, String> {
-    let args = m.args.iter().map(|e| e.eval(vars, &|_| None).map_err(|err| format!("{}(…): {err}", m.sym))).collect::<Result<Vec<f64>, String>>()?;
+    let args = m
+        .args
+        .iter()
+        .map(|e| {
+            e.eval(vars, &|_| None)
+                .map_err(|err| format!("{}(…): {err}", m.sym))
+        })
+        .collect::<Result<Vec<f64>, String>>()?;
     Ok(Module { sym: m.sym, args })
 }
 
@@ -510,11 +712,28 @@ pub fn expand(species: &PlantSpecies) -> Result<Vec<Module>, String> {
     let mut by_symbol: HashMap<char, Vec<Rule>> = HashMap::new();
     for (k, r) in species.rules.iter().enumerate() {
         let name = format!("rule {} ({})", k + 1, r.symbol);
-        let condition = if r.condition.trim().is_empty() { None } else { Some(crate::expr::Expr::parse(r.condition.trim()).map_err(|e| format!("{name}, condition: {e}"))?) };
+        let condition = if r.condition.trim().is_empty() {
+            None
+        } else {
+            Some(
+                crate::expr::Expr::parse(r.condition.trim())
+                    .map_err(|e| format!("{name}, condition: {e}"))?,
+            )
+        };
         let replacement = parse_modules(&r.replacement).map_err(|e| format!("{name}: {e}"))?;
-        by_symbol.entry(r.symbol).or_default().push(Rule { params: r.param_names(), condition, replacement, weight: r.weight.max(0.0) });
+        by_symbol.entry(r.symbol).or_default().push(Rule {
+            params: r.param_names(),
+            condition,
+            replacement,
+            weight: r.weight.max(0.0),
+        });
     }
-    let mut s: Vec<Module> = parse_modules(&species.axiom).map_err(|e| format!("start: {e}"))?.iter().map(|m| eval_module(m, &|_| None)).collect::<Result<_, _>>().map_err(|e| format!("start: {e}"))?;
+    let mut s: Vec<Module> = parse_modules(&species.axiom)
+        .map_err(|e| format!("start: {e}"))?
+        .iter()
+        .map(|m| eval_module(m, &|_| None))
+        .collect::<Result<_, _>>()
+        .map_err(|e| format!("start: {e}"))?;
     for _ in 0..species.iterations.min(12) {
         let mut out = Vec::with_capacity(s.len() * 2);
         for m in &s {
@@ -527,7 +746,9 @@ pub fn expand(species: &PlantSpecies) -> Result<Vec<Module>, String> {
                 }
                 let vars = |n: &str| r.params.iter().position(|p| p == n).map(|i| m.args[i]);
                 if let Some(c) = &r.condition
-                    && c.eval(&vars, &|_| None).map_err(|e| format!("rule for {}, condition: {e}", m.sym))? == 0.0
+                    && c.eval(&vars, &|_| None)
+                        .map_err(|e| format!("rule for {}, condition: {e}", m.sym))?
+                        == 0.0
                 {
                     continue;
                 }
@@ -548,7 +769,9 @@ pub fn expand(species: &PlantSpecies) -> Result<Vec<Module>, String> {
                 }
                 let vars = |n: &str| chosen.params.iter().position(|p| p == n).map(|i| m.args[i]);
                 for r in &chosen.replacement {
-                    out.push(eval_module(r, &vars).map_err(|e| format!("rule for {}: {e}", m.sym))?);
+                    out.push(
+                        eval_module(r, &vars).map_err(|e| format!("rule for {}: {e}", m.sym))?,
+                    );
                 }
             }
             if out.len() > MAX_SYMBOLS {
@@ -617,7 +840,6 @@ pub const FAR_LEVELS: [f64; 4] = [1.5, 1.15, 0.85, 0.5];
 /// Full and far plants blend between 1 and this many times the far size.
 pub const FAR_BLEND: f64 = 1.5;
 
-
 /// A plant reduced to a coarse volume (the ray-marching kind of a game's impostor): the
 /// plant's distance sampled at the voxel centers (`dist`, template units; trilinear between
 /// them), thickened by one of the four `radius` values per sample, and the color code (leaf 1
@@ -640,7 +862,13 @@ impl FarVolume {
     fn bake(t: &PlantTemplate) -> FarVolume {
         let n = FAR_N;
         if t.segs.is_empty() {
-            return FarVolume { cell: [1.0; 3], radius: [0.0; 4], dist: vec![1.0e3; n * n * n], code: vec![0.0; n * n * n], ..FarVolume::default() };
+            return FarVolume {
+                cell: [1.0; 3],
+                radius: [0.0; 4],
+                dist: vec![1.0e3; n * n * n],
+                code: vec![0.0; n * n * n],
+                ..FarVolume::default()
+            };
         }
         let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
         for g in &t.segs {
@@ -657,7 +885,13 @@ impl FarVolume {
         let cell: [f64; 3] = std::array::from_fn(|a| ((hi[a] - lo[a]) / inner).max(1e-4));
         let lo: [f64; 3] = std::array::from_fn(|a| lo[a] - 2.0 * cell[a]);
         let small = cell[0].min(cell[1]).min(cell[2]);
-        let center = |v: usize| v3(lo[0] + (v % n) as f64 * cell[0], lo[1] + (v / n % n) as f64 * cell[1], lo[2] + (v / (n * n)) as f64 * cell[2]);
+        let center = |v: usize| {
+            v3(
+                lo[0] + (v % n) as f64 * cell[0],
+                lo[1] + (v / n % n) as f64 * cell[1],
+                lo[2] + (v / (n * n)) as f64 * cell[2],
+            )
+        };
         // Exact distances everywhere: a capped value would turn the whole box into surface once
         // the hit threshold (a pixel) exceeds the cap.
         use rayon::prelude::*;
@@ -665,7 +899,13 @@ impl FarVolume {
             .into_par_iter()
             .map(|v| {
                 let c = center(v);
-                t.distance(c, 1.0e9, 0.0).map_or((0.0, 0.0), |(dd, seg)| (dd as f32, if t.segs[seg].leaf { 1.0 } else { 0.0 } + (c.z / t.top).clamp(0.0, PLANT_HEIGHT_MAX) as f32))
+                t.distance(c, 1.0e9, 0.0).map_or((0.0, 0.0), |(dd, seg)| {
+                    (
+                        dd as f32,
+                        if t.segs[seg].leaf { 1.0 } else { 0.0 }
+                            + (c.z / t.top).clamp(0.0, PLANT_HEIGHT_MAX) as f32,
+                    )
+                })
             })
             .collect();
         let dist: Vec<f32> = samples.iter().map(|s| s.0).collect();
@@ -745,16 +985,34 @@ impl FarVolume {
                         next.push(w);
                     }
                 };
-                if i > 0 { visit(v - 1) }
-                if i + 1 < n { visit(v + 1) }
-                if j > 0 { visit(v - n) }
-                if j + 1 < n { visit(v + n) }
-                if k > 0 { visit(v - n * n) }
-                if k + 1 < n { visit(v + n * n) }
+                if i > 0 {
+                    visit(v - 1)
+                }
+                if i + 1 < n {
+                    visit(v + 1)
+                }
+                if j > 0 {
+                    visit(v - n)
+                }
+                if j + 1 < n {
+                    visit(v + n)
+                }
+                if k > 0 {
+                    visit(v - n * n)
+                }
+                if k + 1 < n {
+                    visit(v + n * n)
+                }
             }
             front = next;
         }
-        FarVolume { lo, cell, radius, dist, code }
+        FarVolume {
+            lo,
+            cell,
+            radius,
+            dist,
+            code,
+        }
     }
 
     /// Distance (template units) from `p` to the far form at `level` (march.wgsl
@@ -772,14 +1030,21 @@ impl FarVolume {
             f[a] = (c - self.lo[a]) / self.cell[a];
         }
         let d = self.trilinear(f) - self.radius[level];
-        if out > 0.0 { (out + d.max(0.0) * d.max(0.0)).sqrt() } else { d }
+        if out > 0.0 {
+            (out + d.max(0.0) * d.max(0.0)).sqrt()
+        } else {
+            d
+        }
     }
 
     /// Trilinear sampled distance at voxel coordinates `f` (inside the grid).
     fn trilinear(&self, f: [f64; 3]) -> f64 {
-        let i: [usize; 3] = std::array::from_fn(|a| (f[a].floor().max(0.0) as usize).min(FAR_N - 2));
+        let i: [usize; 3] =
+            std::array::from_fn(|a| (f[a].floor().max(0.0) as usize).min(FAR_N - 2));
         let t: [f64; 3] = std::array::from_fn(|a| (f[a] - i[a] as f64).clamp(0.0, 1.0));
-        let v = |di: usize, dj: usize, dk: usize| self.dist[Self::index(i[0] + di, i[1] + dj, i[2] + dk)] as f64;
+        let v = |di: usize, dj: usize, dk: usize| {
+            self.dist[Self::index(i[0] + di, i[1] + dj, i[2] + dk)] as f64
+        };
         let x00 = v(0, 0, 0) + (v(1, 0, 0) - v(0, 0, 0)) * t[0];
         let x10 = v(0, 1, 0) + (v(1, 1, 0) - v(0, 1, 0)) * t[0];
         let x01 = v(0, 0, 1) + (v(1, 0, 1) - v(0, 0, 1)) * t[0];
@@ -791,7 +1056,12 @@ impl FarVolume {
 
     /// Leaf and height (0..1) of the voxel nearest to `p`.
     pub fn code(&self, p: V3) -> (bool, f64) {
-        let ix: [usize; 3] = std::array::from_fn(|a| ((([p.x, p.y, p.z][a] - self.lo[a]) / self.cell[a]).round().max(0.0) as usize).min(FAR_N - 1));
+        let ix: [usize; 3] = std::array::from_fn(|a| {
+            ((([p.x, p.y, p.z][a] - self.lo[a]) / self.cell[a])
+                .round()
+                .max(0.0) as usize)
+                .min(FAR_N - 1)
+        });
         let c = self.code[Self::index(ix[0], ix[1], ix[2])] as f64;
         (c >= 1.0, c.fract())
     }
@@ -823,7 +1093,14 @@ pub fn draw(species: &PlantSpecies, s: &[Module]) -> Vec<PlantSeg> {
     let mut rng = Rng(species.seed as u64 * 0x2545_f491 + 3);
     let base = species.angle.to_radians();
     let vary = species.angle_variation.to_radians();
-    let mut t = Turtle { pos: V3::ZERO, h: v3(0.0, 0.0, 1.0), l: v3(-1.0, 0.0, 0.0), u: v3(0.0, -1.0, 0.0), len: 1.0, radius: species.thickness.max(0.0) };
+    let mut t = Turtle {
+        pos: V3::ZERO,
+        h: v3(0.0, 0.0, 1.0),
+        l: v3(-1.0, 0.0, 0.0),
+        u: v3(0.0, -1.0, 0.0),
+        len: 1.0,
+        radius: species.thickness.max(0.0),
+    };
     let mut stack: Vec<Turtle> = Vec::new();
     let mut segs = Vec::new();
     let up = v3(0.0, 0.0, 1.0);
@@ -841,7 +1118,14 @@ pub fn draw(species: &PlantSpecies, s: &[Module]) -> Vec<PlantSeg> {
                 if c == 'F' {
                     // Slight taper along every branch.
                     let rb = t.radius * 0.96;
-                    segs.push(PlantSeg { a: t.pos.to_f32(), b: end.to_f32(), ra: t.radius as f32, rb: rb as f32, side: [0.0; 3], leaf: false });
+                    segs.push(PlantSeg {
+                        a: t.pos.to_f32(),
+                        b: end.to_f32(),
+                        ra: t.radius as f32,
+                        rb: rb as f32,
+                        side: [0.0; 3],
+                        leaf: false,
+                    });
                     t.radius = rb;
                 }
                 t.pos = end;
@@ -896,7 +1180,14 @@ pub fn draw(species: &PlantSpecies, s: &[Module]) -> Vec<PlantSeg> {
                 if len > 0.0 {
                     let end = t.pos + t.h * len;
                     let half = len * species.leaf_width.max(0.0) * 0.5;
-                    segs.push(PlantSeg { a: t.pos.to_f32(), b: end.to_f32(), ra: half as f32, rb: (len * 0.01).max(t.radius * 0.2) as f32, side: t.l.normalize().to_f32(), leaf: true });
+                    segs.push(PlantSeg {
+                        a: t.pos.to_f32(),
+                        b: end.to_f32(),
+                        ra: half as f32,
+                        rb: (len * 0.01).max(t.radius * 0.2) as f32,
+                        side: t.l.normalize().to_f32(),
+                        leaf: true,
+                    });
                 }
             }
             _ => {}
@@ -914,10 +1205,19 @@ impl PlantTemplate {
         for s in &segs {
             for p in [s.a, s.b] {
                 top = top.max(p[2] as f64);
-                ext = ext.max((p[0] as f64).abs()).max((p[1] as f64).abs()).max((p[2] as f64).abs());
+                ext = ext
+                    .max((p[0] as f64).abs())
+                    .max((p[1] as f64).abs())
+                    .max((p[2] as f64).abs());
             }
         }
-        let scale = if top > ext * 0.05 { 1.0 / top } else if ext > 0.0 { 1.0 / ext } else { 1.0 };
+        let scale = if top > ext * 0.05 {
+            1.0 / top
+        } else if ext > 0.0 {
+            1.0 / ext
+        } else {
+            1.0
+        };
         for s in &mut segs {
             s.a = s.a.map(|v| v * scale as f32);
             s.b = s.b.map(|v| v * scale as f32);
@@ -935,7 +1235,15 @@ impl PlantTemplate {
         }
         let nodes = build_bvh(&mut segs);
         let norm = segs.iter().map(seg_norm).fold(1.0, f64::max);
-        let mut t = PlantTemplate { segs, nodes, radius, top: top.max(1e-3), extent: extent.max(1e-3), norm, far: FarVolume::default() };
+        let mut t = PlantTemplate {
+            segs,
+            nodes,
+            radius,
+            top: top.max(1e-3),
+            extent: extent.max(1e-3),
+            norm,
+            far: FarVolume::default(),
+        };
         t.far = FarVolume::bake(&t);
         t
     }
@@ -971,8 +1279,23 @@ impl PlantTemplate {
             let (l, r) = (n.start, n.start + 1);
             let (nl, nr) = (&self.nodes[l as usize], &self.nodes[r as usize]);
             // Thinner than the level of detail: as far as can be (never taken).
-            let (dl, dr) = (if nl.size < min_size { f64::MAX } else { box_d(nl) }, if nr.size < min_size { f64::MAX } else { box_d(nr) });
-            let (near, far) = if dl <= dr { ((l, dl), (r, dr)) } else { ((r, dr), (l, dl)) };
+            let (dl, dr) = (
+                if nl.size < min_size {
+                    f64::MAX
+                } else {
+                    box_d(nl)
+                },
+                if nr.size < min_size {
+                    f64::MAX
+                } else {
+                    box_d(nr)
+                },
+            );
+            let (near, far) = if dl <= dr {
+                ((l, dl), (r, dr))
+            } else {
+                ((r, dr), (l, dl))
+            };
             if far.1 < best.0 {
                 stack.push(far);
             }
@@ -999,7 +1322,11 @@ fn box_distance(p: V3, n: &PlantNode) -> f64 {
 /// change along it.
 fn seg_norm(s: &PlantSeg) -> f64 {
     let len = (f3(s.b) - f3(s.a)).length().max(1e-10);
-    let k = if s.leaf { 4.0 * s.ra as f64 / len } else { (s.ra as f64 - s.rb as f64) / len };
+    let k = if s.leaf {
+        4.0 * s.ra as f64 / len
+    } else {
+        (s.ra as f64 - s.rb as f64) / len
+    };
     (1.0 + k * k).sqrt()
 }
 
@@ -1040,7 +1367,10 @@ pub fn seg_size(s: &PlantSeg) -> f32 {
 /// Bounding box of a segment (with its radius or half width).
 fn seg_box(s: &PlantSeg) -> ([f32; 3], [f32; 3]) {
     let r = s.ra.max(s.rb);
-    (std::array::from_fn(|k| s.a[k].min(s.b[k]) - r), std::array::from_fn(|k| s.a[k].max(s.b[k]) + r))
+    (
+        std::array::from_fn(|k| s.a[k].min(s.b[k]) - r),
+        std::array::from_fn(|k| s.a[k].max(s.b[k]) + r),
+    )
 }
 
 /// Builds the BVH (median split along the longest centroid axis) and puts `segs` in leaf
@@ -1051,7 +1381,13 @@ fn build_bvh(segs: &mut [PlantSeg]) -> Vec<PlantNode> {
         return nodes;
     }
     let centroid = |s: &PlantSeg| -> [f32; 3] { std::array::from_fn(|k| (s.a[k] + s.b[k]) * 0.5) };
-    nodes.push(PlantNode { lo: [0.0; 3], hi: [0.0; 3], start: 0, count: 0, size: 0.0 });
+    nodes.push(PlantNode {
+        lo: [0.0; 3],
+        hi: [0.0; 3],
+        start: 0,
+        count: 0,
+        size: 0.0,
+    });
     let mut stack = vec![(0usize, 0usize, segs.len())];
     while let Some((ni, s, e)) = stack.pop() {
         let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
@@ -1070,14 +1406,22 @@ fn build_bvh(segs: &mut [PlantSeg]) -> Vec<PlantNode> {
         nodes[ni].lo = lo;
         nodes[ni].hi = hi;
         let ext = [0, 1, 2].map(|k| chi[k] - clo[k]);
-        let axis = if ext[0] >= ext[1] && ext[0] >= ext[2] { 0 } else if ext[1] >= ext[2] { 1 } else { 2 };
+        let axis = if ext[0] >= ext[1] && ext[0] >= ext[2] {
+            0
+        } else if ext[1] >= ext[2] {
+            1
+        } else {
+            2
+        };
         if e - s <= LEAF_SIZE || ext[axis] <= 0.0 {
             nodes[ni].start = s as u32;
             nodes[ni].count = (e - s) as u32;
             continue;
         }
         let mid = (s + e) / 2;
-        segs[s..e].select_nth_unstable_by(mid - s, |a, b| centroid(a)[axis].total_cmp(&centroid(b)[axis]));
+        segs[s..e].select_nth_unstable_by(mid - s, |a, b| {
+            centroid(a)[axis].total_cmp(&centroid(b)[axis])
+        });
         let l = nodes.len();
         nodes.push(nodes[ni]);
         nodes.push(nodes[ni]);
@@ -1179,7 +1523,11 @@ impl PlacedSpecies {
             zones: s.zones,
             min_height: s.min_height,
             max_height: s.max_height,
-            max_slope: if s.max_slope >= 89.0 { 1.0e9 } else { s.max_slope.max(0.0).to_radians().tan() },
+            max_slope: if s.max_slope >= 89.0 {
+                1.0e9
+            } else {
+                s.max_slope.max(0.0).to_radians().tan()
+            },
             branch_colors: s.branch_colors,
             leaf_colors: s.leaf_colors,
             template,
@@ -1224,22 +1572,35 @@ pub struct RootCache {
 impl RootCache {
     fn at(&self, i: i32, j: i32) -> Option<f32> {
         let (x, y) = (i.wrapping_sub(self.i0), j.wrapping_sub(self.j0));
-        (x >= 0 && y >= 0 && (x as usize) < self.n && (y as usize) < self.n).then(|| self.gz[y as usize * self.n + x as usize])
+        (x >= 0 && y >= 0 && (x as usize) < self.n && (y as usize) < self.n)
+            .then(|| self.gz[y as usize * self.n + x as usize])
     }
 
     /// Bakes the cells from (`i0`, `j0`) of species `s` on the landscape `a`.
-    fn bake(s: &PlacedSpecies, a: &[f64; 16], zone_size: f64, i0: i32, j0: i32, n: usize) -> RootCache {
+    fn bake(
+        s: &PlacedSpecies,
+        a: &[f64; 16],
+        zone_size: f64,
+        i0: i32,
+        j0: i32,
+        n: usize,
+    ) -> RootCache {
         use rayon::prelude::*;
         let c = s.cell;
         let gz: Vec<f32> = (0..n * n)
             .into_par_iter()
             .map(|v| {
                 let (i, j) = (i0 + (v % n) as i32, j0 + (v / n) as i32);
-                let h = |m: i32| crate::render::hash3(i.wrapping_add(m.wrapping_mul(613)), j, s.salt) as f64;
+                let h = |m: i32| {
+                    crate::render::hash3(i.wrapping_add(m.wrapping_mul(613)), j, s.salt) as f64
+                };
                 if h(0) >= s.share {
                     return NO_ROOT;
                 }
-                let (rx, ry) = ((i as f64 + 0.25 + 0.5 * h(2)) * c, (j as f64 + 0.25 + 0.5 * h(3)) * c);
+                let (rx, ry) = (
+                    (i as f64 + 0.25 + 0.5 * h(2)) * c,
+                    (j as f64 + 0.25 + 0.5 * h(3)) * c,
+                );
                 land_root(s, a, rx, ry, zone_size).map_or(NO_ROOT, |g| g as f32)
             })
             .collect();
@@ -1268,14 +1629,21 @@ mod root_bakes {
 
     pub(super) fn bakes() -> &'static Bakes {
         static B: OnceLock<Bakes> = OnceLock::new();
-        B.get_or_init(|| Bakes { map: Mutex::new(HashMap::new()), done: std::sync::Condvar::new(), clock: AtomicU64::new(0) })
+        B.get_or_init(|| Bakes {
+            map: Mutex::new(HashMap::new()),
+            done: std::sync::Condvar::new(),
+            clock: AtomicU64::new(0),
+        })
     }
 
     /// Caches kept (several species and camera positions).
     const KEEP: usize = 16;
 
     /// The cache for `key`, or None while it bakes (starting the bake on a thread).
-    pub(super) fn request(key: u64, bake: impl FnOnce() -> RootCache + Send + 'static) -> Option<Arc<RootCache>> {
+    pub(super) fn request(
+        key: u64,
+        bake: impl FnOnce() -> RootCache + Send + 'static,
+    ) -> Option<Arc<RootCache>> {
         let b = bakes();
         let mut map = b.map.lock().unwrap_or_else(|e| e.into_inner());
         let now = b.clock.fetch_add(1, Ordering::Relaxed);
@@ -1287,30 +1655,43 @@ mod root_bakes {
             };
         }
         while map.len() >= KEEP {
-            let Some(old) = map.iter().filter(|(_, (_, e))| matches!(e, Entry::Ready(_))).min_by_key(|(_, (t, _))| *t).map(|(k, _)| *k) else { break };
+            let Some(old) = map
+                .iter()
+                .filter(|(_, (_, e))| matches!(e, Entry::Ready(_)))
+                .min_by_key(|(_, (t, _))| *t)
+                .map(|(k, _)| *k)
+            else {
+                break;
+            };
             map.remove(&old);
         }
         map.insert(key, (now, Entry::Baking));
         drop(map);
-        let spawned = std::thread::Builder::new().name("rmb-root-cache".into()).spawn(move || {
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(bake)).ok();
-            let b = bakes();
-            let mut map = b.map.lock().unwrap_or_else(|e| e.into_inner());
-            match r {
-                Some(r) => {
-                    let t = b.clock.fetch_add(1, Ordering::Relaxed);
-                    map.insert(key, (t, Entry::Ready(Arc::new(r))));
+        let spawned = std::thread::Builder::new()
+            .name("rmb-root-cache".into())
+            .spawn(move || {
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(bake)).ok();
+                let b = bakes();
+                let mut map = b.map.lock().unwrap_or_else(|e| e.into_inner());
+                match r {
+                    Some(r) => {
+                        let t = b.clock.fetch_add(1, Ordering::Relaxed);
+                        map.insert(key, (t, Entry::Ready(Arc::new(r))));
+                    }
+                    None => {
+                        map.remove(&key);
+                    }
                 }
-                None => {
-                    map.remove(&key);
-                }
-            }
-            drop(map);
-            GENERATION.fetch_add(1, Ordering::Relaxed);
-            b.done.notify_all();
-        });
+                drop(map);
+                GENERATION.fetch_add(1, Ordering::Relaxed);
+                b.done.notify_all();
+            });
         if spawned.is_err() {
-            bakes().map.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
+            bakes()
+                .map
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&key);
         }
         None
     }
@@ -1374,7 +1755,10 @@ impl PlantHit {
     /// stays below `PLANT_HEIGHT_MAX`: in f32 near 1e5 a value closer to the next integer rounds
     /// up to it (the GPU then decoded the next species).
     pub fn color_value(&self, object: usize) -> f64 {
-        PLANT_COLOR + 2.0 * (object * MAX_SPECIES + self.species) as f64 + if self.leaf { 1.0 } else { 0.0 } + self.height.clamp(0.0, PLANT_HEIGHT_MAX)
+        PLANT_COLOR
+            + 2.0 * (object * MAX_SPECIES + self.species) as f64
+            + if self.leaf { 1.0 } else { 0.0 }
+            + self.height.clamp(0.0, PLANT_HEIGHT_MAX)
     }
 }
 
@@ -1382,7 +1766,12 @@ impl PlantHit {
 pub fn decode_color(v: f64) -> (usize, usize, bool, f64) {
     let x = v - PLANT_COLOR;
     let k = x.floor().max(0.0) as usize;
-    (k / 2 / MAX_SPECIES, (k / 2) % MAX_SPECIES, k % 2 == 1, x - k as f64)
+    (
+        k / 2 / MAX_SPECIES,
+        (k / 2) % MAX_SPECIES,
+        k % 2 == 1,
+        x - k as f64,
+    )
 }
 
 impl PlantField {
@@ -1393,10 +1782,31 @@ impl PlantField {
 
     /// The enabled species on the ground of primitive `kind` (seabed or landscape), with the
     /// landscape's zone pattern size and the sway phase.
-    pub fn on(species: &[PlantSpecies], kind: u32, zone_size: f64, phase: f64) -> Option<PlantField> {
-        let list: Vec<PlacedSpecies> = species.iter().filter(|s| s.enabled && s.density > 0.0 && s.height > 0.0).take(MAX_SPECIES).enumerate().map(|(i, s)| PlacedSpecies::new(s, i)).collect();
-        let field = PlantField { species: list, kind, zone_size, phase, roots: None };
-        field.species.iter().any(|s| !s.template.segs.is_empty()).then_some(field)
+    pub fn on(
+        species: &[PlantSpecies],
+        kind: u32,
+        zone_size: f64,
+        phase: f64,
+    ) -> Option<PlantField> {
+        let list: Vec<PlacedSpecies> = species
+            .iter()
+            .filter(|s| s.enabled && s.density > 0.0 && s.height > 0.0)
+            .take(MAX_SPECIES)
+            .enumerate()
+            .map(|(i, s)| PlacedSpecies::new(s, i))
+            .collect();
+        let field = PlantField {
+            species: list,
+            kind,
+            zone_size,
+            phase,
+            roots: None,
+        };
+        field
+            .species
+            .iter()
+            .any(|s| !s.template.segs.is_empty())
+            .then_some(field)
     }
 
     /// Landscapes (`a`: the final parameters, sea level included): asks for the root caches
@@ -1411,24 +1821,41 @@ impl PlantField {
         let mut list = Vec::new();
         for s in &self.species {
             let c = s.cell;
-            let snap = |x: f64| ((x / c).floor() as i32).div_euclid(step) * step - (n as i32) / 2 + step / 2;
+            let snap = |x: f64| {
+                ((x / c).floor() as i32).div_euclid(step) * step - (n as i32) / 2 + step / 2
+            };
             let (i0, j0) = (snap(cam.x), snap(cam.y));
             use std::hash::{Hash, Hasher};
             let mut hs = std::collections::hash_map::DefaultHasher::new();
-            for v in a.iter().chain([&c, &s.share, &s.min_height, &s.max_height, &s.max_slope, &self.zone_size]) {
+            for v in a.iter().chain([
+                &c,
+                &s.share,
+                &s.min_height,
+                &s.max_height,
+                &s.max_slope,
+                &self.zone_size,
+            ]) {
                 v.to_bits().hash(&mut hs);
             }
             (s.salt, s.zones, i0, j0, n).hash(&mut hs);
             let (sc, a2, zone) = (s.clone(), *a, self.zone_size);
-            list.push(root_bakes::request(hs.finish(), move || RootCache::bake(&sc, &a2, zone, i0, j0, n)));
+            list.push(root_bakes::request(hs.finish(), move || {
+                RootCache::bake(&sc, &a2, zone, i0, j0, n)
+            }));
         }
         self.roots = Some(list);
     }
 
     /// The color of a species' branches or leaves at `height` (0 root .. 1 top).
     pub fn color(&self, species: usize, leaf: bool, height: f64) -> [f64; 3] {
-        let Some(s) = self.species.get(species) else { return [0.5; 3] };
-        let c = if leaf { &s.leaf_colors } else { &s.branch_colors };
+        let Some(s) = self.species.get(species) else {
+            return [0.5; 3];
+        };
+        let c = if leaf {
+            &s.leaf_colors
+        } else {
+            &s.branch_colors
+        };
         [0, 1, 2].map(|i| c[0][i] as f64 + (c[1][i] as f64 - c[0][i] as f64) * height)
     }
 
@@ -1442,16 +1869,47 @@ impl PlantField {
     /// nearest surface).
     /// `min_size`: level of detail, the thinnest branch drawn (local units; 0 all).
     /// `far_size`: plants shorter than this (local units) take their far volume (0: never).
-    pub fn nearest(&self, a: &[f64; 16], q: V3, phase: f64, limit: f64, min_size: f64, far_size: f64) -> Option<PlantHit> {
+    pub fn nearest(
+        &self,
+        a: &[f64; 16],
+        q: V3,
+        phase: f64,
+        limit: f64,
+        min_size: f64,
+        far_size: f64,
+    ) -> Option<PlantHit> {
         let level = ((sample_u() * FAR_LEVELS.len() as f64) as usize).min(FAR_LEVELS.len() - 1);
-        let mut best = PlantHit { d: limit, species: 0, leaf: false, height: 0.0 };
+        let mut best = PlantHit {
+            d: limit,
+            species: 0,
+            leaf: false,
+            height: 0.0,
+        };
         let land = self.kind == crate::compose::LANDSCAPE_KIND;
-        let (steep, land_top) = if land { crate::landscape::bounds(a) } else { (0.0, 0.0) };
-        let ground_top = if land { land_top } else { a[0].abs() + a[2].abs() };
+        let (steep, land_top) = if land {
+            crate::landscape::bounds(a)
+        } else {
+            (0.0, 0.0)
+        };
+        let ground_top = if land {
+            land_top
+        } else {
+            a[0].abs() + a[2].abs()
+        };
         // On land the highest ground within `r` sideways: the height below the point plus the
         // steepest slope times `r` (the highest peak alone never culls anything on hills).
-        let hq = if land { crate::landscape::landscape_height(a, q.x, q.y) } else { 0.0 };
-        let top_at = |r: f64| if land { ground_top.min(hq + steep * r) } else { ground_top };
+        let hq = if land {
+            crate::landscape::landscape_height(a, q.x, q.y)
+        } else {
+            0.0
+        };
+        let top_at = |r: f64| {
+            if land {
+                ground_top.min(hq + steep * r)
+            } else {
+                ground_top
+            }
+        };
         for (k, s) in self.species.iter().enumerate() {
             let t = &s.template;
             if t.segs.is_empty() {
@@ -1466,10 +1924,18 @@ impl PlantField {
             }
             let c = s.cell;
             let (ci, cj) = ((q.x / c).floor() as i32, (q.y / c).floor() as i32);
-            let edge = (q.x - (ci - 2) as f64 * c).min((ci + 3) as f64 * c - q.x).min(q.y - (cj - 2) as f64 * c).min((cj + 3) as f64 * c - q.y);
+            let edge = (q.x - (ci - 2) as f64 * c)
+                .min((ci + 3) as f64 * c - q.x)
+                .min(q.y - (cj - 2) as f64 * c)
+                .min((cj + 3) as f64 * c - q.y);
             let far = (edge - 0.2 * c).max(above);
             if far < best.d {
-                best = PlantHit { d: far, species: k, leaf: false, height: 0.0 };
+                best = PlantHit {
+                    d: far,
+                    species: k,
+                    leaf: false,
+                    height: 0.0,
+                };
             }
             // Above every plant of the 5 x 5 cells (their roots are within 3.6 cells).
             if q.z - top_at(3.6 * c) - s.height * t.top >= best.d {
@@ -1481,21 +1947,45 @@ impl PlantField {
                 let (i, j) = (ci + di, cj + dj);
                 // Roots stay in the middle half of their cell: skip cells too far to beat the
                 // best before any hashing (nearest cells first, so the best shrinks early).
-                let (ox, oy) = ((q.x - (i as f64 + 0.5) * c).abs(), (q.y - (j as f64 + 0.5) * c).abs());
+                let (ox, oy) = (
+                    (q.x - (i as f64 + 0.5) * c).abs(),
+                    (q.y - (j as f64 + 0.5) * c).abs(),
+                );
                 let gx = (ox - 0.25 * c).max(0.0);
                 let gy = (oy - 0.25 * c).max(0.0);
-                let up = q.z - top_at(((ox + 0.25 * c).powi(2) + (oy + 0.25 * c).powi(2)).sqrt()) - s.height * t.top;
+                let up = q.z
+                    - top_at(((ox + 0.25 * c).powi(2) + (oy + 0.25 * c).powi(2)).sqrt())
+                    - s.height * t.top;
                 if ((gx * gx + gy * gy).sqrt() - reach_max).max(up) >= best.d {
                     continue;
                 }
-                let h = |m: i32| crate::render::hash3(i.wrapping_add(m.wrapping_mul(613)), j, s.salt) as f64;
+                let h = |m: i32| {
+                    crate::render::hash3(i.wrapping_add(m.wrapping_mul(613)), j, s.salt) as f64
+                };
                 // The patches only thin the plants out: test the share first (cheap).
                 let h0 = h(0);
-                if h0 >= s.share || (s.clumping > 0.0 && h0 >= s.share * (1.0 + ((2.5 * crate::compose::water_noise(i as f64 * c / 1.5 + 3.7, j as f64 * c / 1.5 + 9.1) - 1.0).clamp(0.0, 1.0) - 1.0) * s.clumping)) {
+                if h0 >= s.share
+                    || (s.clumping > 0.0
+                        && h0
+                            >= s.share
+                                * (1.0
+                                    + ((2.5
+                                        * crate::compose::water_noise(
+                                            i as f64 * c / 1.5 + 3.7,
+                                            j as f64 * c / 1.5 + 9.1,
+                                        )
+                                        - 1.0)
+                                        .clamp(0.0, 1.0)
+                                        - 1.0)
+                                        * s.clumping))
+                {
                     continue;
                 }
                 let size = s.height * (1.0 - s.variation * h(1));
-                let (rx, ry) = ((i as f64 + 0.25 + 0.5 * h(2)) * c, (j as f64 + 0.25 + 0.5 * h(3)) * c);
+                let (rx, ry) = (
+                    (i as f64 + 0.25 + 0.5 * h(2)) * c,
+                    (j as f64 + 0.25 + 0.5 * h(3)) * c,
+                );
                 let (dx, dy) = (q.x - rx, q.y - ry);
                 // Too far sideways to beat the best.
                 let reach = size * (t.radius + PLANT_SWAY * s.sway * t.top * t.top);
@@ -1505,7 +1995,12 @@ impl PlantField {
                 }
                 let gz = if land {
                     // The root cache near the camera, else the ground and the filters here.
-                    let cached = self.roots.as_ref().and_then(|r| r.get(k)).and_then(|r| r.as_ref()).and_then(|r| r.at(i, j));
+                    let cached = self
+                        .roots
+                        .as_ref()
+                        .and_then(|r| r.get(k))
+                        .and_then(|r| r.as_ref())
+                        .and_then(|r| r.at(i, j));
                     let gz = match cached {
                         Some(v) => v as f64,
                         None => match land_root(s, a, rx, ry, self.zone_size) {
@@ -1521,22 +2016,38 @@ impl PlantField {
                     crate::compose::seabed_height(a, rx, ry)
                 };
                 let (sn, cs) = (h(4) * std::f64::consts::TAU).sin_cos();
-                let mut p = v3((dx * cs + dy * sn) / size, (dy * cs - dx * sn) / size, (q.z - gz) / size);
+                let mut p = v3(
+                    (dx * cs + dy * sn) / size,
+                    (dy * cs - dx * sn) / size,
+                    (q.z - gz) / size,
+                );
                 let z = p.z.clamp(0.0, t.top);
-                p.x -= PLANT_SWAY * s.sway * z * z * (phase + h(5) * std::f64::consts::TAU - 2.0 * z).sin();
+                p.x -= PLANT_SWAY
+                    * s.sway
+                    * z
+                    * z
+                    * (phase + h(5) * std::f64::consts::TAU - 2.0 * z).sin();
                 // The sway's warp stretches distances by at most 1 + its rate along the height
                 // (growing with the height): the rate at the highest point a nearer result
                 // can reach (most steps happen low, near the ground).
                 let zt = (p.z + best.d / size).clamp(0.0, t.top);
                 let warp = 1.0 + PLANT_SWAY * s.sway * (2.0 * zt + 2.0 * zt * zt);
                 // Far away: the coarse volume, blended with the full plant above the far size.
-                let r = if far_size > 0.0 { size * t.top / far_size } else { FAR_BLEND };
+                let r = if far_size > 0.0 {
+                    size * t.top / far_size
+                } else {
+                    FAR_BLEND
+                };
                 let mut full = None;
                 if r > 1.0 {
                     let lim = best.d / size * warp;
-                    full = Some(t.distance(p, lim, min_size / size).map_or((lim, None), |(d, seg)| (d, Some(seg))));
+                    full = Some(
+                        t.distance(p, lim, min_size / size)
+                            .map_or((lim, None), |(d, seg)| (d, Some(seg))),
+                    );
                 }
-                let (mut d, mut leaf, mut height) = (f64::MAX, false, (p.z / t.top).clamp(0.0, 1.0));
+                let (mut d, mut leaf, mut height) =
+                    (f64::MAX, false, (p.z / t.top).clamp(0.0, 1.0));
                 if let Some((df, seg)) = full {
                     d = df;
                     if let Some(seg) = seg {
@@ -1546,7 +2057,11 @@ impl PlantField {
                 if r < FAR_BLEND {
                     let df = t.far.distance(p, level);
                     let w = ((r - 1.0) / (FAR_BLEND - 1.0)).clamp(0.0, 1.0);
-                    let dm = if full.is_some() { df + (d - df) * w } else { df };
+                    let dm = if full.is_some() {
+                        df + (d - df) * w
+                    } else {
+                        df
+                    };
                     if full.is_none() || df < d {
                         (leaf, height) = t.far.code(p);
                     }
@@ -1557,7 +2072,12 @@ impl PlantField {
                 }
                 let d = d * size / warp;
                 if d < best.d {
-                    best = PlantHit { d, species: k, leaf, height };
+                    best = PlantHit {
+                        d,
+                        species: k,
+                        leaf,
+                        height,
+                    };
                 }
             }
         }
@@ -1575,7 +2095,11 @@ mod tests {
             let t = PlantTemplate::grow(&PlantSpecies::preset(name).unwrap());
             let f = &t.far;
             // Nested forms: the loosest is the thickest.
-            assert!(f.radius.windows(2).all(|w| w[0] >= w[1]), "{name}: {:?}", f.radius);
+            assert!(
+                f.radius.windows(2).all(|w| w[0] >= w[1]),
+                "{name}: {:?}",
+                f.radius
+            );
             // The loosest form holds about as much as the plant (thin parts cannot get thinner
             // than the voxels), and nothing far from it.
             let (mut far_in, mut plant_in, mut tot) = (0, 0, 0);
@@ -1583,7 +2107,9 @@ mod tests {
             for a in 0..30 {
                 for b in 0..30 {
                     for c in 0..30 {
-                        let at = |k: usize, i: usize| f.lo[k] + (i as f64 + 0.5) / 30.0 * span * f.cell[k];
+                        let at = |k: usize, i: usize| {
+                            f.lo[k] + (i as f64 + 0.5) / 30.0 * span * f.cell[k]
+                        };
                         let p = v3(at(0, a), at(1, b), at(2, c));
                         tot += 1;
                         far_in += (f.distance(p, 0) < 0.0) as usize;
@@ -1591,7 +2117,10 @@ mod tests {
                     }
                 }
             }
-            assert!(far_in > 0 && (far_in as f64) < 0.05 * tot as f64, "{name}: far {far_in}, plant {plant_in} of {tot}");
+            assert!(
+                far_in > 0 && (far_in as f64) < 0.05 * tot as f64,
+                "{name}: far {far_in}, plant {plant_in} of {tot}"
+            );
             // Outside the box: at least the distance to it.
             let out = v3(f.lo[0] - 1.0, 0.0, 0.5);
             assert!(f.distance(out, 0) >= 1.0 - 1e-9, "{name}");
@@ -1603,13 +2132,29 @@ mod tests {
         for name in PlantSpecies::preset_names() {
             let s = PlantSpecies::preset(name).unwrap();
             let t = PlantTemplate::grow(&s);
-            assert!(t.segs.len() > 10 && t.segs.len() <= MAX_SEGMENTS, "{name}: {} segments", t.segs.len());
+            assert!(
+                t.segs.len() > 10 && t.segs.len() <= MAX_SEGMENTS,
+                "{name}: {} segments",
+                t.segs.len()
+            );
             assert!(t.top >= 1.0 && t.top < 1.3, "{name}: top {}", t.top);
-            assert!(t.radius > 0.05 && t.radius < 3.0, "{name}: radius {}", t.radius);
+            assert!(
+                t.radius > 0.05 && t.radius < 3.0,
+                "{name}: radius {}",
+                t.radius
+            );
             // The BVH finds what a brute-force search finds.
             for i in 0..200 {
-                let p = v3((i as f64 * 0.618) % 1.0 - 0.5, (i as f64 * 0.755) % 1.0 - 0.5, (i as f64 * 0.569) % 1.0 * 1.2);
-                let brute = t.segs.iter().map(|sg| seg_distance(sg, p)).fold(f64::INFINITY, f64::min);
+                let p = v3(
+                    (i as f64 * 0.618) % 1.0 - 0.5,
+                    (i as f64 * 0.755) % 1.0 - 0.5,
+                    (i as f64 * 0.569) % 1.0 * 1.2,
+                );
+                let brute = t
+                    .segs
+                    .iter()
+                    .map(|sg| seg_distance(sg, p))
+                    .fold(f64::INFINITY, f64::min);
                 let found = t.distance(p, 1e9, 0.0).map_or(f64::INFINITY, |h| h.0);
                 assert!((brute - found).abs() < 1e-9, "{name}: {brute} vs {found}");
             }
@@ -1618,7 +2163,12 @@ mod tests {
 
     #[test]
     fn rules_rewrite_by_weight_and_the_turtle_branches() {
-        let mut s = PlantSpecies { axiom: "A".into(), rules: vec![PlantRule::new('A', "F[+A][-A]", 1.0)], iterations: 3, ..PlantSpecies::default() };
+        let mut s = PlantSpecies {
+            axiom: "A".into(),
+            rules: vec![PlantRule::new('A', "F[+A][-A]", 1.0)],
+            iterations: 3,
+            ..PlantSpecies::default()
+        };
         let e = expand(&s).unwrap();
         let count = |e: &[Module], c: char| e.iter().filter(|m| m.sym == c).count();
         assert_eq!(count(&e, 'F'), 7);
@@ -1636,13 +2186,25 @@ mod tests {
         let leaf = draw(&s, &e).into_iter().find(|g| g.leaf).unwrap();
         let mid = (f3(leaf.a) + f3(leaf.b)) * 0.5;
         assert!(seg_distance(&leaf, mid + f3(leaf.side) * (leaf.ra as f64 * 0.9)) < 0.0);
-        assert!(seg_distance(&leaf, mid + f3(leaf.side).cross((f3(leaf.b) - f3(leaf.a)).normalize()) * (leaf.ra as f64 * 0.9)) > 0.0);
+        assert!(
+            seg_distance(
+                &leaf,
+                mid + f3(leaf.side).cross((f3(leaf.b) - f3(leaf.a)).normalize())
+                    * (leaf.ra as f64 * 0.9)
+            ) > 0.0
+        );
     }
 
     #[test]
     fn classic_presets_grow_as_before() {
         // Fingerprints of the drawn segments before parametric L-systems (examples/plant_fingerprint).
-        let want = [("Kelp", 31, 0x18ac124102f694d7u64), ("Sea fan", 256, 0xaebc9682f02c5ada), ("Staghorn coral", 357, 0xcf9d80d70fbb7c21), ("Algae tuft", 23, 0x950736c0f2cbccfe), ("Fern weed", 44, 0x4e3eaf6fb2463595)];
+        let want = [
+            ("Kelp", 31, 0x18ac124102f694d7u64),
+            ("Sea fan", 256, 0xaebc9682f02c5ada),
+            ("Staghorn coral", 357, 0xcf9d80d70fbb7c21),
+            ("Algae tuft", 23, 0x950736c0f2cbccfe),
+            ("Fern weed", 44, 0x4e3eaf6fb2463595),
+        ];
         for (name, n, fp) in want {
             let t = PlantTemplate::grow(&PlantSpecies::preset(name).unwrap());
             let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -1666,10 +2228,18 @@ mod tests {
         for i in 0..200 {
             let f = |a: f64| (i as f64 * a) % 1.0 * 2.0 - 1.0;
             let p = v3(f(0.618) * 0.4, f(0.755) * 0.4, (f(0.57) + 1.0) * 0.5);
-            let want = t.segs.iter().filter(|g| seg_size(g) as f64 >= cut).map(|g| seg_distance(g, p)).fold(f64::MAX, f64::min);
+            let want = t
+                .segs
+                .iter()
+                .filter(|g| seg_size(g) as f64 >= cut)
+                .map(|g| seg_distance(g, p))
+                .fold(f64::MAX, f64::min);
             let got = t.distance(p, 1e9, cut).map_or(f64::MAX, |h| h.0);
             assert!((want - got).abs() < 1e-9, "{want} {got}");
-            assert_eq!(t.distance(p, 1e9, 0.0).map(|h| h.0), t.distance(p, 1e9, -1.0).map(|h| h.0));
+            assert_eq!(
+                t.distance(p, 1e9, 0.0).map(|h| h.0),
+                t.distance(p, 1e9, -1.0).map(|h| h.0)
+            );
         }
         assert!(t.distance(v3(0.0, 0.0, 0.5), 1e9, thick * 2.0).is_none());
     }
@@ -1680,17 +2250,37 @@ mod tests {
         let s = PlantSpecies {
             axiom: "A(1)".into(),
             rules: vec![
-                PlantRule { symbol: 'A', params: "l".into(), condition: "l > 0.3".into(), replacement: "F(l)[+(40)A(l*0.5)]A(l * 0.5)".into(), weight: 1.0 },
-                PlantRule { symbol: 'A', params: "l".into(), condition: "l <= 0.3".into(), replacement: "L(l)".into(), weight: 1.0 },
+                PlantRule {
+                    symbol: 'A',
+                    params: "l".into(),
+                    condition: "l > 0.3".into(),
+                    replacement: "F(l)[+(40)A(l*0.5)]A(l * 0.5)".into(),
+                    weight: 1.0,
+                },
+                PlantRule {
+                    symbol: 'A',
+                    params: "l".into(),
+                    condition: "l <= 0.3".into(),
+                    replacement: "L(l)".into(),
+                    weight: 1.0,
+                },
             ],
             iterations: 4,
             angle_variation: 0.0,
             ..PlantSpecies::default()
         };
         let e = expand(&s).unwrap();
-        let f: Vec<f64> = e.iter().filter(|m| m.sym == 'F').map(|m| m.args[0]).collect();
+        let f: Vec<f64> = e
+            .iter()
+            .filter(|m| m.sym == 'F')
+            .map(|m| m.args[0])
+            .collect();
         assert_eq!(f, vec![1.0, 0.5, 0.5]);
-        assert!(e.iter().filter(|m| m.sym == 'L').all(|m| m.args == vec![0.25]));
+        assert!(
+            e.iter()
+                .filter(|m| m.sym == 'L')
+                .all(|m| m.args == vec![0.25])
+        );
         assert_eq!(e.iter().filter(|m| m.sym == 'L').count(), 4);
         // The turtle takes the arguments: segment lengths and the turn angle.
         let segs = draw(&s, &e);
@@ -1709,23 +2299,41 @@ mod tests {
     #[test]
     fn placed_plants_stay_a_distance_bound() {
         let a = crate::compose::Primitive::seabed().params();
-        let species: Vec<PlantSpecies> = PlantSpecies::preset_names().iter().map(|n| PlantSpecies::preset(n).unwrap()).collect();
+        let species: Vec<PlantSpecies> = PlantSpecies::preset_names()
+            .iter()
+            .map(|n| PlantSpecies::preset(n).unwrap())
+            .collect();
         let field = PlantField::new(&species).unwrap();
         let mut checked = 0;
         for i in 0..4000 {
-            let (x, y) = ((i as f64 * 0.6180339) % 1.0 * 4.0, (i as f64 * 0.7548776) % 1.0 * 4.0);
+            let (x, y) = (
+                (i as f64 * 0.6180339) % 1.0 * 4.0,
+                (i as f64 * 0.7548776) % 1.0 * 4.0,
+            );
             let z = crate::compose::seabed_height(&a, x, y) + ((i as f64 * 0.5698403) % 1.0) * 1.0;
             let p = v3(x, y, z);
-            let Some(h) = field.nearest(&a, p, 1.3, 1e9, 0.0, 0.0) else { continue };
+            let Some(h) = field.nearest(&a, p, 1.3, 1e9, 0.0, 0.0) else {
+                continue;
+            };
             if h.d <= 1e-4 {
                 continue;
             }
             checked += 1;
             for k in 0..26 {
-                let dir = v3(((k % 3) as f64) - 1.0, ((k / 3 % 3) as f64) - 1.0, ((k / 9) as f64) - 1.0 + if k == 13 { 1.0 } else { 0.0 });
+                let dir = v3(
+                    ((k % 3) as f64) - 1.0,
+                    ((k / 3 % 3) as f64) - 1.0,
+                    ((k / 9) as f64) - 1.0 + if k == 13 { 1.0 } else { 0.0 },
+                );
                 let q = p + dir.normalize() * (h.d * 0.98);
-                let inside = field.nearest(&a, q, 1.3, 1e9, 0.0, 0.0).is_some_and(|g| g.d < -1e-9);
-                assert!(!inside, "bound {} at {p:?} reaches into a plant at {q:?}", h.d);
+                let inside = field
+                    .nearest(&a, q, 1.3, 1e9, 0.0, 0.0)
+                    .is_some_and(|g| g.d < -1e-9);
+                assert!(
+                    !inside,
+                    "bound {} at {p:?} reaches into a plant at {q:?}",
+                    h.d
+                );
             }
         }
         assert!(checked > 1000, "{checked}");

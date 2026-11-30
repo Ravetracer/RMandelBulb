@@ -87,7 +87,12 @@ pub enum Order {
 }
 
 impl Order {
-    pub const ALL: [Order; 4] = [Order::Harmony, Order::Alternate, Order::Lightness, Order::Hue];
+    pub const ALL: [Order; 4] = [
+        Order::Harmony,
+        Order::Alternate,
+        Order::Lightness,
+        Order::Hue,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -175,7 +180,11 @@ const MAX_CHROMA: f64 = 0.32;
 pub fn generate(o: &PaletteOptions) -> Vec<ColorStop> {
     let n = o.colors.clamp(2, 16);
     let mut rnd = Rand(o.seed.wrapping_mul(0x2545_f491_4f6c_dd1d) ^ 0x5851_f42d);
-    let base = if o.random_hue { rnd.next() * 360.0 } else { o.hue };
+    let base = if o.random_hue {
+        rnd.next() * 360.0
+    } else {
+        o.hue
+    };
     let offsets = o.harmony.offsets();
     // Colors as (lightness, chroma, hue).
     let mut lch: Vec<[f64; 3]> = (0..n)
@@ -191,7 +200,11 @@ pub fn generate(o: &PaletteOptions) -> Vec<ColorStop> {
                 Harmony::DarkNeon => (rnd.range([0.05, 0.2]), rnd.range([0.05, 0.3])),
                 _ => (rnd.range(o.lightness), rnd.range(o.saturation)),
             };
-            [l.clamp(0.0, 1.0), c.clamp(0.0, 1.0) * MAX_CHROMA, h.rem_euclid(360.0)]
+            [
+                l.clamp(0.0, 1.0),
+                c.clamp(0.0, 1.0) * MAX_CHROMA,
+                h.rem_euclid(360.0),
+            ]
         })
         .collect();
     match o.order {
@@ -313,7 +326,11 @@ fn distinct(stops: &[ColorStop]) -> Vec<ColorStop> {
 pub fn space_evenly(stops: &mut [ColorStop]) {
     let n = stops.len();
     for (i, s) in stops.iter_mut().enumerate() {
-        s.pos = if n > 1 { i as f64 / (n - 1) as f64 } else { 0.0 };
+        s.pos = if n > 1 {
+            i as f64 / (n - 1) as f64
+        } else {
+            0.0
+        };
     }
 }
 
@@ -336,8 +353,14 @@ pub fn set_hardness(stops: &[ColorStop], hardness: f64) -> Vec<ColorStop> {
         let (a, b) = (i as f64 * band, (i + 1) as f64 * band);
         let start = if i == 0 { 0.0 } else { a + 0.5 * blend };
         let end = if i + 1 == n { 1.0 } else { b - 0.5 * blend };
-        out.push(ColorStop { pos: start, ..c.clone() });
-        out.push(ColorStop { pos: end.max(start), ..c.clone() });
+        out.push(ColorStop {
+            pos: start,
+            ..c.clone()
+        });
+        out.push(ColorStop {
+            pos: end.max(start),
+            ..c.clone()
+        });
     }
     out
 }
@@ -363,14 +386,25 @@ pub fn adjust(stops: &[ColorStop], a: Adjust) -> Vec<ColorStop> {
             let [l, c, h] = to_oklch(s.color);
             let l = (0.5 + (l - 0.5) * (1.0 + a.contrast) + a.lightness).clamp(0.0, 1.0);
             let c = c * (1.0 + a.saturation).max(0.0);
-            ColorStop { color: from_oklch([l, c, h + a.hue]), ..s.clone() }
+            ColorStop {
+                color: from_oklch([l, c, h + a.hue]),
+                ..s.clone()
+            }
         })
         .collect()
 }
 
 /// The gradient running the other way.
 pub fn reverse(stops: &[ColorStop]) -> Vec<ColorStop> {
-    sorted(&stops.iter().map(|s| ColorStop { pos: 1.0 - s.pos, ..s.clone() }).collect::<Vec<_>>())
+    sorted(
+        &stops
+            .iter()
+            .map(|s| ColorStop {
+                pos: 1.0 - s.pos,
+                ..s.clone()
+            })
+            .collect::<Vec<_>>(),
+    )
 }
 
 /// The gradient shifted by `offset` (wrapping around; the colors at both ends are kept so the
@@ -380,7 +414,13 @@ pub fn rotate(stops: &[ColorStop], offset: f64) -> Vec<ColorStop> {
     if s.len() < 2 {
         return s;
     }
-    let mut out: Vec<ColorStop> = s.iter().map(|c| ColorStop { pos: (c.pos + offset).rem_euclid(1.0), ..c.clone() }).collect();
+    let mut out: Vec<ColorStop> = s
+        .iter()
+        .map(|c| ColorStop {
+            pos: (c.pos + offset).rem_euclid(1.0),
+            ..c.clone()
+        })
+        .collect();
     // Colors at the seam (0 and 1) from the original gradient.
     let seam = |t: f64| {
         let u = (t - offset).rem_euclid(1.0);
@@ -400,8 +440,17 @@ pub fn rotate(stops: &[ColorStop], offset: f64) -> Vec<ColorStop> {
 /// The gradient squeezed into the first half and mirrored into the second (seamless).
 pub fn mirror(stops: &[ColorStop]) -> Vec<ColorStop> {
     let s = sorted(stops);
-    let mut out: Vec<ColorStop> = s.iter().map(|c| ColorStop { pos: c.pos * 0.5, ..c.clone() }).collect();
-    out.extend(s.iter().rev().map(|c| ColorStop { pos: 1.0 - c.pos * 0.5, ..c.clone() }));
+    let mut out: Vec<ColorStop> = s
+        .iter()
+        .map(|c| ColorStop {
+            pos: c.pos * 0.5,
+            ..c.clone()
+        })
+        .collect();
+    out.extend(s.iter().rev().map(|c| ColorStop {
+        pos: 1.0 - c.pos * 0.5,
+        ..c.clone()
+    }));
     sorted(&out)
 }
 
@@ -409,7 +458,14 @@ pub fn mirror(stops: &[ColorStop]) -> Vec<ColorStop> {
 pub fn repeat(stops: &[ColorStop], n: usize) -> Vec<ColorStop> {
     let s = sorted(stops);
     let n = n.max(1);
-    (0..n).flat_map(|k| s.iter().map(move |c| ColorStop { pos: (k as f64 + c.pos) / n as f64, ..c.clone() })).collect()
+    (0..n)
+        .flat_map(|k| {
+            s.iter().map(move |c| ColorStop {
+                pos: (k as f64 + c.pos) / n as f64,
+                ..c.clone()
+            })
+        })
+        .collect()
 }
 
 /// The colors sorted from dark to light, spaced evenly.
@@ -426,7 +482,10 @@ pub fn invert(stops: &[ColorStop]) -> Vec<ColorStop> {
         .iter()
         .map(|s| {
             let [l, c, h] = to_oklch(s.color);
-            ColorStop { color: from_oklch([1.0 - l, c, h]), ..s.clone() }
+            ColorStop {
+                color: from_oklch([1.0 - l, c, h]),
+                ..s.clone()
+            }
         })
         .collect()
 }
@@ -437,7 +496,13 @@ mod tests {
 
     #[test]
     fn oklab_round_trips() {
-        for c in [[0.2f32, 0.5, 0.9], [1.0, 0.0, 0.0], [0.0, 0.0, 0.0], [1.0, 1.0, 1.0], [0.01, 0.3, 0.02]] {
+        for c in [
+            [0.2f32, 0.5, 0.9],
+            [1.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0],
+            [1.0, 1.0, 1.0],
+            [0.01, 0.3, 0.02],
+        ] {
             let back = from_oklch(to_oklch(c));
             for k in 0..3 {
                 assert!((back[k] - c[k]).abs() < 1e-4, "{c:?} -> {back:?}");
@@ -451,45 +516,81 @@ mod tests {
     fn generated_palettes_are_deterministic_in_gamut_and_seamless() {
         for harmony in Harmony::ALL {
             for order in Order::ALL {
-                let o = PaletteOptions { harmony, order, colors: 6, seed: 7, ..Default::default() };
+                let o = PaletteOptions {
+                    harmony,
+                    order,
+                    colors: 6,
+                    seed: 7,
+                    ..Default::default()
+                };
                 let a = generate(&o);
                 assert_eq!(a, generate(&o), "{harmony:?} deterministic");
                 // 6 colors plus the first again.
                 assert_eq!(a.len(), 7, "{harmony:?}");
-                assert!(a.iter().all(|s| s.color.iter().all(|v| (0.0..=1.0).contains(v))));
+                assert!(
+                    a.iter()
+                        .all(|s| s.color.iter().all(|v| (0.0..=1.0).contains(v)))
+                );
                 assert_eq!(a[0].color, a[6].color, "cyclic");
                 assert!(a.windows(2).all(|w| w[0].pos <= w[1].pos));
-                assert_ne!(a, generate(&PaletteOptions { seed: 8, ..o }), "{harmony:?}: other seed");
+                assert_ne!(
+                    a,
+                    generate(&PaletteOptions { seed: 8, ..o }),
+                    "{harmony:?}: other seed"
+                );
             }
         }
-        let neon = generate(&PaletteOptions { harmony: Harmony::DarkNeon, colors: 9, emissive_share: 0.34, ..Default::default() });
+        let neon = generate(&PaletteOptions {
+            harmony: Harmony::DarkNeon,
+            colors: 9,
+            emissive_share: 0.34,
+            ..Default::default()
+        });
         assert_eq!(neon.iter().take(9).filter(|s| s.emission > 0.0).count(), 3);
     }
 
     #[test]
     fn hardness_makes_bands_and_back() {
-        let o = PaletteOptions { colors: 4, cyclic: false, ..Default::default() };
+        let o = PaletteOptions {
+            colors: 4,
+            cyclic: false,
+            ..Default::default()
+        };
         let smooth = generate(&o);
         let hard = set_hardness(&smooth, 1.0);
         assert_eq!(hard.len(), 8);
         // Each color holds over its quarter.
         assert_eq!(crate::gradient::sample(&hard, 0.1), smooth[0].color);
         assert_eq!(crate::gradient::sample(&hard, 0.6), smooth[2].color);
-        assert_eq!(set_hardness(&hard, 0.0), smooth, "back to one stop per color");
+        assert_eq!(
+            set_hardness(&hard, 0.0),
+            smooth,
+            "back to one stop per color"
+        );
         assert_eq!(set_hardness(&smooth, 0.0), smooth);
     }
 
     #[test]
     fn edits_keep_the_gradient_consistent() {
-        let g = generate(&PaletteOptions { colors: 5, cyclic: false, ..Default::default() });
+        let g = generate(&PaletteOptions {
+            colors: 5,
+            cyclic: false,
+            ..Default::default()
+        });
         let r = reverse(&g);
         assert_eq!(r[0].color, g[4].color);
         assert_eq!(reverse(&r), g);
         assert_eq!(g.len(), 5);
         let close = |a: [f32; 3], b: [f32; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-5);
         let m = mirror(&g);
-        assert!(close(crate::gradient::sample(&m, 0.25), crate::gradient::sample(&g, 0.5)));
-        assert!(close(crate::gradient::sample(&m, 0.75), crate::gradient::sample(&g, 0.5)));
+        assert!(close(
+            crate::gradient::sample(&m, 0.25),
+            crate::gradient::sample(&g, 0.5)
+        ));
+        assert!(close(
+            crate::gradient::sample(&m, 0.75),
+            crate::gradient::sample(&g, 0.5)
+        ));
         let rep = repeat(&g, 3);
         assert_eq!(rep.len(), 15);
         let c = crate::gradient::sample(&rep, 0.5 / 3.0);
@@ -498,12 +599,29 @@ mod tests {
         let rot = rotate(&g, 0.25);
         let c = crate::gradient::sample(&rot, 0.5);
         let want = crate::gradient::sample(&g, 0.25);
-        assert!((0..3).all(|k| (c[k] - want[k]).abs() < 1e-5), "{c:?} vs {want:?}");
+        assert!(
+            (0..3).all(|k| (c[k] - want[k]).abs() < 1e-5),
+            "{c:?} vs {want:?}"
+        );
         let same = adjust(&g, Adjust::default());
-        assert!(same.iter().zip(&g).all(|(a, b)| (0..3).all(|k| (a.color[k] - b.color[k]).abs() < 1e-4)));
-        let gray = adjust(&g, Adjust { saturation: -1.0, ..Default::default() });
+        assert!(
+            same.iter()
+                .zip(&g)
+                .all(|(a, b)| (0..3).all(|k| (a.color[k] - b.color[k]).abs() < 1e-4))
+        );
+        let gray = adjust(
+            &g,
+            Adjust {
+                saturation: -1.0,
+                ..Default::default()
+            },
+        );
         assert!(gray.iter().all(|s| to_oklch(s.color)[1] < 1e-3));
         let sorted = sort_by_lightness(&g);
-        assert!(sorted.windows(2).all(|w| to_oklch(w[0].color)[0] <= to_oklch(w[1].color)[0] + 1e-9));
+        assert!(
+            sorted
+                .windows(2)
+                .all(|w| to_oklch(w[0].color)[0] <= to_oklch(w[1].color)[0] + 1e-9)
+        );
     }
 }

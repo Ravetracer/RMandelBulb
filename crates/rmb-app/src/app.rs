@@ -71,12 +71,15 @@ impl App {
         let prefs = Prefs::load();
         // CPU work leaves the chosen number of cores free (the pool is built once, at start).
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
-        let _ = rayon::ThreadPoolBuilder::new().num_threads(cores.saturating_sub(prefs.free_cores).max(1)).build_global();
+        let _ = rayon::ThreadPoolBuilder::new()
+            .num_threads(cores.saturating_sub(prefs.free_cores).max(1))
+            .build_global();
         crate::widgets::set_closed_sections(&prefs.closed_sections);
         crate::prefs::set_dialog_dirs(&prefs);
         crate::icons::install(&cc.egui_ctx);
         theme::apply(&cc.egui_ctx, prefs.font_percent);
-        cc.egui_ctx.set_zoom_factor(prefs.ui_scale_percent as f32 / 100.0);
+        cc.egui_ctx
+            .set_zoom_factor(prefs.ui_scale_percent as f32 / 100.0);
         rmb_core::formula::load_user_formulas(&crate::prefs::user_formula_dir());
         if let Some(d) = &prefs.formula_dir {
             rmb_core::formula::load_user_formulas(d);
@@ -113,7 +116,10 @@ impl App {
         }
         let errors = rmb_core::formula::library().errors.clone();
         if !errors.is_empty() {
-            app.notify_err(format!("Some formula files have errors (Help › Formulas): {}", errors[0]));
+            app.notify_err(format!(
+                "Some formula files have errors (Help › Formulas): {}",
+                errors[0]
+            ));
         }
         app
     }
@@ -147,7 +153,8 @@ impl App {
             Ok(scene) => {
                 let warn = scene.notes.contains("Import notes:");
                 let native = p.extension().is_some_and(|e| e == rmb_core::io::EXTENSION);
-                self.doc.load(scene, if native { Some(p.to_path_buf()) } else { None });
+                self.doc
+                    .load(scene, if native { Some(p.to_path_buf()) } else { None });
                 self.formulas.selected = 0;
                 self.view.reset_navigation();
                 self.prefs.last_dir = p.parent().map(Path::to_path_buf);
@@ -155,7 +162,10 @@ impl App {
                 self.save_prefs();
                 if warn {
                     self.inspector.tab = crate::inspector::Tab::Notes;
-                    self.notify_err(format!("Opened {} with import notes (see the Notes tab)", p.display()));
+                    self.notify_err(format!(
+                        "Opened {} with import notes (see the Notes tab)",
+                        p.display()
+                    ));
                 } else {
                     self.notify(format!("Opened {}", p.display()));
                 }
@@ -165,7 +175,11 @@ impl App {
     }
 
     fn save_to(&mut self, p: PathBuf) {
-        let p = if p.extension().is_none() { p.with_extension(rmb_core::io::EXTENSION) } else { p };
+        let p = if p.extension().is_none() {
+            p.with_extension(rmb_core::io::EXTENSION)
+        } else {
+            p
+        };
         match rmb_core::io::save(&self.doc.scene, &p) {
             Ok(()) => {
                 self.doc.mark_saved(p.clone());
@@ -185,7 +199,11 @@ impl App {
     fn run(&mut self, a: Action, ctx: &egui::Context) {
         match a {
             Action::New => {
-                let scene = Scene { width: self.prefs.new_width.max(16), height: self.prefs.new_height.max(16), ..Scene::default() };
+                let scene = Scene {
+                    width: self.prefs.new_width.max(16),
+                    height: self.prefs.new_height.max(16),
+                    ..Scene::default()
+                };
                 let scene = self.incoming(scene);
                 self.doc.load(scene, None);
                 self.view.reset_navigation();
@@ -209,16 +227,33 @@ impl App {
                 None => self.run(Action::SaveAs, ctx),
             },
             Action::SaveAs => {
-                if let Some(p) = self.dialog().add_filter("RMandelbulb3D scene", &["rmb"]).set_file_name("scene.rmb").save_file() {
+                if let Some(p) = self
+                    .dialog()
+                    .add_filter("RMandelbulb3D scene", &["rmb"])
+                    .set_file_name("scene.rmb")
+                    .save_file()
+                {
                     self.save_to(p);
                 }
             }
             Action::QuickSave => self.quick_save(),
-            Action::Export => self.export.open_for(&self.doc.scene, self.doc.path.as_ref()),
-            Action::Render => self.render.open_and_render(&self.doc.scene, self.view.gpu_context()),
-            Action::ExportAnimation => self.export.open_animation(&self.doc.scene, self.doc.path.as_ref()),
-            Action::ExportMesh => self.mesh.open_for(&self.doc.scene, self.doc.path.as_ref(), false),
-            Action::ExportVoxels => self.mesh.open_for(&self.doc.scene, self.doc.path.as_ref(), true),
+            Action::Export => self
+                .export
+                .open_for(&self.doc.scene, self.doc.path.as_ref()),
+            Action::Render => self
+                .render
+                .open_and_render(&self.doc.scene, self.view.gpu_context()),
+            Action::ExportAnimation => self
+                .export
+                .open_animation(&self.doc.scene, self.doc.path.as_ref()),
+            Action::ExportMesh => {
+                self.mesh
+                    .open_for(&self.doc.scene, self.doc.path.as_ref(), false)
+            }
+            Action::ExportVoxels => {
+                self.mesh
+                    .open_for(&self.doc.scene, self.doc.path.as_ref(), true)
+            }
             Action::NetRender => self.net.open_for(&self.doc.scene, self.doc.path.as_ref()),
             Action::Queue => self.queue.open = true,
             Action::Undo => self.doc.undo(),
@@ -258,10 +293,17 @@ impl App {
     /// Saves the scene without a dialog: `qsave_<date>_<time>.rmb` in the quick save folder
     /// (else the scenes folder, else the config folder). The document keeps its own file.
     fn quick_save(&mut self) {
-        let dir = self.prefs.quick_save_dir.clone().or_else(|| self.prefs.folders.scenes.clone()).unwrap_or_else(|| crate::prefs::config_dir().join("quicksave"));
+        let dir = self
+            .prefs
+            .quick_save_dir
+            .clone()
+            .or_else(|| self.prefs.folders.scenes.clone())
+            .unwrap_or_else(|| crate::prefs::config_dir().join("quicksave"));
         let name = format!("qsave_{}.rmb", timestamp());
         let path = dir.join(name);
-        let result = std::fs::create_dir_all(&dir).map_err(|e| e.to_string()).and_then(|_| rmb_core::io::save(&self.doc.scene, &path));
+        let result = std::fs::create_dir_all(&dir)
+            .map_err(|e| e.to_string())
+            .and_then(|_| rmb_core::io::save(&self.doc.scene, &path));
         match result {
             Ok(()) => self.notify(format!("Quick saved {}", path.display())),
             Err(e) => self.notify_err(format!("Quick save failed: {e}")),
@@ -273,10 +315,15 @@ impl App {
         let c = Modifiers::COMMAND;
         let cs = Modifiers::COMMAND | Modifiers::SHIFT;
         ctx.input_mut(|i| {
-            if i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::ALT, Key::S)) {
+            if i.consume_shortcut(&KeyboardShortcut::new(
+                Modifiers::COMMAND | Modifiers::ALT,
+                Key::S,
+            )) {
                 return Some(Action::QuickSave);
             }
-            if i.consume_shortcut(&KeyboardShortcut::new(cs, Key::Z)) || i.consume_shortcut(&KeyboardShortcut::new(c, Key::Y)) {
+            if i.consume_shortcut(&KeyboardShortcut::new(cs, Key::Z))
+                || i.consume_shortcut(&KeyboardShortcut::new(c, Key::Y))
+            {
                 return Some(Action::Redo);
             }
             if i.consume_shortcut(&KeyboardShortcut::new(c, Key::Z)) {
@@ -285,7 +332,13 @@ impl App {
             if i.consume_shortcut(&KeyboardShortcut::new(cs, Key::S)) {
                 return Some(Action::SaveAs);
             }
-            for (k, a) in [(Key::S, Action::Save), (Key::O, Action::Open), (Key::N, Action::New), (Key::E, Action::Export), (Key::Q, Action::Quit)] {
+            for (k, a) in [
+                (Key::S, Action::Save),
+                (Key::O, Action::Open),
+                (Key::N, Action::New),
+                (Key::E, Action::Export),
+                (Key::Q, Action::Quit),
+            ] {
                 if i.consume_shortcut(&KeyboardShortcut::new(c, k)) {
                     return Some(a);
                 }
@@ -305,8 +358,20 @@ impl App {
         // Compact: icons only when the labels did not fit (measured in the last full frame).
         let total = ui.available_width();
         let compact = self.topbar_full > 0.0 && self.topbar_full + self.topbar_right + 12.0 > total;
-        let lbl = |icon: &str, text: &str| if compact { icon.to_string() } else { format!("{icon}  {text}") };
-        let tip = |t: &str, label: &str| if compact { format!("{label}: {t}") } else { t.to_string() };
+        let lbl = |icon: &str, text: &str| {
+            if compact {
+                icon.to_string()
+            } else {
+                format!("{icon}  {text}")
+            }
+        };
+        let tip = |t: &str, label: &str| {
+            if compact {
+                format!("{label}: {t}")
+            } else {
+                t.to_string()
+            }
+        };
         let start_x = ui.cursor().min.x;
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
@@ -511,7 +576,9 @@ impl App {
 
     fn status_bar(&mut self, ui: &mut Ui) {
         ui.horizontal_centered(|ui| {
-            let expired = self.status.as_ref().is_some_and(|(_, t, err)| t.elapsed() > Duration::from_secs(if *err { 15 } else { 6 }));
+            let expired = self.status.as_ref().is_some_and(|(_, t, err)| {
+                t.elapsed() > Duration::from_secs(if *err { 15 } else { 6 })
+            });
             if expired {
                 self.status = None;
             }
@@ -522,18 +589,27 @@ impl App {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let v = &self.view;
-                let small = |t: String| RichText::new(t).size(theme::fs(11.5)).color(theme::TEXT_MUTED);
+                let small = |t: String| {
+                    RichText::new(t)
+                        .size(theme::fs(11.5))
+                        .color(theme::TEXT_MUTED)
+                };
                 ui.label(small(v.adapter_name()));
                 ui.separator();
                 ui.label(small(format!("{} × {}", v.render_size.0, v.render_size.1)));
                 ui.separator();
-                let conv = v.converged_after.map(|d| format!(" · done in {:.1} s", d.as_secs_f64())).unwrap_or_default();
-                ui.label(small(format!("{} spp{conv}", v.samples()))).on_hover_text("Samples per pixel of the preview");
+                let conv = v
+                    .converged_after
+                    .map(|d| format!(" · done in {:.1} s", d.as_secs_f64()))
+                    .unwrap_or_default();
+                ui.label(small(format!("{} spp{conv}", v.samples())))
+                    .on_hover_text("Samples per pixel of the preview");
                 if v.show_denoised
                     && let Some(d) = &v.denoise_status
                 {
                     ui.separator();
-                    ui.label(small(d.clone())).on_hover_text("What the denoiser did for the preview");
+                    ui.label(small(d.clone()))
+                        .on_hover_text("What the denoiser did for the preview");
                 }
                 if let Some((sx, sy)) = v.hover {
                     ui.separator();
@@ -734,7 +810,8 @@ impl App {
     }
 
     fn close_dialog(&mut self, ctx: &egui::Context) {
-        if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close && self.doc.modified() {
+        if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close && self.doc.modified()
+        {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.confirm_close = true;
         }
@@ -743,7 +820,11 @@ impl App {
         }
         egui::Modal::new(egui::Id::new("confirm-close")).show(ctx, |ui| {
             ui.set_width(340.0);
-            ui.label(RichText::new("Unsaved changes").strong().size(theme::fs(15.0)));
+            ui.label(
+                RichText::new("Unsaved changes")
+                    .strong()
+                    .size(theme::fs(15.0)),
+            );
             ui.label("The scene has changes that are not saved.");
             ui.add_space(8.0);
             ui.horizontal(|ui| {
@@ -789,7 +870,14 @@ impl eframe::App for App {
         }
 
         // Files dropped onto the window
-        let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect());
+        let dropped: Vec<PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .filter(|p| !p.as_os_str().is_empty())
+                .collect()
+        });
         if let Some(p) = dropped.first() {
             self.open_path(&p.clone());
         }
@@ -819,26 +907,67 @@ impl eframe::App for App {
             self.run(a, &ctx);
         }
 
-        egui::Panel::top("topbar").exact_size(46.0).frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::symmetric(12, 6))).show(ui, |ui| {
-            if let Some(a) = self.top_bar(ui) {
-                self.run(a, &ctx);
-            }
-        });
-        egui::Panel::bottom("status").exact_size(26.0).frame(egui::Frame::new().fill(theme::BG).inner_margin(egui::Margin::symmetric(12, 3))).show(ui, |ui| {
-            self.status_bar(ui);
-        });
-        egui::Panel::left("formulas").resizable(true).default_size(320.0).size_range(260.0..=480.0).frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::symmetric(10, 8))).show(ui, |ui| {
-            self.formulas.show(ui, &mut self.doc.scene, &mut self.view.selected_object);
-        });
-        egui::Panel::right("inspector").resizable(true).default_size(340.0).size_range(300.0..=520.0).frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::symmetric(12, 10))).show(ui, |ui| {
-            self.inspector.show(ui, &mut self.doc.scene, &mut self.view);
-        });
+        egui::Panel::top("topbar")
+            .exact_size(46.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::PANEL)
+                    .inner_margin(egui::Margin::symmetric(12, 6)),
+            )
+            .show(ui, |ui| {
+                if let Some(a) = self.top_bar(ui) {
+                    self.run(a, &ctx);
+                }
+            });
+        egui::Panel::bottom("status")
+            .exact_size(26.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::BG)
+                    .inner_margin(egui::Margin::symmetric(12, 3)),
+            )
+            .show(ui, |ui| {
+                self.status_bar(ui);
+            });
+        egui::Panel::left("formulas")
+            .resizable(true)
+            .default_size(320.0)
+            .size_range(260.0..=480.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::PANEL)
+                    .inner_margin(egui::Margin::symmetric(10, 8)),
+            )
+            .show(ui, |ui| {
+                self.formulas
+                    .show(ui, &mut self.doc.scene, &mut self.view.selected_object);
+            });
+        egui::Panel::right("inspector")
+            .resizable(true)
+            .default_size(340.0)
+            .size_range(300.0..=520.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::PANEL)
+                    .inner_margin(egui::Margin::symmetric(12, 10)),
+            )
+            .show(ui, |ui| {
+                self.inspector.show(ui, &mut self.doc.scene, &mut self.view);
+            });
         if self.explorer.open {
             let mut picked = None;
             let gpu = self.view.gpu_context();
-            egui::Panel::bottom("explore").resizable(false).exact_size(self.explorer.lane_height()).frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::symmetric(12, 8))).show(ui, |ui| {
-                picked = self.explorer.show(ui, &self.doc.scene, gpu);
-            });
+            egui::Panel::bottom("explore")
+                .resizable(false)
+                .exact_size(self.explorer.lane_height())
+                .frame(
+                    egui::Frame::new()
+                        .fill(theme::PANEL)
+                        .inner_margin(egui::Margin::symmetric(12, 8)),
+                )
+                .show(ui, |ui| {
+                    picked = self.explorer.show(ui, &self.doc.scene, gpu);
+                });
             if let Some(scene) = picked {
                 let scene = self.incoming(scene);
                 self.doc.replace(scene);
@@ -848,11 +977,22 @@ impl eframe::App for App {
         }
         if self.timeline.open {
             let mut act = None;
-            egui::Panel::bottom("timeline").resizable(true).default_size(230.0).size_range(150.0..=420.0).frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::symmetric(12, 8))).show(ui, |ui| {
-                act = self.timeline.show(ui, &mut self.doc, &mut self.view);
-            });
+            egui::Panel::bottom("timeline")
+                .resizable(true)
+                .default_size(230.0)
+                .size_range(150.0..=420.0)
+                .frame(
+                    egui::Frame::new()
+                        .fill(theme::PANEL)
+                        .inner_margin(egui::Margin::symmetric(12, 8)),
+                )
+                .show(ui, |ui| {
+                    act = self.timeline.show(ui, &mut self.doc, &mut self.view);
+                });
             match act {
-                Some(crate::timeline::TimelineAction::ExportAnimation) => self.export.open_animation(&self.doc.scene, self.doc.path.as_ref()),
+                Some(crate::timeline::TimelineAction::ExportAnimation) => self
+                    .export
+                    .open_animation(&self.doc.scene, self.doc.path.as_ref()),
                 Some(crate::timeline::TimelineAction::Message(m)) => self.notify(m),
                 None => {}
             }
@@ -861,15 +1001,24 @@ impl eframe::App for App {
             self.view.frame_view = None;
             self.view.overlay = None;
         }
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::CANVAS)).show(ui, |ui| {
-            let paused = self.export.busy() || self.render.busy() || self.mesh.busy() || self.net.local_busy() || self.queue.busy();
-            self.view.paused = paused;
-            self.view.show(ui, frame, &mut self.doc, &self.prefs);
-        });
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(theme::CANVAS))
+            .show(ui, |ui| {
+                let paused = self.export.busy()
+                    || self.render.busy()
+                    || self.mesh.busy()
+                    || self.net.local_busy()
+                    || self.queue.busy();
+                self.view.paused = paused;
+                self.view.show(ui, frame, &mut self.doc, &self.prefs);
+            });
 
         self.help.show(&ctx);
         self.prefs_window(&ctx);
-        if let Some(msg) = self.render.show(&ctx, &self.doc.scene, self.view.gpu_context()) {
+        if let Some(msg) = self
+            .render
+            .show(&ctx, &self.doc.scene, self.view.gpu_context())
+        {
             if msg.starts_with("Saving failed") {
                 self.notify_err(msg);
             } else {
@@ -879,7 +1028,10 @@ impl eframe::App for App {
         if let Some(job) = self.export.queued.take() {
             self.queue.add(job);
         }
-        if let Some(msg) = self.queue.poll(self.view.gpu_context(), self.prefs.ffmpeg.as_deref()) {
+        if let Some(msg) = self
+            .queue
+            .poll(self.view.gpu_context(), self.prefs.ffmpeg.as_deref())
+        {
             if msg.contains("failed") {
                 self.notify_err(msg);
             } else {
@@ -887,7 +1039,10 @@ impl eframe::App for App {
             }
         }
         self.queue.show(&ctx);
-        if let Some(msg) = self.net.show(&ctx, &self.doc.scene, self.prefs.ffmpeg.as_deref()) {
+        if let Some(msg) = self
+            .net
+            .show(&ctx, &self.doc.scene, self.prefs.ffmpeg.as_deref())
+        {
             if msg.contains("failed") {
                 self.notify_err(msg);
             } else {
@@ -895,14 +1050,22 @@ impl eframe::App for App {
             }
         }
         self.view.export_box = self.mesh.shown_box();
-        if let Some(msg) = self.mesh.show(&ctx, &self.doc.scene, self.view.gpu_context()) {
+        if let Some(msg) = self
+            .mesh
+            .show(&ctx, &self.doc.scene, self.view.gpu_context())
+        {
             if msg.starts_with("Mesh export failed") {
                 self.notify_err(msg);
             } else {
                 self.notify(msg);
             }
         }
-        if let Some(msg) = self.export.show(&ctx, &mut self.doc.scene, self.view.gpu_context(), self.prefs.ffmpeg.as_deref()) {
+        if let Some(msg) = self.export.show(
+            &ctx,
+            &mut self.doc.scene,
+            self.view.gpu_context(),
+            self.prefs.ffmpeg.as_deref(),
+        ) {
             if msg.starts_with("Export failed") {
                 self.notify_err(msg);
             } else {
@@ -927,23 +1090,36 @@ impl eframe::App for App {
 fn folder_row(ui: &mut Ui, label: &str, tip: &str, dir: &mut Option<PathBuf>) {
     widgets::label(ui, label, tip);
     ui.horizontal(|ui| {
-        let shown = dir.as_ref().map_or("—".to_string(), |d| d.display().to_string());
+        let shown = dir
+            .as_ref()
+            .map_or("—".to_string(), |d| d.display().to_string());
         if ui.button("Choose…").on_hover_text(tip).clicked()
             && let Some(d) = rfd::FileDialog::new().pick_folder()
         {
             *dir = Some(d);
         }
-        if dir.is_some() && ui.small_button(icons::X).on_hover_text("Clear: back to the folder used last").clicked() {
+        if dir.is_some()
+            && ui
+                .small_button(icons::X)
+                .on_hover_text("Clear: back to the folder used last")
+                .clicked()
+        {
             *dir = None;
         }
-        ui.label(RichText::new(shown).size(theme::fs(11.0)).color(theme::TEXT_MUTED));
+        ui.label(
+            RichText::new(shown)
+                .size(theme::fs(11.0))
+                .color(theme::TEXT_MUTED),
+        );
     });
     ui.end_row();
 }
 
 /// Date and time (UTC) as `YYYYMMDD_HHMMSS`.
 fn timestamp() -> String {
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) as i64;
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs()) as i64;
     let (days, rest) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
     // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
     let z = days + 719_468;
@@ -955,7 +1131,12 @@ fn timestamp() -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + i64::from(m <= 2);
-    format!("{y:04}{m:02}{d:02}_{:02}{:02}{:02}", rest / 3600, rest % 3600 / 60, rest % 60)
+    format!(
+        "{y:04}{m:02}{d:02}_{:02}{:02}{:02}",
+        rest / 3600,
+        rest % 3600 / 60,
+        rest % 60
+    )
 }
 
 #[cfg(test)]
