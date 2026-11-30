@@ -1,7 +1,8 @@
 # AGENT.md – working on RMandelbulb3D
 
-Notes for coding agents (and humans). RMandelbulb3D re-implements Mandelbulb3D (Delphi source in
-`../mb3d`) in Rust. `../mandelbulber2-2.34` is a reference only (GPL, no MB3D name mapping).
+Notes for coding agents (and humans). RMandelbulb3D re-implements Mandelbulb3D (originally Delphi)
+in Rust. `../mb3d` keeps only the data the tools and tests use: `M3Formulas`, `EM_JIT_M3Formulas`,
+`M3Parameter` and `M3Maps`. The Delphi source is no longer kept locally.
 
 ## Owner and working style
 
