@@ -858,6 +858,7 @@ impl eframe::App for App {
             }
         } else {
             self.view.preview = None;
+            self.view.frame_view = None;
             self.view.overlay = None;
         }
         egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::CANVAS)).show(ui, |ui| {

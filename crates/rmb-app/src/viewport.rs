@@ -49,6 +49,18 @@ struct DenoiseJob {
     rx: mpsc::Receiver<(Vec<u8>, rmb_core::render::denoise::Outcome)>,
 }
 
+/// A paused animation frame held by the document (set by the timeline).
+pub struct FrameView {
+    /// Adds the frame's effects to the document's scene.
+    pub finish: Box<dyn Fn(&Scene) -> Scene>,
+    /// Changes when `finish` gives other results (plan, frame).
+    pub id: (usize, usize),
+    /// Shown over the image.
+    pub label: String,
+    /// The frame has changes that are not keyed.
+    pub changed: bool,
+}
+
 pub struct Viewport {
     gpu: Option<GpuRenderer>,
     /// Show the preview through the AI denoiser.
@@ -82,19 +94,21 @@ pub struct Viewport {
     pub hover: Option<(f64, f64)>,
     /// Do not render (an export uses the GPU).
     pub paused: bool,
-    /// An animation frame shown instead of the scene (moving the camera takes it over), and whether it is
-    /// rendered fast (playback).
+    /// An animation frame shown instead of the scene, and whether it is rendered fast
+    /// (playback).
     pub preview: Option<(Scene, bool, String)>,
+    /// The document holds a paused animation frame: the view shows it with that frame's
+    /// effects (palette phases, drivers, wet lens) added.
+    pub frame_view: Option<FrameView>,
+    /// The last finished frame scene (input, id, output), so the effects are only added again
+    /// when the scene or the frame changes.
+    frame_cache: Option<(Scene, (usize, usize), Scene)>,
     /// Camera path drawn over the image.
     pub overlay: Option<PathOverlay>,
     /// The mesh / voxel export box, drawn while its window is open.
     pub export_box: Option<(V3, V3)>,
     /// Flight being recorded.
     pub recording: Option<Recording>,
-    /// Set when the camera was moved while the view showed a (paused) animation frame: the
-    /// document took over that frame's scene, the timeline leaves its preview (and keeps the
-    /// frame for keying).
-    pub took_frame: bool,
     /// Draw the lights with their gizmos.
     pub show_lights: bool,
     /// What the handles of the selected object do.
@@ -174,7 +188,8 @@ impl Viewport {
             overlay: None,
             export_box: None,
             recording: None,
-            took_frame: false,
+            frame_view: None,
+            frame_cache: None,
             show_lights: true,
             gizmo_mode: Default::default(),
             show_guides: true,
@@ -332,23 +347,6 @@ impl Viewport {
         }
         if playing || self.gizmo.is_some() {
             self.hover = resp.hover_pos().map(|p| Self::screen(rect, p));
-        } else if let Some(cam) = self.preview.as_ref().map(|p| p.0.camera.clone()) {
-            // A paused animation frame: navigating starts from its camera and takes the frame
-            // over into the document (to key it in the timeline).
-            let saved = std::mem::replace(&mut doc.scene.camera, cam.clone());
-            self.navigate(ui, &resp, rect, doc, prefs);
-            if doc.scene.camera != cam {
-                let moved = doc.scene.camera.clone();
-                let anim = doc.scene.animation.take();
-                if let Some((frame_scene, _, _)) = self.preview.take() {
-                    doc.scene = frame_scene;
-                }
-                doc.scene.animation = anim;
-                doc.scene.camera = moved;
-                self.took_frame = true;
-            } else {
-                doc.scene.camera = saved;
-            }
         } else {
             self.navigate(ui, &resp, rect, doc, prefs);
         }
@@ -367,11 +365,21 @@ impl Viewport {
         let preview = self.preview.take();
         // The glass gets wet when the camera leaves the water (animations compute it from the
         // path themselves).
-        let wet = if preview.is_none() { self.lens.update(&doc.scene) } else { None };
+        let wet = if preview.is_none() && self.frame_view.is_none() { self.lens.update(&doc.scene) } else { None };
         if self.lens.drying() {
             ui.ctx().request_repaint();
         }
-        let shown = preview.as_ref().map(|p| &p.0).or(wet.as_ref()).unwrap_or(&doc.scene);
+        // A paused animation frame: the document's scene with the frame's effects.
+        let mut frame_cache = self.frame_cache.take();
+        match &self.frame_view {
+            Some(fv) if preview.is_none() => {
+                if frame_cache.as_ref().is_none_or(|(input, id, _)| *id != fv.id || *input != doc.scene) {
+                    frame_cache = Some((doc.scene.clone(), fv.id, (fv.finish)(&doc.scene)));
+                }
+            }
+            _ => frame_cache = None,
+        }
+        let shown = preview.as_ref().map(|p| &p.0).or(frame_cache.as_ref().map(|c| &c.2)).or(wet.as_ref()).unwrap_or(&doc.scene);
         self.update_flare(ui.ctx(), shown, size);
         let mut texture = if self.gpu.is_some() { self.update_gpu(frame, shown, size, fast, prefs) } else { self.update_cpu(ui.ctx(), shown, size) };
         if self.show_denoised
@@ -384,6 +392,7 @@ impl Viewport {
         let aspect = shown.aspect();
         let shown_plain = shown.view.is_plain();
         self.preview = preview;
+        self.frame_cache = frame_cache;
         if let Some(tex) = texture {
             ui.painter().image(tex, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
         }
@@ -843,9 +852,10 @@ impl Viewport {
         if let Some(rec) = &self.recording {
             y += pill(format!("●  Recording flight  {:.1} s  ·  stop in the timeline", rec.start.elapsed().as_secs_f64()), Color32::from_rgb(255, 90, 80), y);
         }
-        if let Some((_, playing, label)) = &self.preview {
-            let what = if *playing { "playing" } else { "move the camera to take this frame over, then K keys it" };
-            y += pill(format!("{}  {label}  ·  {what}", crate::icons::CAMERA), theme::ACCENT, y);
+        if let Some((_, _, label)) = &self.preview {
+            y += pill(format!("{}  {label}  ·  playing", crate::icons::CAMERA), theme::ACCENT, y);
+        } else if let Some(fv) = &self.frame_view {
+            y += pill(format!("{}  {}", crate::icons::CAMERA, fv.label), if fv.changed { theme::WARN } else { theme::ACCENT }, y);
         }
         if self.mouse_look {
             y += pill(format!("{}  Mouse look: move the mouse to steer  ·  Space or Esc releases the mouse", crate::icons::FLY), theme::ACCENT, y);

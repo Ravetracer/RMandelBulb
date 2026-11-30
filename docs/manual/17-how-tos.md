@@ -217,6 +217,19 @@ Example scene: `deep-zoom.rmb` (100 000 times closer than the Mandelbulb preset)
 
 The chapter "Animation" explains timing, easing, motion blur and sound tracks.
 
+## Change a setting for the whole animation
+
+Keyframes store the whole scene, so a recorded flight holds, for example, the water height in
+every keyframe. To change it everywhere:
+
+1. Open the timeline and pause on any frame (click the scrubber).
+2. Select the object in the scene list (e.g. the sea) and change the value, e.g. its **Z**
+   position. The view shows the change at once; the timeline shows **changed**.
+3. Click **Apply to all keys**. Every keyframe gets the new value; the camera of each keyframe
+   stays as it was.
+
+To change a value at one moment only, press **K** instead: the frame becomes a keyframe.
+
 ## A 360° stereo panorama for VR
 
 Example scene: `vr-panorama.rmb` (inside the Amazing Box).

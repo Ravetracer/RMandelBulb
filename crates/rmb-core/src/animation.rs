@@ -173,6 +173,98 @@ fn set_value_at(v: &mut Value, path: &str, x: f64) -> bool {
     true
 }
 
+/// One changed value between two scenes: its JSON path and the new value (`None`: the key
+/// was removed, e.g. a formula parameter back at its default).
+pub type SceneChange = (Vec<String>, Option<Value>);
+
+/// The values that differ between `old` and `new` (both without animation), leaving out the
+/// top-level fields in `skip` (e.g. "camera"). Objects are compared key by key, arrays of the
+/// same length item by item; anything else that differs is one change.
+pub fn scene_changes(old: &Scene, new: &Scene, skip: &[&str]) -> Vec<SceneChange> {
+    fn walk(a: &Value, b: &Value, path: &mut Vec<String>, out: &mut Vec<SceneChange>) {
+        match (a, b) {
+            (Value::Object(ma), Value::Object(mb)) => {
+                for (k, vb) in mb {
+                    path.push(k.clone());
+                    match ma.get(k) {
+                        Some(va) => walk(va, vb, path, out),
+                        None => out.push((path.clone(), Some(vb.clone()))),
+                    }
+                    path.pop();
+                }
+                for k in ma.keys().filter(|k| !mb.contains_key(*k)) {
+                    path.push(k.clone());
+                    out.push((path.clone(), None));
+                    path.pop();
+                }
+            }
+            (Value::Array(xa), Value::Array(xb)) if xa.len() == xb.len() => {
+                for (i, (va, vb)) in xa.iter().zip(xb).enumerate() {
+                    path.push(i.to_string());
+                    walk(va, vb, path, out);
+                    path.pop();
+                }
+            }
+            _ if a != b => out.push((path.clone(), Some(b.clone()))),
+            _ => {}
+        }
+    }
+    let strip = |s: &Scene| serde_json::to_value(Scene { animation: None, ..s.clone() }).unwrap_or(Value::Null);
+    let (a, b) = (strip(old), strip(new));
+    let mut out = Vec::new();
+    walk(&a, &b, &mut Vec::new(), &mut out);
+    out.retain(|(p, _)| p.first().is_none_or(|f| !skip.contains(&f.as_str())));
+    out
+}
+
+/// Writes `changes` into `scene`. Returns how many could not be applied (the scene has no
+/// such place, e.g. fewer objects) or left the scene unreadable.
+pub fn apply_scene_changes(scene: &mut Scene, changes: &[SceneChange]) -> usize {
+    let Ok(mut v) = serde_json::to_value(Scene { animation: None, ..scene.clone() }) else { return changes.len() };
+    let mut failed = 0;
+    for (path, value) in changes {
+        let Some((last, parents)) = path.split_last() else {
+            failed += 1;
+            continue;
+        };
+        let pointer: String = parents.iter().map(|p| format!("/{}", p.replace('~', "~0").replace('/', "~1"))).collect();
+        let Some(cur) = v.pointer_mut(&pointer) else {
+            failed += 1;
+            continue;
+        };
+        let ok = match (cur, value) {
+            (Value::Object(m), Some(x)) => {
+                m.insert(last.clone(), x.clone());
+                true
+            }
+            (Value::Object(m), None) => {
+                m.remove(last);
+                true
+            }
+            (Value::Array(a), Some(x)) => match last.parse::<usize>().ok().and_then(|i| a.get_mut(i)) {
+                Some(slot) => {
+                    *slot = x.clone();
+                    true
+                }
+                None => false,
+            },
+            _ => false,
+        };
+        if !ok {
+            failed += 1;
+        }
+    }
+    match serde_json::from_value::<Scene>(v) {
+        Ok(mut s) => {
+            s.animation = scene.animation.take();
+            s.motion_end = scene.motion_end.take();
+            *scene = s;
+            failed
+        }
+        Err(_) => changes.len(),
+    }
+}
+
 /// The default of a formula parameter that the scene does not list (it is at its default):
 /// `fractal.slots.N.params.IDENT` and the same below `objects.K.shape.Fractal`.
 fn param_default(v: &Value, path: &str) -> Option<f64> {
@@ -930,8 +1022,36 @@ impl AnimationPlan {
         self.scene_of(fc, phase.as_ref(), t)
     }
 
+    /// The keyframe values of frame `frame` (beyond the end: the last frame) without the
+    /// per-frame effects (palette phases, drivers, wet lens): what a keyframe stores. At a
+    /// keyframe's frame it is that keyframe's own scene; the camera comes from the path (with
+    /// the cameraman's smoothing) everywhere else.
+    pub fn base_at(&self, frame: usize) -> Scene {
+        let f = frame.min(self.frames.len() - 1);
+        if let Some(k) = self.key_frames().iter().position(|&kf| kf == f) {
+            return self.keys[k].clone();
+        }
+        self.base_of(self.frames[f])
+    }
+
+    /// Adds the per-frame effects of frame `frame` to a scene from [`AnimationPlan::base_at`]
+    /// (possibly edited): what [`AnimationPlan::scene_at`] shows for that frame.
+    pub fn finish_at(&self, base: &Scene, frame: usize) -> Scene {
+        let f = frame.min(self.frames.len() - 1);
+        let mut scene = Scene { animation: None, ..base.clone() };
+        self.finish(&mut scene, self.frames[f].u, self.phases.get(f), f as f64);
+        scene
+    }
+
     /// The scene for a camera on the path and the color phases at that time.
     fn scene_of(&self, fc: FrameCam, phase: Option<&BTreeMap<String, f64>>, t: f64) -> Scene {
+        let mut scene = self.base_of(fc);
+        self.finish(&mut scene, fc.u, phase, t);
+        scene
+    }
+
+    /// The keyframe values blended at the camera's keyframe position, with that camera.
+    fn base_of(&self, fc: FrameCam) -> Scene {
         let n = self.keys.len();
         let mut scene = if n == 1 {
             self.keys[0].clone()
@@ -953,15 +1073,19 @@ impl AnimationPlan {
         scene.camera.set_orientation(fc.rot);
         scene.camera.fov = fc.fov;
         scene.animation = None;
+        scene
+    }
+
+    /// Palette phases, drivers, wet lens and the sun at keyframe position `u`, frame time `t`.
+    fn finish(&self, scene: &mut Scene, u: f64, phase: Option<&BTreeMap<String, f64>>, t: f64) {
         if let Some(p) = phase {
-            apply_phases(&mut scene, p);
+            apply_phases(scene, p);
         }
         let audio = self.audio.as_ref().map_or([0.0; 4], |(l, off)| l.at(off + t / self.fps.max(1e-9)));
-        apply_drivers(&mut scene, &self.drivers, DriverTime { frame: t, frames: self.frames.len(), fps: self.fps, key: fc.u, audio });
-        self.wet_lens(&mut scene, t);
+        apply_drivers(scene, &self.drivers, DriverTime { frame: t, frames: self.frames.len(), fps: self.fps, key: u, audio });
+        self.wet_lens(scene, t);
         // The sun's light follows the animated time of day.
-        crate::sky::sync_sun(&mut scene);
-        scene
+        crate::sky::sync_sun(scene);
     }
 
     /// Lens drops after the camera left the water (or met spray) on the path before frame
@@ -1595,5 +1719,58 @@ mod tests {
         assert_eq!(mid.fractal.max_iterations, 15);
         assert!(!mid.fractal.inside);
         assert!(plan.scene_at(10).fractal.inside);
+    }
+
+    #[test]
+    fn frame_base_and_effects_give_the_frame() {
+        use crate::compose::{Primitive, SceneObject, Shape};
+        let mut a = key(v3(3.0, 0.0, 0.0), V3::ZERO);
+        let mut b = key(v3(0.0, 3.0, 0.0), V3::ZERO);
+        a.scene.objects.push(SceneObject { shape: Shape::Primitive(Primitive::water()), ..Default::default() });
+        b.scene.objects = a.scene.objects.clone();
+        a.scene.lighting.ambient = 0.2;
+        b.scene.lighting.ambient = 0.6;
+        a.frames = 10;
+        let mut anim = Animation { keyframes: vec![a, b], ..Default::default() };
+        anim.drivers = vec![Driver { path: "lighting.ambient".into(), expression: "value + 0.01 * frame".into(), ..Default::default() }];
+        let plan = AnimationPlan::new(&anim).unwrap();
+        for f in [0, 3, 5, 10, 11] {
+            let (mut whole, mut parts) = (plan.scene_at(f), plan.finish_at(&plan.base_at(f), f));
+            assert!((whole.camera.position - parts.camera.position).length() < 1e-9, "frame {f}");
+            whole.camera = parts.camera.clone();
+            parts.camera = whole.camera.clone();
+            assert_eq!(serde_json::to_value(&whole).unwrap(), serde_json::to_value(&parts).unwrap(), "frame {f}");
+        }
+        // The base has no effects: no driver, no wave phase.
+        assert!((plan.base_at(5).lighting.ambient - 0.4).abs() < 1e-9);
+        assert_eq!(plan.base_at(10), Scene { animation: None, ..anim.keyframes[1].scene.clone() });
+    }
+
+    #[test]
+    fn scene_changes_carry_over_to_other_scenes() {
+        use crate::compose::{Primitive, SceneObject, Shape};
+        let mut old = Scene::default();
+        old.objects.push(SceneObject { shape: Shape::Primitive(Primitive::water()), ..Default::default() });
+        let mut new = old.clone();
+        new.objects[0].transform.position.z += 0.5;
+        new.camera.position.x += 1.0;
+        new.fractal.slots[0].params.insert("power".into(), 3.0);
+        let changes = scene_changes(&old, &new, &["camera"]);
+        assert_eq!(changes.len(), 2, "{changes:?}");
+        // Another keyframe: other camera, other ambient light.
+        let mut other = old.clone();
+        other.camera.position.y = 7.0;
+        other.lighting.ambient = 0.9;
+        assert_eq!(apply_scene_changes(&mut other, &changes), 0);
+        assert!((other.objects[0].transform.position.z - new.objects[0].transform.position.z).abs() < 1e-12);
+        assert_eq!(other.fractal.slots[0].params["power"], 3.0);
+        assert_eq!((other.camera.position.y, other.lighting.ambient), (7.0, 0.9));
+        // Back to the default: the key is removed again.
+        let back = scene_changes(&new, &old, &["camera"]);
+        assert_eq!(apply_scene_changes(&mut other, &back), 0);
+        assert!(!other.fractal.slots[0].params.contains_key("power"));
+        // A scene without that object cannot take the change.
+        let mut bare = Scene::default();
+        assert_eq!(apply_scene_changes(&mut bare, &changes), 1);
     }
 }

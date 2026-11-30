@@ -12,6 +12,12 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- Animation: while paused, the panels show and edit the current frame (the blended keyframe
+  values at the playhead); changes show in the view at once. A changed frame offers **Key**,
+  **Apply to all keys** (writes the changed settings, not the camera, into every keyframe,
+  e.g. a new water height for the whole animation) and **Revert**. Replaces the separate
+  frame preview and the **Edit** button.
+
 ## [1.6.0] - 2026-11-29
 
 - Animation: keyframes at frames like in other 3D programs: scrub to a frame (or type one,

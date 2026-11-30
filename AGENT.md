@@ -288,6 +288,16 @@ cargo clippy -j 8 --workspace --all-targets
   `GpuRenderer::set_scene`, `CpuRenderer::new` / `set_scene_keep`, `save_render_ex`, the
   mesh/voxel exports and `GridField::new`.
 
+## Timeline frame editing
+
+- While paused, the document holds the current frame: `AnimationPlan::base_at` (blended
+  keyframe values, a keyframe's own scene at its frame; no phases or drivers), loaded by
+  `timeline.rs` `sync_frame` (`FrameBase`: frame, animation, scene as loaded; changes are kept
+  when only the animation changes, dropped with a message when the frame changes). The view
+  renders `AnimationPlan::finish_at` of the document (`Viewport::frame_view`, cached per scene
+  and plan generation). "Apply to all keys": `animation::scene_changes` (JSON diff without
+  the camera) → `apply_scene_changes` on every keyframe.
+
 ## Render queue
 
 - `rmb_core::queue` (Queue, QueueJob with a scene snapshot or file, JobWhat image/animation,
