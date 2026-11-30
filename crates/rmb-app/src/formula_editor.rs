@@ -31,30 +31,8 @@ formula "My formula" {
 "#;
 
 const KEYWORDS: &[&str] = &[
-    "formula",
-    "category",
-    "description",
-    "de",
-    "alias",
-    "param",
-    "transform",
-    "init",
-    "iter",
-    "let",
-    "if",
-    "else",
-    "for",
-    "in",
-    "loop",
-    "break",
-    "continue",
-    "log",
-    "linear",
-    "numeric",
-    "difs",
-    "bool",
-    "int",
-    "angle",
+    "formula", "category", "description", "de", "alias", "param", "transform", "init", "iter", "let", "if", "else", "for", "in", "loop", "break", "continue",
+    "log", "linear", "numeric", "difs", "bool", "int", "angle",
 ];
 
 #[derive(Default)]
@@ -78,24 +56,11 @@ impl FormulaEditor {
     /// Opens the editor on the source of formula `name`. Formulas that come with the program
     /// are copied under a new name, so the original stays available.
     pub fn open_formula(&mut self, name: &str) {
-        let Some(f) = rmb_core::formula::find(name) else {
-            return self.open_new();
-        };
-        self.text = if f.builtin {
-            without_aliases(&rename_first(&f.text, &format!("{} custom", f.def.name)))
-        } else {
-            f.text.clone()
-        };
+        let Some(f) = rmb_core::formula::find(name) else { return self.open_new() };
+        self.text = if f.builtin { without_aliases(&rename_first(&f.text, &format!("{} custom", f.def.name))) } else { f.text.clone() };
         self.from = Some(f.def.name.clone());
         self.status = Some((
-            if f.builtin {
-                format!(
-                    "A copy of the built-in \"{}\". Apply to use it in the slot.",
-                    f.def.name
-                )
-            } else {
-                format!("\"{}\" from {}", f.def.name, f.source)
-            },
+            if f.builtin { format!("A copy of the built-in \"{}\". Apply to use it in the slot.", f.def.name) } else { format!("\"{}\" from {}", f.def.name, f.source) },
             false,
         ));
         self.open = true;
@@ -158,20 +123,11 @@ impl FormulaEditor {
     fn apply(&mut self) -> Option<EditorAction> {
         match rmb_core::formula::add_source(&self.text, "editor") {
             Ok(names) if names.is_empty() => {
-                self.status = Some((
-                    "No formula in the text (it needs a formula \"Name\" { … } block).".into(),
-                    true,
-                ));
+                self.status = Some(("No formula in the text (it needs a formula \"Name\" { … } block).".into(), true));
                 None
             }
             Ok(names) => {
-                self.status = Some((
-                    format!(
-                        "Applied: {}. Scenes that use it carry its code along; Save as file keeps it for every start.",
-                        names.join(", ")
-                    ),
-                    false,
-                ));
+                self.status = Some((format!("Applied: {}. Scenes that use it carry its code along; Save as file keeps it for every start.", names.join(", ")), false));
                 self.from = names.first().cloned();
                 names.into_iter().next().map(EditorAction::Use)
             }
@@ -196,16 +152,7 @@ impl FormulaEditor {
             }
         };
         let dir = crate::prefs::user_formula_dir();
-        let file: String = names[0]
-            .chars()
-            .map(|c| {
-                if c.is_alphanumeric() || c == '-' || c == '_' {
-                    c
-                } else {
-                    '_'
-                }
-            })
-            .collect();
+        let file: String = names[0].chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
         let path = dir.join(format!("{file}.mbf"));
         let result = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, &self.text));
         self.status = Some(match result {
@@ -221,94 +168,53 @@ impl FormulaEditor {
 /// The line number in an error message ("line 12: …").
 fn error_line(msg: &str) -> Option<usize> {
     let rest = &msg[msg.find("line ")? + 5..];
-    rest.split(|c: char| !c.is_ascii_digit())
-        .next()?
-        .parse()
-        .ok()
+    rest.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
 }
 
 /// `text` without its `alias` lines: a copy must not take over the import names of the original
 /// (Mandelbulb3D parameters would load the copy instead).
 fn without_aliases(text: &str) -> String {
-    text.lines()
-        .filter(|l| !l.trim_start().starts_with("alias "))
-        .map(|l| format!("{l}\n"))
-        .collect()
+    text.lines().filter(|l| !l.trim_start().starts_with("alias ")).map(|l| format!("{l}\n")).collect()
 }
 
 /// `text` with the name of its first formula replaced.
 fn rename_first(text: &str, name: &str) -> String {
-    let Some(i) = text.find("formula \"") else {
-        return text.to_string();
-    };
+    let Some(i) = text.find("formula \"") else { return text.to_string() };
     let start = i + "formula \"".len();
-    let Some(len) = text[start..].find('"') else {
-        return text.to_string();
-    };
+    let Some(len) = text[start..].find('"') else { return text.to_string() };
     format!("{}{}{}", &text[..start], name, &text[start + len..])
 }
 
 /// The code with line numbers and syntax colors; `error` marks a line.
 fn code_area(ui: &mut Ui, text: &mut String, error: Option<usize>) {
     let font = egui::FontId::monospace(theme::fs(12.5));
-    egui::ScrollArea::both()
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            ui.horizontal_top(|ui| {
-                let lines = text.lines().count().max(1) + usize::from(text.ends_with('\n'));
-                let mut gutter = egui::text::LayoutJob::default();
-                for n in 1..=lines {
-                    let color = if Some(n) == error {
-                        theme::WARN
-                    } else {
-                        theme::TEXT_MUTED.gamma_multiply(0.6)
-                    };
-                    gutter.append(
-                        &format!("{n:>4}\n"),
-                        0.0,
-                        egui::TextFormat {
-                            font_id: font.clone(),
-                            color,
-                            ..Default::default()
-                        },
-                    );
-                }
-                ui.label(gutter);
-                let f = font.clone();
-                // No wrapping: the line numbers stay with their lines (the area scrolls sideways).
-                let mut layouter = move |ui: &Ui, buf: &dyn egui::TextBuffer, _wrap: f32| {
-                    let mut job = highlight(buf.as_str(), &f);
-                    job.wrap.max_width = f32::INFINITY;
-                    ui.fonts_mut(|fo| fo.layout_job(job))
-                };
-                ui.add(
-                    egui::TextEdit::multiline(text)
-                        .code_editor()
-                        .desired_width(f32::INFINITY)
-                        .desired_rows(28)
-                        .lock_focus(true)
-                        .layouter(&mut layouter),
-                )
+    egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
+        ui.horizontal_top(|ui| {
+            let lines = text.lines().count().max(1) + usize::from(text.ends_with('\n'));
+            let mut gutter = egui::text::LayoutJob::default();
+            for n in 1..=lines {
+                let color = if Some(n) == error { theme::WARN } else { theme::TEXT_MUTED.gamma_multiply(0.6) };
+                gutter.append(&format!("{n:>4}\n"), 0.0, egui::TextFormat { font_id: font.clone(), color, ..Default::default() });
+            }
+            ui.label(gutter);
+            let f = font.clone();
+            // No wrapping: the line numbers stay with their lines (the area scrolls sideways).
+            let mut layouter = move |ui: &Ui, buf: &dyn egui::TextBuffer, _wrap: f32| {
+                let mut job = highlight(buf.as_str(), &f);
+                job.wrap.max_width = f32::INFINITY;
+                ui.fonts_mut(|fo| fo.layout_job(job))
+            };
+            ui.add(egui::TextEdit::multiline(text).code_editor().desired_width(f32::INFINITY).desired_rows(28).lock_focus(true).layouter(&mut layouter))
                 .on_hover_text("The formula code. Ctrl+Enter applies it.");
-            });
         });
+    });
 }
 
 /// Syntax colors: keywords, numbers, strings, comments.
 fn highlight(src: &str, font: &egui::FontId) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
-    let fmt = |color: Color32| egui::TextFormat {
-        font_id: font.clone(),
-        color,
-        ..Default::default()
-    };
-    let (kw, num, string, comment, plain) = (
-        theme::ACCENT,
-        Color32::from_rgb(214, 164, 92),
-        Color32::from_rgb(140, 196, 120),
-        theme::TEXT_MUTED.gamma_multiply(0.75),
-        theme::TEXT,
-    );
+    let fmt = |color: Color32| egui::TextFormat { font_id: font.clone(), color, ..Default::default() };
+    let (kw, num, string, comment, plain) = (theme::ACCENT, Color32::from_rgb(214, 164, 92), Color32::from_rgb(140, 196, 120), theme::TEXT_MUTED.gamma_multiply(0.75), theme::TEXT);
     let b = src.as_bytes();
     let mut i = 0;
     while i < b.len() {
@@ -326,14 +232,8 @@ fn highlight(src: &str, font: &egui::FontId) -> egui::text::LayoutJob {
             }
             i = (i + 1).min(b.len());
             job.append(&src[start..i], 0.0, fmt(string));
-        } else if c.is_ascii_digit()
-            || (c == '.' && b.get(i + 1).is_some_and(|d| d.is_ascii_digit()))
-        {
-            while i < b.len()
-                && ((b[i] as char).is_ascii_alphanumeric()
-                    || b[i] == b'.'
-                    || ((b[i] == b'-' || b[i] == b'+') && matches!(b[i - 1], b'e' | b'E')))
-            {
+        } else if c.is_ascii_digit() || (c == '.' && b.get(i + 1).is_some_and(|d| d.is_ascii_digit())) {
+            while i < b.len() && ((b[i] as char).is_ascii_alphanumeric() || b[i] == b'.' || ((b[i] == b'-' || b[i] == b'+') && matches!(b[i - 1], b'e' | b'E'))) {
                 i += 1;
             }
             job.append(&src[start..i], 0.0, fmt(num));
@@ -342,11 +242,7 @@ fn highlight(src: &str, font: &egui::FontId) -> egui::text::LayoutJob {
                 i += 1;
             }
             let word = &src[start..i];
-            job.append(
-                word,
-                0.0,
-                fmt(if KEYWORDS.contains(&word) { kw } else { plain }),
-            );
+            job.append(word, 0.0, fmt(if KEYWORDS.contains(&word) { kw } else { plain }));
         } else {
             i += c.len_utf8();
             while !src.is_char_boundary(i) {
@@ -364,25 +260,11 @@ mod tests {
 
     #[test]
     fn finds_error_lines_and_renames() {
-        assert_eq!(
-            error_line("Error in line 12: unknown variable 'q'"),
-            Some(12)
-        );
+        assert_eq!(error_line("Error in line 12: unknown variable 'q'"), Some(12));
         assert_eq!(error_line("no line here"), None);
-        assert_eq!(
-            rename_first("// c\nformula \"Mandelbulb\" {\n}", "Mandelbulb custom"),
-            "// c\nformula \"Mandelbulb custom\" {\n}"
-        );
-        assert_eq!(
-            without_aliases("formula \"A\" {\n    alias \"B\" (x)\n    de log\n}\n"),
-            "formula \"A\" {\n    de log\n}\n"
-        );
+        assert_eq!(rename_first("// c\nformula \"Mandelbulb\" {\n}", "Mandelbulb custom"), "// c\nformula \"Mandelbulb custom\" {\n}");
+        assert_eq!(without_aliases("formula \"A\" {\n    alias \"B\" (x)\n    de log\n}\n"), "formula \"A\" {\n    de log\n}\n");
         // The template compiles.
-        assert_eq!(
-            rmb_core::formula::lang::parse_library(TEMPLATE)
-                .map(|d| d.len())
-                .ok(),
-            Some(1)
-        );
+        assert_eq!(rmb_core::formula::lang::parse_library(TEMPLATE).map(|d| d.len()).ok(), Some(1));
     }
 }

@@ -5,7 +5,6 @@
 
 pub mod animation;
 pub mod audio;
-pub mod clouds;
 pub mod compose;
 pub mod explore;
 pub mod expr;
@@ -17,24 +16,25 @@ pub mod gradient;
 pub mod io;
 pub mod landscape;
 pub mod maps;
-pub mod math;
 pub mod mesh;
 pub mod mesh_export;
 pub mod mesh_simplify;
-pub mod palette;
 pub mod paths;
 pub mod plant_cover;
 pub mod plants;
+pub mod palette;
 pub mod queue;
+pub mod math;
 pub mod render;
 pub mod scene;
 pub mod sky;
-pub mod sky_env;
+pub mod clouds;
 pub mod storm;
+pub mod sky_env;
+pub mod weather;
 pub mod texture;
 pub mod video;
 pub mod voxel_export;
-pub mod weather;
 
 pub use fractal::Program;
 pub use math::{Quat, V3, v3};

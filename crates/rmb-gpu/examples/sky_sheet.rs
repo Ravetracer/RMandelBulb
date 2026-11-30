@@ -14,27 +14,12 @@ const HOURS: [f64; 6] = [7.0, 10.0, 13.0, 18.5, 19.8, 21.5];
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let out = args
-        .get(1)
-        .cloned()
-        .unwrap_or_else(|| "sky_sheet.png".into());
+    let out = args.get(1).cloned().unwrap_or_else(|| "sky_sheet.png".into());
     let panorama = args.iter().any(|a| a == "--panorama");
-    let clouds = args
-        .iter()
-        .position(|a| a == "--clouds")
-        .and_then(|i| args.get(i + 1))
-        .cloned();
-    let cloud_rows = args
-        .windows(2)
-        .any(|w| w[0] == "--rows" && w[1] == "clouds");
-    let weather_rows = args
-        .windows(2)
-        .any(|w| w[0] == "--rows" && w[1] == "weather");
-    let (w, h) = if panorama {
-        (320u32, 160u32)
-    } else {
-        (256, 144)
-    };
+    let clouds = args.iter().position(|a| a == "--clouds").and_then(|i| args.get(i + 1)).cloned();
+    let cloud_rows = args.windows(2).any(|w| w[0] == "--rows" && w[1] == "clouds");
+    let weather_rows = args.windows(2).any(|w| w[0] == "--rows" && w[1] == "weather");
+    let (w, h) = if panorama { (320u32, 160u32) } else { (256, 144) };
     let names: Vec<&str> = if weather_rows {
         rmb_core::weather::Weather::preset_names()
     } else if cloud_rows {
@@ -76,11 +61,7 @@ fn main() {
             let img = rmb_gpu::render_blocking(ctx, &s, w, h, 4, |_| true).expect("render");
             for (i, px) in img.chunks(4).enumerate() {
                 let (x, y) = (i as u32 % w, i as u32 / w);
-                sheet.put_pixel(
-                    col as u32 * w + x,
-                    row as u32 * h + y,
-                    image::Rgba([px[0], px[1], px[2], 255]),
-                );
+                sheet.put_pixel(col as u32 * w + x, row as u32 * h + y, image::Rgba([px[0], px[1], px[2], 255]));
             }
         }
         eprintln!("{name}");

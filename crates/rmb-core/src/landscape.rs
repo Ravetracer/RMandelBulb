@@ -42,17 +42,11 @@ fn noise_d(x: f64, y: f64, salt: i32) -> (f64, f64, f64) {
     let dux = 30.0 * fx * fx * (fx * (fx - 2.0) + 1.0);
     let duy = 30.0 * fy * fy * (fy * (fy - 2.0) + 1.0);
     let (i, j) = (ix as i32, iy as i32);
-    let h = |dx: i32, dy: i32| {
-        crate::render::hash3(i.wrapping_add(dx), j.wrapping_add(dy), salt) as f64
-    };
+    let h = |dx: i32, dy: i32| crate::render::hash3(i.wrapping_add(dx), j.wrapping_add(dy), salt) as f64;
     let (a, b, c, d) = (h(0, 0), h(1, 0), h(0, 1), h(1, 1));
     let (k1, k2, k4) = (b - a, c - a, a - b - c + d);
     let n = a + k1 * ux + k2 * uy + k4 * ux * uy;
-    (
-        2.0 * n - 1.0,
-        2.0 * dux * (k1 + k4 * uy),
-        2.0 * duy * (k2 + k4 * ux),
-    )
+    (2.0 * n - 1.0, 2.0 * dux * (k1 + k4 * uy), 2.0 * duy * (k2 + k4 * ux))
 }
 
 fn salt(a: &[f64; 16]) -> i32 {
@@ -125,12 +119,7 @@ pub fn landscape_height(a: &[f64; 16], x: f64, y: f64) -> f64 {
     }
     if a[12] > 0.0 {
         let coast = a[13].abs().max(1e-6);
-        let jag = noise_d(
-            x / (coast * COAST_NOISE) + 3.3,
-            y / (coast * COAST_NOISE) + 7.1,
-            salt(a) + 9,
-        )
-        .0;
+        let jag = noise_d(x / (coast * COAST_NOISE) + 3.3, y / (coast * COAST_NOISE) + 7.1, salt(a) + 9).0;
         let r = (x * x + y * y).sqrt() + coast * COAST_JAG * jag;
         let t = ((r - (a[12] - coast)) / (2.0 * coast)).clamp(0.0, 1.0);
         let m = 1.0 - t * t * (3.0 - 2.0 * t);
@@ -221,18 +210,8 @@ pub fn landscape_zone(a: &[f64; 16], q: V3, h0: f64, size: f64) -> (u32, f64, f6
     let n1 = 0.5 + 0.5 * noise_d(q.x / ps, q.y / ps, 77).0;
     let n2 = 0.5 + 0.5 * noise_d(q.x / ps * 4.0 + 11.0, q.y / ps * 4.0, 78).0;
     let height = a[0].abs().max(1e-6);
-    let (z, sea, sand, line, rock, snow) = (
-        q.z,
-        a[7],
-        a[8].max(0.0),
-        a[9],
-        a[10].abs().max(1e-6),
-        a[11].clamp(0.0, 1.0),
-    );
-    if snow > 0.0
-        && z > line - (n1 - 0.5) * 0.2 * height
-        && slope < rock * (0.4 + 1.2 * snow) * (0.8 + 0.4 * n2)
-    {
+    let (z, sea, sand, line, rock, snow) = (q.z, a[7], a[8].max(0.0), a[9], a[10].abs().max(1e-6), a[11].clamp(0.0, 1.0));
+    if snow > 0.0 && z > line - (n1 - 0.5) * 0.2 * height && slope < rock * (0.4 + 1.2 * snow) * (0.8 + 0.4 * n2) {
         return (ZONE_SNOW, 0.82 + 0.16 * n2, slope);
     }
     if slope > rock * (0.8 + 0.4 * n1) {
@@ -268,13 +247,7 @@ pub enum LandscapePreset {
 }
 
 impl LandscapePreset {
-    pub const ALL: [LandscapePreset; 5] = [
-        LandscapePreset::Mountains,
-        LandscapePreset::Hills,
-        LandscapePreset::Canyons,
-        LandscapePreset::Island,
-        LandscapePreset::Alien,
-    ];
+    pub const ALL: [LandscapePreset; 5] = [LandscapePreset::Mountains, LandscapePreset::Hills, LandscapePreset::Canyons, LandscapePreset::Island, LandscapePreset::Alien];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -291,27 +264,13 @@ impl LandscapePreset {
             LandscapePreset::Mountains => "High, eroded mountains with rock faces and snowy peaks",
             LandscapePreset::Hills => "Low, green hills with soft tops",
             LandscapePreset::Canyons => "Red rock, steep cliffs with layers, sand in the valleys",
-            LandscapePreset::Island => {
-                "Mountains rising from the sea, sinking below it at the coast"
-            }
+            LandscapePreset::Island => "Mountains rising from the sea, sinking below it at the coast",
             LandscapePreset::Alien => "Sharp ridges in strange colors",
         }
     }
 
     pub fn primitive(self) -> Primitive {
-        let p = |height,
-                 size,
-                 detail,
-                 erosion,
-                 ridges,
-                 warp,
-                 sea_level,
-                 sand,
-                 snow_line,
-                 rock_slope,
-                 snow,
-                 island,
-                 terraces| Primitive::Landscape {
+        let p = |height, size, detail, erosion, ridges, warp, sea_level, sand, snow_line, rock_slope, snow, island, terraces| Primitive::Landscape {
             height,
             size,
             detail,
@@ -332,21 +291,11 @@ impl LandscapePreset {
             phase: 0.0,
         };
         match self {
-            LandscapePreset::Mountains => p(
-                2.2, 5.0, 8.0, 0.7, 0.35, 0.3, 0.2, 0.05, 1.7, 0.55, 0.5, 0.0, 0.0,
-            ),
-            LandscapePreset::Hills => p(
-                0.8, 5.0, 6.0, 0.3, 0.0, 0.2, 0.05, 0.03, 9.0, 0.6, 0.0, 0.0, 0.0,
-            ),
-            LandscapePreset::Canyons => p(
-                1.4, 4.0, 7.0, 1.0, 0.0, 0.6, 0.0, 0.3, 9.0, 0.7, 0.0, 0.0, 0.18,
-            ),
-            LandscapePreset::Island => p(
-                1.8, 4.0, 8.0, 0.6, 0.3, 0.3, 0.2, 0.05, 1.55, 0.55, 0.4, 5.0, 0.0,
-            ),
-            LandscapePreset::Alien => p(
-                1.6, 5.0, 8.0, 0.4, 0.9, 0.7, 0.1, 0.05, 1.4, 0.6, 0.6, 0.0, 0.0,
-            ),
+            LandscapePreset::Mountains => p(2.2, 5.0, 8.0, 0.7, 0.35, 0.3, 0.2, 0.05, 1.7, 0.55, 0.5, 0.0, 0.0),
+            LandscapePreset::Hills => p(0.8, 5.0, 6.0, 0.3, 0.0, 0.2, 0.05, 0.03, 9.0, 0.6, 0.0, 0.0, 0.0),
+            LandscapePreset::Canyons => p(1.4, 4.0, 7.0, 1.0, 0.0, 0.6, 0.0, 0.3, 9.0, 0.7, 0.0, 0.0, 0.18),
+            LandscapePreset::Island => p(1.8, 4.0, 8.0, 0.6, 0.3, 0.3, 0.2, 0.05, 1.55, 0.55, 0.4, 5.0, 0.0),
+            LandscapePreset::Alien => p(1.6, 5.0, 8.0, 0.4, 0.9, 0.7, 0.1, 0.05, 1.4, 0.6, 0.6, 0.0, 0.0),
         }
     }
 

@@ -49,32 +49,17 @@ const SHORTCUTS: &[(&str, &str)] = &[
     ("Ctrl+S / Ctrl+Shift+S", "Save / Save as"),
     ("Ctrl+E", "Export image"),
     ("Ctrl+Z / Ctrl+Shift+Z", "Undo / Redo"),
-    (
-        "Ctrl+C / Ctrl+V",
-        "Copy scene / paste scene or Mandelbulb3D parameters",
-    ),
+    ("Ctrl+C / Ctrl+V", "Copy scene / paste scene or Mandelbulb3D parameters"),
     ("Tab", "Switch Orbit / Fly navigation"),
     ("F1", "Help"),
-    (
-        "F12",
-        "Test render window (with denoiser, flares, bloom, streaks)",
-    ),
-    (
-        "Orbit: left drag",
-        "Orbit around the point under the cursor",
-    ),
+    ("F12", "Test render window (with denoiser, flares, bloom, streaks)"),
+    ("Orbit: left drag", "Orbit around the point under the cursor"),
     ("Orbit: Shift+drag, middle drag", "Look around"),
     ("Right drag", "Pan"),
     ("Wheel", "Orbit: move toward the cursor · Fly: speed"),
     ("Double-click", "Look at the point, set the focus distance"),
-    (
-        "Fly: W A S D, R F",
-        "Move forward/left/back/right, up/down (Shift: faster)",
-    ),
-    (
-        "Fly: Space",
-        "Mouse look: the mouse steers freely (full turns); Space or Esc releases the mouse",
-    ),
+    ("Fly: W A S D, R F", "Move forward/left/back/right, up/down (Shift: faster)"),
+    ("Fly: Space", "Mouse look: the mouse steers freely (full turns); Space or Esc releases the mouse"),
     ("Q E, arrow keys", "Roll, turn"),
 ];
 

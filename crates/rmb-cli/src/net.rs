@@ -20,11 +20,7 @@ fn bar(f: f32, width: usize) -> String {
 
 fn clock(s: f64) -> String {
     let s = s.max(0.0).round() as u64;
-    if s >= 3600 {
-        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
-    } else {
-        format!("{}:{:02}", s / 60, s % 60)
-    }
+    if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
 }
 
 /// `rmb-cli --network`: runs a render client until Ctrl+C.
@@ -32,11 +28,7 @@ pub fn client(args: &[String]) -> Result<(), String> {
     let mut opts = ClientOptions::default();
     let mut it = args.iter();
     while let Some(a) = it.next() {
-        let mut val = |name: &str| {
-            it.next()
-                .cloned()
-                .ok_or_else(|| format!("{name} needs a value"))
-        };
+        let mut val = |name: &str| it.next().cloned().ok_or_else(|| format!("{name} needs a value"));
         match a.as_str() {
             "--network" | "client" => {}
             "--name" => opts.name = Some(val("--name")?),
@@ -59,14 +51,8 @@ pub fn client(args: &[String]) -> Result<(), String> {
     };
     rmb_net::client::run_client(opts, |e| match e {
         ClientEvent::Started { name, port, specs } => {
-            eprintln!(
-                "RMandelbulb3D render client \"{name}\" on port {port} ({})",
-                specs.summary()
-            );
-            eprintln!(
-                "Announcing on the network (UDP port {}); stop with Ctrl+C.",
-                rmb_net::DISCOVERY_PORT
-            );
+            eprintln!("RMandelbulb3D render client \"{name}\" on port {port} ({})", specs.summary());
+            eprintln!("Announcing on the network (UDP port {}); stop with Ctrl+C.", rmb_net::DISCOVERY_PORT);
         }
         ClientEvent::Waiting => {
             end_line(&mut line_open);
@@ -78,37 +64,17 @@ pub fn client(args: &[String]) -> Result<(), String> {
         }
         ClientEvent::Files { done, total } => {
             if tty {
-                eprint!(
-                    "\r\x1b[2KReceiving files {done}/{total} {}",
-                    bar(done as f32 / total.max(1) as f32, 20)
-                );
+                eprint!("\r\x1b[2KReceiving files {done}/{total} {}", bar(done as f32 / total.max(1) as f32, 20));
                 line_open = true;
             }
         }
-        ClientEvent::Rendering {
-            unit,
-            fraction,
-            done,
-            total,
-        } => {
-            if last_draw.elapsed() < Duration::from_millis(200) && fraction > 0.0 && fraction < 1.0
-            {
+        ClientEvent::Rendering { unit, fraction, done, total } => {
+            if last_draw.elapsed() < Duration::from_millis(200) && fraction > 0.0 && fraction < 1.0 {
                 return;
             }
             last_draw = Instant::now();
-            let job = if total > 0 {
-                done as f32 / total as f32
-            } else {
-                0.0
-            };
-            let text = format!(
-                "{:<16} {} {:3.0}%   job {} {:3.0}% ({done}/{total})",
-                unit.label(),
-                bar(fraction, 20),
-                fraction * 100.0,
-                bar(job, 20),
-                job * 100.0
-            );
+            let job = if total > 0 { done as f32 / total as f32 } else { 0.0 };
+            let text = format!("{:<16} {} {:3.0}%   job {} {:3.0}% ({done}/{total})", unit.label(), bar(fraction, 20), fraction * 100.0, bar(job, 20), job * 100.0);
             if tty {
                 eprint!("\r\x1b[2K{text}");
                 line_open = true;
@@ -155,34 +121,10 @@ struct NetOpts {
 }
 
 fn parse(args: &[String]) -> Result<NetOpts, String> {
-    let mut o = NetOpts {
-        input: None,
-        output: None,
-        width: None,
-        height: None,
-        samples: 64,
-        from: None,
-        to: None,
-        still: false,
-        clients: None,
-        addresses: Vec::new(),
-        key: None,
-        local: false,
-        wait: 3.0,
-        sixteen: false,
-        exr: false,
-        keep_frames: false,
-        ffmpeg: None,
-        denoise: None,
-        tiles: None,
-    };
+    let mut o = NetOpts { input: None, output: None, width: None, height: None, samples: 64, from: None, to: None, still: false, clients: None, addresses: Vec::new(), key: None, local: false, wait: 3.0, sixteen: false, exr: false, keep_frames: false, ffmpeg: None, denoise: None, tiles: None };
     let mut it = args.iter();
     while let Some(a) = it.next() {
-        let mut val = |name: &str| {
-            it.next()
-                .cloned()
-                .ok_or_else(|| format!("{name} needs a value"))
-        };
+        let mut val = |name: &str| it.next().cloned().ok_or_else(|| format!("{name} needs a value"));
         match a.as_str() {
             "-o" => o.output = Some(PathBuf::from(val("-o")?)),
             "-W" => o.width = Some(val("-W")?.parse().map_err(|_| "bad width")?),
@@ -193,12 +135,7 @@ fn parse(args: &[String]) -> Result<NetOpts, String> {
             "--still" => o.still = true,
             "--clients" => {
                 let v = val("--clients")?;
-                o.clients = (v != "all").then(|| {
-                    v.split(',')
-                        .map(|s| s.trim().to_string())
-                        .filter(|s| !s.is_empty())
-                        .collect()
-                });
+                o.clients = (v != "all").then(|| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect());
             }
             "--client" => o.addresses.push(val("--client")?),
             "--key" => o.key = Some(val("--key")?),
@@ -209,11 +146,7 @@ fn parse(args: &[String]) -> Result<NetOpts, String> {
             "--keep-frames" => o.keep_frames = true,
             "--tiles" => {
                 let v = val("--tiles")?;
-                o.tiles = Some(if v == "off" {
-                    0
-                } else {
-                    v.parse().map_err(|_| "bad tile size")?
-                });
+                o.tiles = Some(if v == "off" { 0 } else { v.parse().map_err(|_| "bad tile size")? });
             }
             "--ffmpeg" => o.ffmpeg = Some(PathBuf::from(val("--ffmpeg")?)),
             "--denoise" => o.denoise = Some(true),
@@ -245,17 +178,8 @@ pub fn list(args: &[String]) -> Result<(), String> {
         if s.info.version != rmb_net::version() {
             flags.push(format!("version {}", s.info.version));
         }
-        let flags = if flags.is_empty() {
-            String::new()
-        } else {
-            format!("  [{}]", flags.join(", "))
-        };
-        println!(
-            "{:<20} {:<22} {}{flags}",
-            s.info.name,
-            s.addr,
-            s.info.specs.summary()
-        );
+        let flags = if flags.is_empty() { String::new() } else { format!("  [{}]", flags.join(", ")) };
+        println!("{:<20} {:<22} {}{flags}", s.info.name, s.addr, s.info.specs.summary());
     }
     Ok(())
 }
@@ -274,26 +198,16 @@ pub fn render(args: &[String]) -> Result<(), String> {
         (None, Some(h)) => (((h as f64) * scene.aspect()).round().max(1.0) as u32, h),
         (None, None) => (scene.width, scene.height),
     };
-    let animated = scene
-        .animation
-        .as_ref()
-        .is_some_and(|a| !a.keyframes.is_empty())
-        && !o.still;
+    let animated = scene.animation.as_ref().is_some_and(|a| !a.keyframes.is_empty()) && !o.still;
     let (kind, output) = if animated {
         let anim = scene.animation.clone().unwrap_or_default();
         let plan = rmb_core::animation::AnimationPlan::new(&anim)?;
         let last = plan.frame_count() - 1;
-        let (from, to) = (
-            o.from.unwrap_or(0).min(last),
-            o.to.unwrap_or(last).min(last),
-        );
+        let (from, to) = (o.from.unwrap_or(0).min(last), o.to.unwrap_or(last).min(last));
         if from > to {
             return Err("--from is after --to".into());
         }
-        let path = o
-            .output
-            .clone()
-            .unwrap_or_else(|| input.with_extension("mp4"));
+        let path = o.output.clone().unwrap_or_else(|| input.with_extension("mp4"));
         let ffmpeg = rmb_core::video::ffmpeg_program(o.ffmpeg.as_deref());
         let mut format = rmb_core::video::VideoFormat::from_path(&path);
         if format.is_images() {
@@ -304,61 +218,25 @@ pub fn render(args: &[String]) -> Result<(), String> {
             }
         }
         if format.needs_ffmpeg() && !rmb_core::video::ffmpeg_available(&ffmpeg) {
-            return Err(format!(
-                "{} needs ffmpeg, which was not found (install it or give --ffmpeg)",
-                format.label()
-            ));
+            return Err(format!("{} needs ffmpeg, which was not found (install it or give --ffmpeg)", format.label()));
         }
-        (
-            JobKind::Animation { from, to },
-            Output::Animation {
-                path,
-                format,
-                ffmpeg,
-                keep_frames: o.keep_frames,
-            },
-        )
+        (JobKind::Animation { from, to }, Output::Animation { path, format, ffmpeg, keep_frames: o.keep_frames })
     } else {
-        let path = o
-            .output
-            .clone()
-            .unwrap_or_else(|| input.with_extension("png"));
-        (
-            JobKind::Still,
-            Output::Still {
-                kind: rmb_core::io::image::ImageKind::of_path(&path, o.sixteen),
-                path,
-            },
-        )
+        let path = o.output.clone().unwrap_or_else(|| input.with_extension("png"));
+        (JobKind::Still, Output::Still { kind: rmb_core::io::image::ImageKind::of_path(&path, o.sixteen), path })
     };
     let mut targets = find_targets(&o)?;
     if o.local {
         targets.push(rmb_net::client::start_local(o.key.clone())?);
     }
     if targets.is_empty() {
-        return Err(
-            "no clients to render on (start them with: rmb-cli --network, or add --local)".into(),
-        );
+        return Err("no clients to render on (start them with: rmb-cli --network, or add --local)".into());
     }
-    eprintln!(
-        "Rendering on {} client{}:",
-        targets.len(),
-        if targets.len() == 1 { "" } else { "s" }
-    );
+    eprintln!("Rendering on {} client{}:", targets.len(), if targets.len() == 1 { "" } else { "s" });
     for t in &targets {
         eprintln!("  {:<20} {}", t.name, t.specs.summary());
     }
-    let req = JobRequest {
-        scene,
-        scene_dir: input.parent().map(|p| p.to_path_buf()),
-        width: w,
-        height: h,
-        samples: o.samples,
-        kind,
-        output,
-        key: o.key.clone(),
-        tiles: o.tiles,
-    };
+    let req = JobRequest { scene, scene_dir: input.parent().map(|p| p.to_path_buf()), width: w, height: h, samples: o.samples, kind, output, key: o.key.clone(), tiles: o.tiles };
     let status = Arc::new(Mutex::new(Status::default()));
     let cancel = Arc::new(AtomicBool::new(false));
     let st = status.clone();
@@ -373,16 +251,9 @@ pub fn render(args: &[String]) -> Result<(), String> {
     if let Ok(s) = status.lock() {
         display.draw(&s, animated);
     }
-    let result = worker
-        .join()
-        .map_err(|_| "the job stopped unexpectedly".to_string())?;
+    let result = worker.join().map_err(|_| "the job stopped unexpectedly".to_string())?;
     let summary = result?;
-    let took = status
-        .lock()
-        .ok()
-        .and_then(|s| s.started)
-        .map(|t| t.elapsed().as_secs_f64())
-        .unwrap_or(0.0);
+    let took = status.lock().ok().and_then(|s| s.started).map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0);
     eprintln!("{summary}, {}", clock(took));
     Ok(())
 }
@@ -402,23 +273,14 @@ fn find_targets(o: &NetOpts) -> Result<Vec<Target>, String> {
                 continue;
             }
             if s.info.version != rmb_net::version() {
-                eprintln!(
-                    "  skipped {}: version {} (this server: {})",
-                    s.info.name,
-                    s.info.version,
-                    rmb_net::version()
-                );
+                eprintln!("  skipped {}: version {} (this server: {})", s.info.name, s.info.version, rmb_net::version());
                 continue;
             }
             if s.info.busy {
                 eprintln!("  skipped {}: busy with another job", s.info.name);
                 continue;
             }
-            targets.push(Target {
-                name: s.info.name,
-                addr: s.addr,
-                specs: s.info.specs,
-            });
+            targets.push(Target { name: s.info.name, addr: s.addr, specs: s.info.specs });
         }
         if let Some(names) = &o.clients {
             for n in names {
@@ -430,11 +292,7 @@ fn find_targets(o: &NetOpts) -> Result<Vec<Target>, String> {
     }
     for a in &o.addresses {
         let addr = rmb_net::discovery::parse_address(a)?;
-        targets.push(Target {
-            name: a.clone(),
-            addr,
-            specs: Default::default(),
-        });
+        targets.push(Target { name: a.clone(), addr, specs: Default::default() });
     }
     Ok(targets)
 }
@@ -451,41 +309,16 @@ impl Display {
         let what = if animated { "frames" } else { "pieces" };
         let f = s.fraction();
         let el = s.started.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0);
-        let eta = if f > 0.02 && f < 1.0 {
-            format!(", about {} left", clock(el / f as f64 - el))
-        } else {
-            String::new()
-        };
-        let mut out = vec![format!(
-            "{:<11} {} {:3.0}%  {}/{} {what}  {}{eta}",
-            s.phase,
-            bar(f, 30),
-            f * 100.0,
-            s.done,
-            s.total,
-            clock(el)
-        )];
+        let eta = if f > 0.02 && f < 1.0 { format!(", about {} left", clock(el / f as f64 - el)) } else { String::new() };
+        let mut out = vec![format!("{:<11} {} {:3.0}%  {}/{} {what}  {}{eta}", s.phase, bar(f, 30), f * 100.0, s.done, s.total, clock(el))];
         for c in &s.clients {
             let piece = match (c.unit, c.state.as_str()) {
-                (Some(u), "rendering") => format!(
-                    "{:<14} {} {:3.0}%",
-                    unit_short(u),
-                    bar(c.fraction, 16),
-                    c.fraction * 100.0
-                ),
+                (Some(u), "rendering") => format!("{:<14} {} {:3.0}%", unit_short(u), bar(c.fraction, 16), c.fraction * 100.0),
                 _ => format!("{:<37}", truncate(&c.state, 37)),
             };
             let speed = c.speed_text(s);
-            let speed = if speed.is_empty() {
-                speed
-            } else {
-                format!("  {speed}")
-            };
-            out.push(format!(
-                "  {:<18} {piece}  {:>3} done{speed}",
-                truncate(&c.name, 18),
-                c.units_done
-            ));
+            let speed = if speed.is_empty() { speed } else { format!("  {speed}") };
+            out.push(format!("  {:<18} {piece}  {:>3} done{speed}", truncate(&c.name, 18), c.units_done));
         }
         if std::io::stderr().is_terminal() {
             let mut e = std::io::stderr().lock();
@@ -496,11 +329,7 @@ impl Display {
                 let _ = writeln!(e, "\x1b[2K{l}");
             }
             self.lines = out.len();
-        } else if self
-            .last_plain
-            .is_none_or(|t| t.elapsed() > Duration::from_secs(5))
-            || s.finished
-        {
+        } else if self.last_plain.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) || s.finished {
             self.last_plain = Some(Instant::now());
             eprintln!("{}", out[0]);
         }
@@ -512,9 +341,5 @@ fn unit_short(u: Unit) -> String {
 }
 
 fn truncate(s: &str, n: usize) -> String {
-    if s.chars().count() <= n {
-        s.to_string()
-    } else {
-        s.chars().take(n.saturating_sub(1)).collect::<String>() + "…"
-    }
+    if s.chars().count() <= n { s.to_string() } else { s.chars().take(n.saturating_sub(1)).collect::<String>() + "…" }
 }

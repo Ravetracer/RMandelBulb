@@ -16,18 +16,7 @@ struct Quadric([f64; 10]);
 impl Quadric {
     fn plane(n: [f64; 3], d: f64, w: f64) -> Quadric {
         let [a, b, c] = n;
-        Quadric([
-            a * a * w,
-            a * b * w,
-            a * c * w,
-            a * d * w,
-            b * b * w,
-            b * c * w,
-            b * d * w,
-            c * c * w,
-            c * d * w,
-            d * d * w,
-        ])
+        Quadric([a * a * w, a * b * w, a * c * w, a * d * w, b * b * w, b * c * w, b * d * w, c * c * w, c * d * w, d * d * w])
     }
 
     fn add(&mut self, o: &Quadric) {
@@ -39,16 +28,7 @@ impl Quadric {
     fn error(&self, p: [f64; 3]) -> f64 {
         let q = &self.0;
         let [x, y, z] = p;
-        q[0] * x * x
-            + 2.0 * q[1] * x * y
-            + 2.0 * q[2] * x * z
-            + 2.0 * q[3] * x
-            + q[4] * y * y
-            + 2.0 * q[5] * y * z
-            + 2.0 * q[6] * y
-            + q[7] * z * z
-            + 2.0 * q[8] * z
-            + q[9]
+        q[0] * x * x + 2.0 * q[1] * x * y + 2.0 * q[2] * x * z + 2.0 * q[3] * x + q[4] * y * y + 2.0 * q[5] * y * z + 2.0 * q[6] * y + q[7] * z * z + 2.0 * q[8] * z + q[9]
     }
 
     /// The point of least error, when the quadric is well conditioned.
@@ -61,12 +41,9 @@ impl Quadric {
             return None;
         }
         let r = [-q[3], -q[6], -q[8]];
-        let x =
-            (r[0] * (d * f - e * e) - b * (r[1] * f - e * r[2]) + c * (r[1] * e - d * r[2])) / det;
-        let y =
-            (a * (r[1] * f - e * r[2]) - r[0] * (b * f - e * c) + c * (b * r[2] - r[1] * c)) / det;
-        let z =
-            (a * (d * r[2] - r[1] * e) - b * (b * r[2] - r[1] * c) + r[0] * (b * e - d * c)) / det;
+        let x = (r[0] * (d * f - e * e) - b * (r[1] * f - e * r[2]) + c * (r[1] * e - d * r[2])) / det;
+        let y = (a * (r[1] * f - e * r[2]) - r[0] * (b * f - e * c) + c * (b * r[2] - r[1] * c)) / det;
+        let z = (a * (d * r[2] - r[1] * e) - b * (b * r[2] - r[1] * c) + r[0] * (b * e - d * c)) / det;
         Some([x, y, z])
     }
 }
@@ -102,11 +79,7 @@ fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 }
 
 fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -151,18 +124,11 @@ impl Simplifier {
         let mut q = self.quad[a as usize];
         q.add(&self.quad[b as usize]);
         let (pa, pb) = (self.pos[a as usize], self.pos[b as usize]);
-        let mid = [
-            (pa[0] + pb[0]) * 0.5,
-            (pa[1] + pb[1]) * 0.5,
-            (pa[2] + pb[2]) * 0.5,
-        ];
+        let mid = [(pa[0] + pb[0]) * 0.5, (pa[1] + pb[1]) * 0.5, (pa[2] + pb[2]) * 0.5];
         let len2 = dot(sub(pa, pb), sub(pa, pb));
         let mut best = (q.error(mid), mid);
         // The optimum only near the edge (far points come from nearly flat quadrics).
-        if let Some(o) = q
-            .optimum()
-            .filter(|o| dot(sub(*o, mid), sub(*o, mid)) <= len2)
-        {
+        if let Some(o) = q.optimum().filter(|o| dot(sub(*o, mid), sub(*o, mid)) <= len2) {
             let e = q.error(o);
             if e < best.0 {
                 best = (e, o);
@@ -179,13 +145,7 @@ impl Simplifier {
 
     fn push(&self, heap: &mut BinaryHeap<Candidate>, a: u32, b: u32) {
         let (cost, _) = self.plan(a, b);
-        heap.push(Candidate {
-            cost: cost as f32,
-            a,
-            b,
-            va: self.version[a as usize],
-            vb: self.version[b as usize],
-        });
+        heap.push(Candidate { cost: cost as f32, a, b, va: self.version[a as usize], vb: self.version[b as usize] });
     }
 
     /// Whether `a`-`b` can collapse to `p`: exactly two triangles share the edge, the two
@@ -195,10 +155,7 @@ impl Simplifier {
         if self.frozen[a as usize] || self.frozen[b as usize] {
             return false;
         }
-        let shared_tris = self.around[a as usize]
-            .iter()
-            .filter(|&&t| self.tri_alive[t as usize] && self.tris[t as usize].contains(&b))
-            .count();
+        let shared_tris = self.around[a as usize].iter().filter(|&&t| self.tri_alive[t as usize] && self.tris[t as usize].contains(&b)).count();
         if shared_tris != 2 {
             return false;
         }
@@ -213,13 +170,7 @@ impl Simplifier {
                 }
                 let before = self.normal(tri);
                 let moved = tri.map(|w| if w == v { u32::MAX } else { w });
-                let q = |w: u32| {
-                    if w == u32::MAX {
-                        p
-                    } else {
-                        self.pos[w as usize]
-                    }
-                };
+                let q = |w: u32| if w == u32::MAX { p } else { self.pos[w as usize] };
                 let after = cross(sub(q(moved[1]), q(moved[0])), sub(q(moved[2]), q(moved[0])));
                 let (lb, la) = (dot(before, before).sqrt(), dot(after, after).sqrt());
                 if la <= 1e-30 || dot(before, after) < 0.2 * lb * la {
@@ -234,20 +185,12 @@ impl Simplifier {
 /// Reduces `mesh` to at most `target` triangles (fewer when the surface allows no more
 /// collapses). Normals are recomputed; colors are dropped (compute them afterwards). `progress`
 /// gets the share done and returns false to cancel. Returns the triangle count.
-pub fn decimate(
-    mesh: &mut Mesh,
-    target: usize,
-    progress: &mut dyn FnMut(f32) -> bool,
-) -> Result<usize, String> {
+pub fn decimate(mesh: &mut Mesh, target: usize, progress: &mut dyn FnMut(f32) -> bool) -> Result<usize, String> {
     let n_tris = mesh.triangles.len();
     if target >= n_tris || n_tris == 0 {
         return Ok(n_tris);
     }
-    let pos: Vec<[f64; 3]> = mesh
-        .positions
-        .iter()
-        .map(|p| [p[0] as f64, p[1] as f64, p[2] as f64])
-        .collect();
+    let pos: Vec<[f64; 3]> = mesh.positions.iter().map(|p| [p[0] as f64, p[1] as f64, p[2] as f64]).collect();
     let mut s = Simplifier {
         quad: vec![Quadric::default(); pos.len()],
         version: vec![0; pos.len()],
@@ -295,13 +238,7 @@ pub fn decimate(
             let (a, b) = (t[k], t[(k + 1) % 3]);
             if a < b {
                 let (cost, _) = s.plan(a, b);
-                first.push(Candidate {
-                    cost: cost as f32,
-                    a,
-                    b,
-                    va: 0,
-                    vb: 0,
-                });
+                first.push(Candidate { cost: cost as f32, a, b, va: 0, vb: 0 });
             }
         }
     }
@@ -311,18 +248,12 @@ pub fn decimate(
     let mut steps = 0u32;
     while live > target {
         steps = steps.wrapping_add(1);
-        if steps.is_multiple_of(16384)
-            && !progress((n_tris - live) as f32 / (n_tris - target) as f32)
-        {
+        if steps.is_multiple_of(16384) && !progress((n_tris - live) as f32 / (n_tris - target) as f32) {
             return Err("cancelled".into());
         }
         let Some(c) = heap.pop() else { break };
         let (a, b) = (c.a, c.b);
-        if !s.alive[a as usize]
-            || !s.alive[b as usize]
-            || s.version[a as usize] != c.va
-            || s.version[b as usize] != c.vb
-        {
+        if !s.alive[a as usize] || !s.alive[b as usize] || s.version[a as usize] != c.va || s.version[b as usize] != c.vb {
             continue;
         }
         let (_, p) = s.plan(a, b);
@@ -409,10 +340,7 @@ mod tests {
                 Ok(())
             }
         }
-        let grid = Grid::new(&MeshSettings {
-            resolution: 64,
-            ..Default::default()
-        });
+        let grid = Grid::new(&MeshSettings { resolution: 64, ..Default::default() });
         let mut mesh = surface_nets(&mut Sphere, &grid, 0.0, &mut |_| true).expect("mesh");
         let before = mesh.triangles.len();
         let target = before / 10;
@@ -426,21 +354,11 @@ mod tests {
                 *edges.entry((a, b)).or_insert(0) += 1;
             }
         }
-        assert!(
-            edges.values().all(|n| *n == 2),
-            "open or non-manifold edges"
-        );
+        assert!(edges.values().all(|n| *n == 2), "open or non-manifold edges");
         // Euler characteristic of a sphere.
-        assert_eq!(
-            mesh.positions.len() as i64 - edges.len() as i64 + mesh.triangles.len() as i64,
-            2
-        );
+        assert_eq!(mesh.positions.len() as i64 - edges.len() as i64 + mesh.triangles.len() as i64, 2);
         // Still on the sphere.
-        let worst = mesh
-            .positions
-            .iter()
-            .map(|p| ((p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt() - 1.0).abs())
-            .fold(0.0f32, f32::max);
+        let worst = mesh.positions.iter().map(|p| ((p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt() - 1.0).abs()).fold(0.0f32, f32::max);
         assert!(worst < 0.02, "max deviation {worst}");
     }
 }

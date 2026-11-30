@@ -40,11 +40,7 @@ pub fn load_models(scene: &crate::Scene) -> Vec<String> {
     }
     failed.extend(crate::plant_cover::load(scene));
     // Land plants' root caches: requested by building the program, then waited for.
-    if scene.objects.iter().any(|o| {
-        o.enabled
-            && !o.plants.is_empty()
-            && matches!(o.shape, Shape::Primitive(Primitive::Landscape { .. }))
-    }) {
+    if scene.objects.iter().any(|o| o.enabled && !o.plants.is_empty() && matches!(o.shape, Shape::Primitive(Primitive::Landscape { .. }))) {
         let _ = crate::fractal::Program::for_scene(scene);
         crate::plants::wait_root_caches();
     }
@@ -126,24 +122,12 @@ pub enum Primitive {
     /// The ground: everything below z = 0 is solid.
     Plane,
     /// Box of the given full size, edges rounded by `rounding`.
-    Box {
-        size: [f64; 3],
-        rounding: f64,
-    },
-    Sphere {
-        radius: f64,
-    },
+    Box { size: [f64; 3], rounding: f64 },
+    Sphere { radius: f64 },
     /// Upright cylinder (along z), centered on the origin.
-    Cylinder {
-        radius: f64,
-        height: f64,
-        rounding: f64,
-    },
+    Cylinder { radius: f64, height: f64, rounding: f64 },
     /// Ring around the z axis.
-    Torus {
-        major: f64,
-        minor: f64,
-    },
+    Torus { major: f64, minor: f64 },
     /// A water surface at z = 0 with ocean waves (`water_height`): many waves around the
     /// wind direction, their crests sharpened by drag. It reflects by itself
     /// (Fresnel, `reflect`) and shows foam on the crests. `phase` is the time of the waves;
@@ -186,26 +170,13 @@ pub enum Primitive {
         medium: WaterMedium,
     },
     /// Upright pill: a cylinder with half-sphere ends, `height` from end to end.
-    Capsule {
-        radius: f64,
-        height: f64,
-    },
+    Capsule { radius: f64, height: f64 },
     /// Upright cone from the bottom radius to the top radius (0: pointed), centered on the origin.
-    Cone {
-        bottom: f64,
-        top: f64,
-        height: f64,
-    },
+    Cone { bottom: f64, top: f64, height: f64 },
     /// Upright six-sided prism; `radius` from the axis to the middle of a side.
-    HexPrism {
-        radius: f64,
-        height: f64,
-    },
+    HexPrism { radius: f64, height: f64 },
     /// Upright prism with an equilateral triangle as its section; `side` is its side length.
-    TriPrism {
-        side: f64,
-        height: f64,
-    },
+    TriPrism { side: f64, height: f64 },
     /// An ocean floor at z = 0 (everything below is solid): rolling hills from noise and sand
     /// ripples across `angle` (degrees), `ripple_length` apart (`seabed_height`), with rocks,
     /// pebbles and swaying seaweed on it (`seabed_parts`). `phase` is the time of the
@@ -289,56 +260,20 @@ pub enum Primitive {
 
 impl Primitive {
     /// Names by [`Primitive::index`].
-    pub const NAMES: [&'static str; 12] = [
-        "Plane",
-        "Box",
-        "Sphere",
-        "Cylinder",
-        "Torus",
-        "Water",
-        "Capsule",
-        "Cone",
-        "Hexagonal prism",
-        "Triangular prism",
-        "Seabed",
-        "Landscape",
-    ];
+    pub const NAMES: [&'static str; 12] = ["Plane", "Box", "Sphere", "Cylinder", "Torus", "Water", "Capsule", "Cone", "Hexagonal prism", "Triangular prism", "Seabed", "Landscape"];
 
     /// The primitives with sensible start values (in menu order).
     pub fn defaults() -> [Primitive; 12] {
         [
             Primitive::Plane,
-            Primitive::Box {
-                size: [1.0, 1.0, 1.0],
-                rounding: 0.0,
-            },
+            Primitive::Box { size: [1.0, 1.0, 1.0], rounding: 0.0 },
             Primitive::Sphere { radius: 0.5 },
-            Primitive::Cylinder {
-                radius: 0.3,
-                height: 1.0,
-                rounding: 0.0,
-            },
-            Primitive::Capsule {
-                radius: 0.25,
-                height: 1.0,
-            },
-            Primitive::Cone {
-                bottom: 0.4,
-                top: 0.0,
-                height: 1.0,
-            },
-            Primitive::Torus {
-                major: 0.6,
-                minor: 0.15,
-            },
-            Primitive::HexPrism {
-                radius: 0.4,
-                height: 1.0,
-            },
-            Primitive::TriPrism {
-                side: 0.8,
-                height: 1.0,
-            },
+            Primitive::Cylinder { radius: 0.3, height: 1.0, rounding: 0.0 },
+            Primitive::Capsule { radius: 0.25, height: 1.0 },
+            Primitive::Cone { bottom: 0.4, top: 0.0, height: 1.0 },
+            Primitive::Torus { major: 0.6, minor: 0.15 },
+            Primitive::HexPrism { radius: 0.4, height: 1.0 },
+            Primitive::TriPrism { side: 0.8, height: 1.0 },
             Primitive::water(),
             Primitive::seabed(),
             Primitive::landscape(),
@@ -382,10 +317,7 @@ impl Primitive {
             spray: water_spray_default(),
             drop_size: water_drop_size_default(),
             drop_variation: water_drop_variation_default(),
-            medium: WaterMedium {
-                see_through: true,
-                ..WaterMedium::default()
-            },
+            medium: WaterMedium { see_through: true, ..WaterMedium::default() },
         }
     }
 
@@ -415,10 +347,7 @@ impl Primitive {
 
     /// Water, the seabed and the landscape exist once per scene (the app offers no second one).
     pub fn single(&self) -> bool {
-        matches!(
-            self,
-            Primitive::Water { .. } | Primitive::Seabed { .. } | Primitive::Landscape { .. }
-        )
+        matches!(self, Primitive::Water { .. } | Primitive::Seabed { .. } | Primitive::Landscape { .. })
     }
 
     /// The medium settings of water (None for other primitives).
@@ -445,112 +374,17 @@ impl Primitive {
             Primitive::Plane => [0.0; 16],
             Primitive::Box { size, rounding } => p4([size[0], size[1], size[2], rounding]),
             Primitive::Sphere { radius } => p4([radius, 0.0, 0.0, 0.0]),
-            Primitive::Cylinder {
-                radius,
-                height,
-                rounding,
-            } => p4([radius, height, rounding, 0.0]),
+            Primitive::Cylinder { radius, height, rounding } => p4([radius, height, rounding, 0.0]),
             Primitive::Torus { major, minor } => p4([major, minor, 0.0, 0.0]),
-            Primitive::Water {
-                amplitude,
-                wavelength,
-                phase,
-                angle,
-                choppy,
-                detail,
-                foam,
-                reflect,
-                shore,
-                spray,
-                drop_size,
-                drop_variation,
-                ..
-            } => p12([
-                amplitude,
-                wavelength,
-                phase,
-                angle,
-                choppy,
-                detail,
-                foam,
-                reflect,
-                shore,
-                spray,
-                drop_size,
-                drop_variation,
-            ]),
+            Primitive::Water { amplitude, wavelength, phase, angle, choppy, detail, foam, reflect, shore, spray, drop_size, drop_variation, .. } => p12([amplitude, wavelength, phase, angle, choppy, detail, foam, reflect, shore, spray, drop_size, drop_variation]),
             Primitive::Capsule { radius, height } => p4([radius, height, 0.0, 0.0]),
-            Primitive::Cone {
-                bottom,
-                top,
-                height,
-            } => p4([bottom, top, height, 0.0]),
+            Primitive::Cone { bottom, top, height } => p4([bottom, top, height, 0.0]),
             Primitive::HexPrism { radius, height } => p4([radius, height, 0.0, 0.0]),
             Primitive::TriPrism { side, height } => p4([side, height, 0.0, 0.0]),
-            Primitive::Seabed {
-                hills,
-                hill_size,
-                ripples,
-                ripple_length,
-                angle,
-                rocks,
-                rock_size,
-                pebbles,
-                seaweed,
-                weed_height,
-                sway,
-                phase,
-                ..
-            } => p12([
-                hills,
-                hill_size,
-                ripples,
-                ripple_length,
-                angle,
-                rocks,
-                rock_size,
-                pebbles,
-                seaweed,
-                weed_height,
-                sway,
-                phase,
-            ]),
-            Primitive::Landscape {
-                height,
-                size,
-                detail,
-                erosion,
-                ridges,
-                warp,
-                seed,
-                sea_level,
-                sand,
-                snow_line,
-                rock_slope,
-                snow,
-                island,
-                coast,
-                terraces,
-                terrace_sharpness,
-                ..
-            } => [
-                height,
-                size,
-                detail,
-                erosion,
-                ridges,
-                warp,
-                seed,
-                sea_level,
-                sand,
-                snow_line,
-                rock_slope,
-                snow,
-                island,
-                coast,
-                terraces,
-                terrace_sharpness,
-            ],
+            Primitive::Seabed { hills, hill_size, ripples, ripple_length, angle, rocks, rock_size, pebbles, seaweed, weed_height, sway, phase, .. } => p12([hills, hill_size, ripples, ripple_length, angle, rocks, rock_size, pebbles, seaweed, weed_height, sway, phase]),
+            Primitive::Landscape { height, size, detail, erosion, ridges, warp, seed, sea_level, sand, snow_line, rock_slope, snow, island, coast, terraces, terrace_sharpness, .. } => {
+                [height, size, detail, erosion, ridges, warp, seed, sea_level, sand, snow_line, rock_slope, snow, island, coast, terraces, terrace_sharpness]
+            }
         }
     }
 
@@ -659,35 +493,7 @@ impl BubbleSource {
 
 impl Default for WaterMedium {
     fn default() -> Self {
-        WaterMedium {
-            see_through: false,
-            ior: 1.33,
-            color: [0.03, 0.22, 0.3],
-            filter: [0.12, 0.6, 0.78],
-            visibility: 3.0,
-            murk: 0.25,
-            depth_dark: 1.0,
-            caustics: 1.0,
-            caustic_sharpness: 0.5,
-            light_rays: 0.4,
-            bubbles: 0.2,
-            bubble_size: 0.012,
-            bubble_speed: 0.25,
-            bubble_rim: 0.35,
-            bubble_source: BubbleSource::Everywhere,
-            vent_spacing: 1.0,
-            plume_width: 0.08,
-            particles: 0.15,
-            particle_size: 0.0025,
-            time: 0.0,
-            lens: 0.2,
-            flat_lens: true,
-            lens_drops: 0.4,
-            lens_wet: 0.0,
-            dry_time: 5.0,
-            drop_trails: 0.6,
-            drop_focus: 0.0,
-        }
+        WaterMedium { see_through: false, ior: 1.33, color: [0.03, 0.22, 0.3], filter: [0.12, 0.6, 0.78], visibility: 3.0, murk: 0.25, depth_dark: 1.0, caustics: 1.0, caustic_sharpness: 0.5, light_rays: 0.4, bubbles: 0.2, bubble_size: 0.012, bubble_speed: 0.25, bubble_rim: 0.35, bubble_source: BubbleSource::Everywhere, vent_spacing: 1.0, plume_width: 0.08, particles: 0.15, particle_size: 0.0025, time: 0.0, lens: 0.2, flat_lens: true, lens_drops: 0.4, lens_wet: 0.0, dry_time: 5.0, drop_trails: 0.6, drop_focus: 0.0 }
     }
 }
 
@@ -696,8 +502,7 @@ impl WaterMedium {
     /// filter color plus the murk (the same for all channels).
     pub fn extinction(&self) -> [f64; 3] {
         let vis = self.visibility.max(1e-6);
-        self.filter
-            .map(|f| -(f as f64).clamp(1e-4, 1.0).ln() / vis + self.murk.max(0.0) * 3.0 / vis)
+        self.filter.map(|f| -(f as f64).clamp(1e-4, 1.0).ln() / vis + self.murk.max(0.0) * 3.0 / vis)
     }
 
     /// Light scattered per scene unit (all colors alike): the murk plus a little that even
@@ -740,25 +545,13 @@ pub fn refract_dir(i: V3, n: V3, eta: f64) -> Option<V3> {
 /// wave lengths) and by `strength`. With `shaft` > 0 the light lands at that depth below the
 /// surface instead of at `q`'s: the pattern stays the same along the light (light shafts).
 #[allow(clippy::too_many_arguments)]
-pub fn water_caustic(
-    a: &[f64; 16],
-    q: V3,
-    l: V3,
-    ior: f64,
-    e: f64,
-    jx: f64,
-    jy: f64,
-    strength: f64,
-    shaft: f64,
-) -> f64 {
+pub fn water_caustic(a: &[f64; 16], q: V3, l: V3, ior: f64, e: f64, jx: f64, jy: f64, strength: f64, shaft: f64) -> f64 {
     if l.z <= 0.0 || strength <= 0.0 {
         return 1.0;
     }
     let i = -l;
     let eta = 1.0 / ior.max(1.0);
-    let Some(t0) = refract_dir(i, v3(0.0, 0.0, 1.0), eta) else {
-        return 1.0;
-    };
+    let Some(t0) = refract_dir(i, v3(0.0, 0.0, 1.0), eta) else { return 1.0 };
     // Ten heights from one loop (one call site on the GPU): the depth, then per surface
     // point its own and two neighbors' (normal by differences).
     let mut hs = [0.0; 10];
@@ -769,10 +562,7 @@ pub fn water_caustic(
         } else {
             let c = (k - 1) / 3;
             let n = (k - 1) % 3;
-            (
-                sx + if c == 1 { e } else { 0.0 } + if n == 1 { e } else { 0.0 },
-                sy + if c == 2 { e } else { 0.0 } + if n == 2 { e } else { 0.0 },
-            )
+            (sx + if c == 1 { e } else { 0.0 } + if n == 1 { e } else { 0.0 }, sy + if c == 2 { e } else { 0.0 } + if n == 2 { e } else { 0.0 })
         };
         *hk = water_height(a, x, y, NO_SHORE);
         if k == 0 {
@@ -787,21 +577,14 @@ pub fn water_caustic(
     let floor = if shaft > 0.0 { hs[1] - shaft } else { q.z };
     let mut land = [(0.0, 0.0); 3];
     for (c, lc) in land.iter_mut().enumerate() {
-        let (x, y) = (
-            sx + if c == 1 { e } else { 0.0 },
-            sy + if c == 2 { e } else { 0.0 },
-        );
+        let (x, y) = (sx + if c == 1 { e } else { 0.0 }, sy + if c == 2 { e } else { 0.0 });
         let h0 = hs[1 + 3 * c];
         let n = v3(-(hs[2 + 3 * c] - h0) / e, -(hs[3 + 3 * c] - h0) / e, 1.0).normalize();
-        let Some(t) = refract_dir(i, n, eta) else {
-            return 1.0;
-        };
+        let Some(t) = refract_dir(i, n, eta) else { return 1.0 };
         let k = (h0 - floor).max(0.0) / (-t.z).max(1e-6);
         *lc = (x + t.x * k, y + t.y * k);
     }
-    let det = ((land[1].0 - land[0].0) * (land[2].1 - land[0].1)
-        - (land[1].1 - land[0].1) * (land[2].0 - land[0].0))
-        / (e * e);
+    let det = ((land[1].0 - land[0].0) * (land[2].1 - land[0].1) - (land[1].1 - land[0].1) * (land[2].0 - land[0].0)) / (e * e);
     let bright = (1.0 / det.abs().max(1e-6)).min(CAUSTIC_MAX);
     let fade = (-depth / (4.0 * a[1].max(1e-6))).exp();
     (1.0 + (bright - 1.0) * strength * fade).max(0.0)
@@ -813,11 +596,7 @@ pub fn primitive_distance(kind: u32, a: [f64; 16], q: V3) -> f64 {
         0 => q.z,
         1 => {
             let r = a[3].max(0.0);
-            let h = v3(
-                (a[0] * 0.5 - r).max(0.0),
-                (a[1] * 0.5 - r).max(0.0),
-                (a[2] * 0.5 - r).max(0.0),
-            );
+            let h = v3((a[0] * 0.5 - r).max(0.0), (a[1] * 0.5 - r).max(0.0), (a[2] * 0.5 - r).max(0.0));
             let d = v3(q.x.abs() - h.x, q.y.abs() - h.y, q.z.abs() - h.z);
             let outside = v3(d.x.max(0.0), d.y.max(0.0), d.z.max(0.0)).length();
             outside + d.x.max(d.y).max(d.z).min(0.0) - r
@@ -845,8 +624,7 @@ pub fn primitive_distance(kind: u32, a: [f64; 16], q: V3) -> f64 {
             let (k1x, k1y, k2x, k2y) = (r2, h, r2 - r1, 2.0 * h);
             let cax = qx - qx.min(if qy < 0.0 { r1 } else { r2 });
             let cay = qy.abs() - h;
-            let f =
-                (((k1x - qx) * k2x + (k1y - qy) * k2y) / (k2x * k2x + k2y * k2y)).clamp(0.0, 1.0);
+            let f = (((k1x - qx) * k2x + (k1y - qy) * k2y) / (k2x * k2x + k2y * k2y)).clamp(0.0, 1.0);
             let (cbx, cby) = (qx - k1x + k2x * f, qy - k1y + k2y * f);
             let sign = if cbx < 0.0 && cay < 0.0 { -1.0 } else { 1.0 };
             sign * (cax * cax + cay * cay).min(cbx * cbx + cby * cby).sqrt()
@@ -887,9 +665,7 @@ pub fn primitive_distance(kind: u32, a: [f64; 16], q: V3) -> f64 {
 pub const SEABED_KIND: u32 = 10;
 /// `Primitive::index` of the landscape.
 pub const LANDSCAPE_KIND: u32 = 11;
-pub use crate::landscape::{
-    LandscapePreset, landscape_color, landscape_distance, landscape_gradient, landscape_height,
-};
+pub use crate::landscape::{LandscapePreset, landscape_color, landscape_distance, landscape_gradient, landscape_height};
 
 /// Height of the seabed at (`x`, `y`) (mirrors march.wgsl `seabed_height`): four octaves of
 /// value noise (`a[0]` high, the largest `a[1]` across) and sand ripples (`a[2]` high,
@@ -916,8 +692,7 @@ pub fn seabed_height(a: &[f64; 16], x: f64, y: f64) -> f64 {
 /// length × (1 + the warp's rate); 1.25 for safety (test `seabed_stays_a_distance_bound`).
 fn seabed_steepness(a: &[f64; 16]) -> f64 {
     let hills = a[0].abs() * 3.0 * std::f64::consts::SQRT_2 / 1.875 * 4.0 / a[1].abs().max(1e-6);
-    let ripples = a[2].abs() * std::f64::consts::PI / a[3].abs().max(1e-6)
-        * (1.0 + 0.75 * std::f64::consts::SQRT_2);
+    let ripples = a[2].abs() * std::f64::consts::PI / a[3].abs().max(1e-6) * (1.0 + 0.75 * std::f64::consts::SQRT_2);
     (hills + ripples) * 1.25
 }
 
@@ -937,13 +712,7 @@ pub fn seabed_distance(a: &[f64; 16], q: V3) -> f64 {
     if parts > 0.0 {
         // Parts farther than the ground (in the sheared frame) do not matter: search only
         // nearer ones.
-        let near = if z > parts * 1.5 {
-            z - parts
-        } else {
-            seabed_parts(a, q.x, q.y, z, d * (1.0 + steep))
-                .iter()
-                .fold(NO_SHORE, |m, p| m.min(p.0))
-        };
+        let near = if z > parts * 1.5 { z - parts } else { seabed_parts(a, q.x, q.y, z, d * (1.0 + steep)).iter().fold(NO_SHORE, |m, p| m.min(p.0)) };
         d = d.min(near / (1.0 + steep));
     }
     if above > 0.0 { d.max(above) } else { d }
@@ -983,18 +752,7 @@ const ROCK_LUMPS: f64 = 0.1;
 /// stone): a turned ellipsoid `size` (largest), `flat` of it high, partly buried, with bumps
 /// (`lumps`). Returns a distance bound (in the ground-following frame) and the stone's hash.
 #[allow(clippy::too_many_arguments)]
-fn seabed_stones(
-    x: f64,
-    y: f64,
-    z: f64,
-    size: f64,
-    share: f64,
-    cell: f64,
-    flat: f64,
-    lumps: f64,
-    salt: i32,
-    limit: f64,
-) -> (f64, f64) {
+fn seabed_stones(x: f64, y: f64, z: f64, size: f64, share: f64, cell: f64, flat: f64, lumps: f64, salt: i32, limit: f64) -> (f64, f64) {
     let c = size * cell;
     let rmax = size * 1.2 * (1.0 + lumps);
     // Stones of farther cells: one cell between, each reaching at most rmax - c/4 out of its
@@ -1020,26 +778,17 @@ fn seabed_stones(
             continue;
         }
         let r = size * (0.5 + 0.5 * h(1));
-        let (cx, cy) = (
-            (i as f64 + 0.25 + 0.5 * h(2)) * c,
-            (j as f64 + 0.25 + 0.5 * h(3)) * c,
-        );
+        let (cx, cy) = ((i as f64 + 0.25 + 0.5 * h(2)) * c, (j as f64 + 0.25 + 0.5 * h(3)) * c);
         let (sn, cs) = (h(4) * std::f64::consts::TAU).sin_cos();
         let (dx, dy) = (x - cx, y - cy);
         let (u, v) = (dx * cs + dy * sn, dy * cs - dx * sn);
-        let rr = [
-            r * (0.8 + 0.4 * h(5)),
-            r * (0.7 + 0.3 * h(6)),
-            r * flat * (0.7 + 0.3 * h(7)),
-        ];
+        let rr = [r * (0.8 + 0.4 * h(5)), r * (0.7 + 0.3 * h(6)), r * flat * (0.7 + 0.3 * h(7))];
         let w = z + rr[2] * 0.3;
         let e = ((u / rr[0]).powi(2) + (v / rr[1]).powi(2) + (w / rr[2]).powi(2)).sqrt();
         let mut d = (e - 1.0) * rr[0].min(rr[1]).min(rr[2]);
         if lumps > 0.0 {
             let f = 3.0 / r;
-            let bump = (u * f + h(8) * 6.0).sin()
-                * (v * f + h(9) * 6.0).sin()
-                * (w * f + h(10) * 6.0).sin();
+            let bump = (u * f + h(8) * 6.0).sin() * (v * f + h(9) * 6.0).sin() * (w * f + h(10) * 6.0).sin();
             d = (d + lumps * r * bump) / (1.0 + lumps * 3.0 * 3f64.sqrt());
         }
         if d < best.0 {
@@ -1055,16 +804,7 @@ fn seabed_stones(
 /// `sway` at the time `phase` and twists along its length. Returns a distance bound
 /// (ground-following frame) and how far up the nearest blade the point is (0..1).
 #[allow(clippy::too_many_arguments)]
-fn seabed_weed(
-    x: f64,
-    y: f64,
-    z: f64,
-    height: f64,
-    share: f64,
-    sway: f64,
-    phase: f64,
-    limit: f64,
-) -> (f64, f64) {
+fn seabed_weed(x: f64, y: f64, z: f64, height: f64, share: f64, sway: f64, phase: f64, limit: f64) -> (f64, f64) {
     if share <= 0.0 || height <= 0.0 {
         return (NO_SHORE, 0.0);
     }
@@ -1081,15 +821,9 @@ fn seabed_weed(
     // Blades of cells outside the 5 × 5 block reach at most `reach` - 0.2 cells into it;
     // above the tallest blade the height gap bounds them all.
     let (ci, cj) = ((x / c).floor() as i32, (y / c).floor() as i32);
-    let edge = (x - (ci - 2) as f64 * c)
-        .min((ci + 3) as f64 * c - x)
-        .min(y - (cj - 2) as f64 * c)
-        .min((cj + 3) as f64 * c - y);
+    let edge = (x - (ci - 2) as f64 * c).min((ci + 3) as f64 * c - x).min(y - (cj - 2) as f64 * c).min((cj + 3) as f64 * c - y);
     let above = z - height - th;
-    let mut best = (
-        ((edge - (reach - 0.2 * c)) / norm).max(above).min(limit),
-        0.0,
-    );
+    let mut best = (((edge - (reach - 0.2 * c)) / norm).max(above).min(limit), 0.0);
     for &(di, dj) in &crate::plants::CELL_ORDER {
         let (i, j) = (ci + di, cj + dj);
         // Roots stay 0.2 cells inside their cell: skip cells too far to beat the best.
@@ -1098,40 +832,25 @@ fn seabed_weed(
         if ((gx * gx + gy * gy).sqrt() - reach).max(above) >= best.0 {
             continue;
         }
-        let meadow =
-            (2.5 * water_noise(
-                i as f64 * WEED_CELL / 5.0 + 5.3,
-                j as f64 * WEED_CELL / 5.0 + 1.7,
-            ) - 1.0)
-                .clamp(0.0, 1.0);
+        let meadow = (2.5 * water_noise(i as f64 * WEED_CELL / 5.0 + 5.3, j as f64 * WEED_CELL / 5.0 + 1.7) - 1.0).clamp(0.0, 1.0);
         if meadow <= 0.0 {
             continue;
         }
         for b in 0..2 {
-            let h = |m: i32| {
-                crate::render::hash3(i.wrapping_add(m.wrapping_mul(613)), j, 120 + b) as f64
-            };
+            let h = |m: i32| crate::render::hash3(i.wrapping_add(m.wrapping_mul(613)), j, 120 + b) as f64;
             if h(0) >= share * meadow {
                 continue;
             }
             let hh = height * (0.5 + 0.5 * h(1));
-            let (rx, ry) = (
-                (i as f64 + 0.2 + 0.6 * h(2)) * c,
-                (j as f64 + 0.2 + 0.6 * h(3)) * c,
-            );
+            let (rx, ry) = ((i as f64 + 0.2 + 0.6 * h(2)) * c, (j as f64 + 0.2 + 0.6 * h(3)) * c);
             // Bounding cylinder of the blade (lean, sway, width).
             let lean = 0.25 * h(5) + 0.2 * sway;
-            if (((x - rx).powi(2) + (y - ry).powi(2)).sqrt() - hh * lean - w0 - th) / norm >= best.0
-            {
+            if (((x - rx).powi(2) + (y - ry).powi(2)).sqrt() - hh * lean - w0 - th) / norm >= best.0 {
                 continue;
             }
             let (sn, cs) = (h(4) * std::f64::consts::TAU).sin_cos();
             let t = (z / hh).clamp(0.0, 1.0);
-            let off = hh
-                * t
-                * t
-                * (0.25 * h(5)
-                    + 0.2 * sway * (phase + h(6) * std::f64::consts::TAU - 2.5 * t).sin());
+            let off = hh * t * t * (0.25 * h(5) + 0.2 * sway * (phase + h(6) * std::f64::consts::TAU - 2.5 * t).sin());
             let (dx, dy) = (x - rx - cs * off, y - ry - sn * off);
             // The ribbon's wide side faces the bend, turning slowly up the blade.
             let (ts, tc) = (h(4) * std::f64::consts::TAU + 1.5 * t * (h(7) - 0.5) * 2.0).sin_cos();
@@ -1172,45 +891,10 @@ fn seabed_feature_top(a: &[f64; 16]) -> f64 {
 /// are not searched (their bound is then at most `limit`).
 pub fn seabed_parts(a: &[f64; 16], x: f64, y: f64, z: f64, limit: f64) -> [(f64, f64); 3] {
     let size = a[6].abs();
-    let (rd, rh) = seabed_stones(
-        x,
-        y,
-        z,
-        size,
-        a[5].clamp(0.0, 1.0),
-        ROCK_CELL,
-        1.0,
-        ROCK_LUMPS,
-        101,
-        limit,
-    );
-    let (pd, ph) = seabed_stones(
-        x,
-        y,
-        z,
-        size * PEBBLE_SIZE,
-        a[7].clamp(0.0, 1.0),
-        PEBBLE_CELL,
-        0.6,
-        0.0,
-        102,
-        limit.min(rd),
-    );
-    let (wd, wt) = seabed_weed(
-        x,
-        y,
-        z,
-        a[9].abs(),
-        a[8].clamp(0.0, 1.0),
-        a[10],
-        a[11],
-        limit.min(rd).min(pd),
-    );
-    [
-        (rd, 0.5 + 0.25 * rh),
-        (pd, 0.58 + 0.12 * ph),
-        (wd, 0.8 + 0.2 * wt),
-    ]
+    let (rd, rh) = seabed_stones(x, y, z, size, a[5].clamp(0.0, 1.0), ROCK_CELL, 1.0, ROCK_LUMPS, 101, limit);
+    let (pd, ph) = seabed_stones(x, y, z, size * PEBBLE_SIZE, a[7].clamp(0.0, 1.0), PEBBLE_CELL, 0.6, 0.0, 102, limit.min(rd));
+    let (wd, wt) = seabed_weed(x, y, z, a[9].abs(), a[8].clamp(0.0, 1.0), a[10], a[11], limit.min(rd).min(pd));
+    [(rd, 0.5 + 0.25 * rh), (pd, 0.58 + 0.12 * ph), (wd, 0.8 + 0.2 * wt)]
 }
 
 /// A gradient for `Pattern::Seabed`: sand from dark to light (0..0.45), stones from brown to
@@ -1331,9 +1015,7 @@ fn water_sea01(a: &[f64; 16], x: f64, y: f64) -> f64 {
         let spread = 0.5 + 1.5 * i as f64 / n as f64;
         let ang = wind + spread * (crate::render::hash3(i, 0, 11) as f64 * 2.0 - 1.0);
         let (dx, dy) = (ang.cos(), ang.sin());
-        let ph = (px * dx + py * dy) * f
-            + t * f.sqrt()
-            + crate::render::hash3(i, 1, 11) as f64 * std::f64::consts::TAU;
+        let ph = (px * dx + py * dy) * f + t * f.sqrt() + crate::render::hash3(i, 1, 11) as f64 * std::f64::consts::TAU;
         let wave = (ph.sin() - 1.0).exp();
         let slope = -wave * ph.cos();
         px += dx * slope * w * drag;
@@ -1378,10 +1060,7 @@ fn water_shore(a: &[f64; 16], x: f64, y: f64, s: f64) -> (f64, f64) {
     let env = near * near * (3.0 - 2.0 * near) * collapse * (2.0 - collapse);
     // Higher and lower stretches along the coast.
     let height = 0.6 + 0.4 * water_noise(x / len * 1.3 + 8.1, y / len * 1.3 + 2.3);
-    (
-        strength * 0.22 * env * height * (wave - 0.2),
-        near * near * wave,
-    )
+    (strength * 0.22 * env * height * (wave - 0.2), near * near * wave)
 }
 
 /// How strongly spray reaches the local point `q` of a water `s` away from the shore (0..1):
@@ -1419,8 +1098,7 @@ pub fn water_height(a: &[f64; 16], x: f64, y: f64, s: f64) -> f64 {
 /// `water_slopes_stay_below_the_distance_bound`).
 fn water_steepness(a: &[f64; 16]) -> f64 {
     let c = a[4].max(0.0);
-    a[0].abs() * std::f64::consts::TAU / a[1].max(1e-6)
-        * (1.6 + c * c * water_waves(a[5]) as f64 / 40.0)
+    a[0].abs() * std::f64::consts::TAU / a[1].max(1e-6) * (1.6 + c * c * water_waves(a[5]) as f64 / 40.0)
 }
 
 /// Bound of how fast the shore waves change the height per unit of shore distance or
@@ -1673,10 +1351,7 @@ pub(crate) fn water_noise(x: f64, y: f64) -> f64 {
     let (fx, fy) = (x - ix, y - iy);
     let (ux, uy) = (fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy));
     let h = |dx: i32, dy: i32| crate::render::hash3(ix as i32 + dx, iy as i32 + dy, 7) as f64;
-    let (a, b) = (
-        h(0, 0) + (h(1, 0) - h(0, 0)) * ux,
-        h(0, 1) + (h(1, 1) - h(0, 1)) * ux,
-    );
+    let (a, b) = (h(0, 0) + (h(1, 0) - h(0, 0)) * ux, h(0, 1) + (h(1, 1) - h(0, 1)) * ux);
     a + (b - a) * uy
 }
 
@@ -1698,21 +1373,14 @@ pub fn water_look(a: &[f64; 16], q: V3, s: f64) -> (f64, f64) {
         let near = 1.0 - s.max(0.0) / (len * SHORE_RANGE);
         let band = len * 0.08 * (0.4 + 1.2 * water_noise(q.x / len * 4.0, q.y / len * 4.0));
         let line = 1.0 - s.max(0.0) / band;
-        shore_foam = strength
-            * line
-                .max((breaking - 0.25) / 0.35)
-                .max(near.powi(3) * 0.7)
-                .clamp(0.0, 1.0);
+        shore_foam = strength * line.max((breaking - 0.25) / 0.35).max(near.powi(3) * 0.7).clamp(0.0, 1.0);
     }
     if crest_foam.max(shore_foam) <= 0.0 {
         return (h, 0.0);
     }
     let f = std::f64::consts::TAU / len;
     let wind = a[3].to_radians();
-    let (u, v) = (
-        (q.x * wind.cos() + q.y * wind.sin()) * f - a[2] * 0.5,
-        (q.y * wind.cos() - q.x * wind.sin()) * f,
-    );
+    let (u, v) = ((q.x * wind.cos() + q.y * wind.sin()) * f - a[2] * 0.5, (q.y * wind.cos() - q.x * wind.sin()) * f);
     // Streaks along the wind: the noise is stretched along it.
     let n = 0.6 * water_noise(u * 1.5, v * 4.0) + 0.4 * water_noise(u * 4.0, v * 11.0);
     let broken = ((n - 0.3) / 0.35).clamp(0.0, 1.0);
@@ -1733,12 +1401,7 @@ pub struct Transform {
 
 impl Default for Transform {
     fn default() -> Self {
-        Transform {
-            position: V3::ZERO,
-            rotation: [0.0; 3],
-            scale: 1.0,
-            stretch: [1.0; 3],
-        }
+        Transform { position: V3::ZERO, rotation: [0.0; 3], scale: 1.0, stretch: [1.0; 3] }
     }
 }
 
@@ -1760,21 +1423,13 @@ impl Transform {
             [sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx],
             [-sy, cy * sx, cy * cx],
         ];
-        [
-            [r[0][0], r[1][0], r[2][0]],
-            [r[0][1], r[1][1], r[2][1]],
-            [r[0][2], r[1][2], r[2][2]],
-        ]
+        [[r[0][0], r[1][0], r[2][0]], [r[0][1], r[1][1], r[2][1]], [r[0][2], r[1][2], r[2][2]]]
     }
 
     /// Rows of the rotation (local → world): the transpose of `inverse_rotation`.
     pub fn rotation_matrix(&self) -> [[f64; 3]; 3] {
         let i = self.inverse_rotation();
-        [
-            [i[0][0], i[1][0], i[2][0]],
-            [i[0][1], i[1][1], i[2][1]],
-            [i[0][2], i[1][2], i[2][2]],
-        ]
+        [[i[0][0], i[1][0], i[2][0]], [i[0][1], i[1][1], i[2][1]], [i[0][2], i[1][2], i[2][2]]]
     }
 
     /// Sets `rotation` from the rows of a rotation matrix (R = Rz · Ry · Rx).
@@ -1817,27 +1472,15 @@ pub fn repeat_fold(q: V3, cell: [f64; 3], limit: [u32; 3]) -> V3 {
             return x;
         }
         let k = (x / c + 0.5).floor();
-        let k = if n > 0 {
-            k.clamp(-(n as f64), n as f64)
-        } else {
-            k
-        };
+        let k = if n > 0 { k.clamp(-(n as f64), n as f64) } else { k };
         x - c * k
     };
-    v3(
-        fold(q.x, cell[0], limit[0]),
-        fold(q.y, cell[1], limit[1]),
-        fold(q.z, cell[2], limit[2]),
-    )
+    v3(fold(q.x, cell[0], limit[0]), fold(q.y, cell[1], limit[1]), fold(q.z, cell[2], limit[2]))
 }
 
 /// `v` times the matrix with rows `m`.
 pub fn rotate(m: &[[f64; 3]; 3], v: V3) -> V3 {
-    v3(
-        m[0][0] * v.x + m[0][1] * v.y + m[0][2] * v.z,
-        m[1][0] * v.x + m[1][1] * v.y + m[1][2] * v.z,
-        m[2][0] * v.x + m[2][1] * v.y + m[2][2] * v.z,
-    )
+    v3(m[0][0] * v.x + m[0][1] * v.y + m[0][2] * v.z, m[1][0] * v.x + m[1][1] * v.y + m[1][2] * v.z, m[2][0] * v.x + m[2][1] * v.y + m[2][2] * v.z)
 }
 
 /// A world normal in an object's coordinates (normals scale inversely to points).
@@ -1850,12 +1493,7 @@ pub fn normal_to_local(inv: &[[f64; 3]; 3], size: V3, n: V3) -> V3 {
 pub fn normal_to_world(inv: &[[f64; 3]; 3], size: V3, n: V3) -> V3 {
     let m = v3(n.x / size.x, n.y / size.y, n.z / size.z);
     // The transpose undoes the inverse rotation.
-    v3(
-        inv[0][0] * m.x + inv[1][0] * m.y + inv[2][0] * m.z,
-        inv[0][1] * m.x + inv[1][1] * m.y + inv[2][1] * m.z,
-        inv[0][2] * m.x + inv[1][2] * m.y + inv[2][2] * m.z,
-    )
-    .normalize()
+    v3(inv[0][0] * m.x + inv[1][0] * m.y + inv[2][0] * m.z, inv[0][1] * m.x + inv[1][1] * m.y + inv[2][1] * m.z, inv[0][2] * m.x + inv[1][2] * m.y + inv[2][2] * m.z).normalize()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -1872,14 +1510,7 @@ pub enum BoolOp {
 }
 
 impl BoolOp {
-    pub const ALL: [BoolOp; 6] = [
-        BoolOp::Union,
-        BoolOp::Subtract,
-        BoolOp::Intersect,
-        BoolOp::SmoothUnion,
-        BoolOp::SmoothSubtract,
-        BoolOp::SmoothIntersect,
-    ];
+    pub const ALL: [BoolOp; 6] = [BoolOp::Union, BoolOp::Subtract, BoolOp::Intersect, BoolOp::SmoothUnion, BoolOp::SmoothSubtract, BoolOp::SmoothIntersect];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -1893,10 +1524,7 @@ impl BoolOp {
     }
 
     pub fn smooth(self) -> bool {
-        matches!(
-            self,
-            BoolOp::SmoothUnion | BoolOp::SmoothSubtract | BoolOp::SmoothIntersect
-        )
+        matches!(self, BoolOp::SmoothUnion | BoolOp::SmoothSubtract | BoolOp::SmoothIntersect)
     }
 
     pub fn index(self) -> u32 {
@@ -1951,36 +1579,13 @@ pub enum Pattern {
 }
 
 impl Pattern {
-    pub const ALL: [Pattern; 4] = [
-        Pattern::Solid,
-        Pattern::Checker,
-        Pattern::Height,
-        Pattern::Radial,
-    ];
+    pub const ALL: [Pattern; 4] = [Pattern::Solid, Pattern::Checker, Pattern::Height, Pattern::Radial];
     /// The patterns of 3D models.
-    pub const FOR_MODELS: [Pattern; 5] = [
-        Pattern::Model,
-        Pattern::Solid,
-        Pattern::Checker,
-        Pattern::Height,
-        Pattern::Radial,
-    ];
+    pub const FOR_MODELS: [Pattern; 5] = [Pattern::Model, Pattern::Solid, Pattern::Checker, Pattern::Height, Pattern::Radial];
     /// The patterns of the seabed.
-    pub const FOR_SEABED: [Pattern; 5] = [
-        Pattern::Seabed,
-        Pattern::Solid,
-        Pattern::Checker,
-        Pattern::Height,
-        Pattern::Radial,
-    ];
+    pub const FOR_SEABED: [Pattern; 5] = [Pattern::Seabed, Pattern::Solid, Pattern::Checker, Pattern::Height, Pattern::Radial];
     /// The patterns of the landscape.
-    pub const FOR_LANDSCAPE: [Pattern; 5] = [
-        Pattern::Landscape,
-        Pattern::Solid,
-        Pattern::Checker,
-        Pattern::Height,
-        Pattern::Radial,
-    ];
+    pub const FOR_LANDSCAPE: [Pattern; 5] = [Pattern::Landscape, Pattern::Solid, Pattern::Checker, Pattern::Height, Pattern::Radial];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -2068,11 +1673,7 @@ mod tests {
         // Flat water (no waves): no caustics.
         let mut flat = a;
         flat[0] = 0.0;
-        assert!(
-            (water_caustic(&flat, v3(0.3, 0.4, -1.0), l, 1.33, 0.07, 0.0, 0.0, 1.0, 0.0) - 1.0)
-                .abs()
-                < 1e-9
-        );
+        assert!((water_caustic(&flat, v3(0.3, 0.4, -1.0), l, 1.33, 0.07, 0.0, 0.0, 1.0, 0.0) - 1.0).abs() < 1e-9);
         // Waves focus and spread the light, about as much as they take away.
         let (mut sum, mut lo, mut hi) = (0.0, f64::MAX, 0.0f64);
         let n = 3000;
@@ -2084,10 +1685,7 @@ mod tests {
             hi = hi.max(c);
         }
         let mean = sum / n as f64;
-        assert!(
-            (0.9..1.2).contains(&mean) && lo < 0.8 && hi > 1.5,
-            "mean {mean} range {lo}..{hi}"
-        );
+        assert!((0.9..1.2).contains(&mean) && lo < 0.8 && hi > 1.5, "mean {mean} range {lo}..{hi}");
         // Shafts: the same pattern along the light (refracted) below the surface.
         let t = refract_dir(-l, v3(0.0, 0.0, 1.0), 1.0 / 1.33).unwrap();
         let q = v3(0.4, 0.3, -0.4);
@@ -2096,17 +1694,7 @@ mod tests {
         let fade = (-(0.5 * -t.z) / (4.0 * a[1])).exp();
         assert!(((c2 - 1.0) - (c1 - 1.0) * fade).abs() < 0.03, "{c1} {c2}");
         // Another point beside it shows another part of the pattern.
-        let c3 = water_caustic(
-            &a,
-            q + v3(0.13, 0.05, 0.0),
-            l,
-            1.33,
-            0.07,
-            0.0,
-            0.0,
-            1.0,
-            1.0,
-        );
+        let c3 = water_caustic(&a, q + v3(0.13, 0.05, 0.0), l, 1.33, 0.07, 0.0, 0.0, 1.0, 1.0);
         assert!((c3 - c1).abs() > 0.03, "{c1} {c3}");
     }
 
@@ -2114,110 +1702,48 @@ mod tests {
     fn primitive_distances_are_exact_or_safe() {
         let sphere = Primitive::Sphere { radius: 0.5 };
         assert!((sphere.distance(v3(2.0, 0.0, 0.0)) - 1.5).abs() < 1e-12);
-        let bx = Primitive::Box {
-            size: [2.0, 2.0, 2.0],
-            rounding: 0.0,
-        };
+        let bx = Primitive::Box { size: [2.0, 2.0, 2.0], rounding: 0.0 };
         assert!((bx.distance(v3(3.0, 0.0, 0.0)) - 2.0).abs() < 1e-12);
         assert!((bx.distance(v3(2.0, 2.0, 0.0)) - 2f64.sqrt()).abs() < 1e-12);
         assert!(bx.distance(V3::ZERO) < 0.0);
-        let cyl = Primitive::Cylinder {
-            radius: 1.0,
-            height: 2.0,
-            rounding: 0.0,
-        };
+        let cyl = Primitive::Cylinder { radius: 1.0, height: 2.0, rounding: 0.0 };
         assert!((cyl.distance(v3(3.0, 0.0, 0.0)) - 2.0).abs() < 1e-12);
         assert!((cyl.distance(v3(0.0, 0.0, 3.0)) - 2.0).abs() < 1e-12);
-        let torus = Primitive::Torus {
-            major: 1.0,
-            minor: 0.25,
-        };
+        let torus = Primitive::Torus { major: 1.0, minor: 0.25 };
         assert!((torus.distance(v3(1.0, 0.0, 1.0)) - 0.75).abs() < 1e-12);
         assert!((Primitive::Plane.distance(v3(5.0, 3.0, 2.0)) - 2.0).abs() < 1e-12);
-        let cap = Primitive::Capsule {
-            radius: 0.5,
-            height: 3.0,
-        };
+        let cap = Primitive::Capsule { radius: 0.5, height: 3.0 };
         assert!((cap.distance(v3(0.0, 0.0, 3.0)) - 1.5).abs() < 1e-12);
         assert!((cap.distance(v3(2.0, 0.0, 0.3)) - 1.5).abs() < 1e-12);
-        let cone = Primitive::Cone {
-            bottom: 1.0,
-            top: 0.0,
-            height: 2.0,
-        };
+        let cone = Primitive::Cone { bottom: 1.0, top: 0.0, height: 2.0 };
         assert!((cone.distance(v3(0.0, 0.0, -3.0)) - 2.0).abs() < 1e-12);
         assert!((cone.distance(v3(0.0, 0.0, 2.0)) - 1.0).abs() < 1e-12);
         assert!(cone.distance(v3(0.0, 0.0, 0.0)) < 0.0);
-        let hex = Primitive::HexPrism {
-            radius: 1.0,
-            height: 2.0,
-        };
+        let hex = Primitive::HexPrism { radius: 1.0, height: 2.0 };
         assert!((hex.distance(v3(0.0, 3.0, 0.0)) - 2.0).abs() < 1e-12);
         assert!((hex.distance(v3(0.0, 0.0, 4.0)) - 3.0).abs() < 1e-12);
-        let tri = Primitive::TriPrism {
-            side: 2.0,
-            height: 2.0,
-        };
+        let tri = Primitive::TriPrism { side: 2.0, height: 2.0 };
         // The side opposite the top corner lies 1/sqrt(3) below the center.
         assert!((tri.distance(v3(0.0, -1.0 / 3f64.sqrt() - 1.0, 0.0)) - 1.0).abs() < 1e-12);
         assert!((tri.distance(v3(0.0, 0.0, 3.0)) - 2.0).abs() < 1e-12);
         // Never more than the true distance: sample points against a dense surface sampling.
-        for p in [
-            cap,
-            cone,
-            hex,
-            tri,
-            Primitive::Cone {
-                bottom: 0.3,
-                top: 0.8,
-                height: 1.5,
-            },
-        ] {
+        for p in [cap, cone, hex, tri, Primitive::Cone { bottom: 0.3, top: 0.8, height: 1.5 }] {
             let surface: Vec<V3> = (0..40_000)
                 .map(|i| {
-                    let (u, v, w) = (
-                        (i % 40) as f64 / 39.0,
-                        ((i / 40) % 40) as f64 / 39.0,
-                        (i / 1600) as f64 / 24.0,
-                    );
+                    let (u, v, w) = ((i % 40) as f64 / 39.0, ((i / 40) % 40) as f64 / 39.0, (i / 1600) as f64 / 24.0);
                     v3(u * 4.0 - 2.0, v * 4.0 - 2.0, w * 4.0 - 2.0)
                 })
                 .filter(|q| p.distance(*q).abs() < 0.03)
                 .collect();
             for i in 0..50 {
-                let q = v3(
-                    (i as f64 * 0.37).sin() * 3.0,
-                    (i as f64 * 0.73).cos() * 3.0,
-                    (i as f64 * 0.51).sin() * 3.0,
-                );
+                let q = v3((i as f64 * 0.37).sin() * 3.0, (i as f64 * 0.73).cos() * 3.0, (i as f64 * 0.51).sin() * 3.0);
                 let d = p.distance(q);
-                let nearest = surface
-                    .iter()
-                    .map(|s| (*s - q).length())
-                    .fold(f64::MAX, f64::min);
-                assert!(
-                    d.abs() <= nearest + 0.05,
-                    "{p:?} at {q:?}: {d} vs {nearest}"
-                );
+                let nearest = surface.iter().map(|s| (*s - q).length()).fold(f64::MAX, f64::min);
+                assert!(d.abs() <= nearest + 0.05, "{p:?} at {q:?}: {d} vs {nearest}");
             }
         }
         // Water: never more than the vertical distance to the surface.
-        let w = Primitive::Water {
-            amplitude: 0.05,
-            wavelength: 0.3,
-            phase: 0.4,
-            angle: 20.0,
-            choppy: 1.0,
-            detail: 16.0,
-            foam: 0.3,
-            reflect: 1.0,
-            speed: 0.0,
-            shore: 1.0,
-            spray: 1.0,
-            drop_size: 1.0,
-            drop_variation: 0.5,
-            medium: WaterMedium::default(),
-        };
+        let w = Primitive::Water { amplitude: 0.05, wavelength: 0.3, phase: 0.4, angle: 20.0, choppy: 1.0, detail: 16.0, foam: 0.3, reflect: 1.0, speed: 0.0, shore: 1.0, spray: 1.0, drop_size: 1.0, drop_variation: 0.5, medium: WaterMedium::default() };
         let a = w.params();
         for i in 0..200 {
             let (x, y) = (i as f64 * 0.013, i as f64 * 0.007);
@@ -2230,86 +1756,47 @@ mod tests {
     #[test]
     fn water_slopes_stay_below_the_distance_bound() {
         // The bound divides by the steepest slope: measure the real slopes.
-        for (amp, len, choppy, detail) in [
-            (0.05, 0.3, 1.0, 24.0),
-            (0.2, 1.0, 0.0, 8.0),
-            (0.02, 0.5, 2.0, 64.0),
-            (0.1, 2.0, 1.5, 32.0),
-        ] {
-            let a = [
-                amp, len, 0.7, 25.0, choppy, detail, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-                0.0,
-            ];
+        for (amp, len, choppy, detail) in [(0.05, 0.3, 1.0, 24.0), (0.2, 1.0, 0.0, 8.0), (0.02, 0.5, 2.0, 64.0), (0.1, 2.0, 1.5, 32.0)] {
+            let a = [amp, len, 0.7, 25.0, choppy, detail, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
             let steep = water_steepness(&a);
             let e = len * 1e-5;
             let mut worst: f64 = 0.0;
             for i in 0..20000 {
-                let (x, y) = (
-                    (i as f64 * 0.6180339) % 1.0 * len * 30.0,
-                    (i as f64 * 0.7548776) % 1.0 * len * 30.0,
-                );
-                let gx = (water_height(&a, x + e, y, NO_SHORE)
-                    - water_height(&a, x - e, y, NO_SHORE))
-                    / (2.0 * e);
-                let gy = (water_height(&a, x, y + e, NO_SHORE)
-                    - water_height(&a, x, y - e, NO_SHORE))
-                    / (2.0 * e);
+                let (x, y) = ((i as f64 * 0.6180339) % 1.0 * len * 30.0, (i as f64 * 0.7548776) % 1.0 * len * 30.0);
+                let gx = (water_height(&a, x + e, y, NO_SHORE) - water_height(&a, x - e, y, NO_SHORE)) / (2.0 * e);
+                let gy = (water_height(&a, x, y + e, NO_SHORE) - water_height(&a, x, y - e, NO_SHORE)) / (2.0 * e);
                 worst = worst.max((gx * gx + gy * gy).sqrt());
             }
-            assert!(
-                worst < steep,
-                "slope {worst} above the bound {steep} (ratio {:.2}; amp {amp}, len {len}, choppy {choppy})",
-                worst / (amp * std::f64::consts::TAU / len)
-            );
-            let range = (0..2000)
-                .map(|i| water_height(&a, i as f64 * 0.0137, i as f64 * 0.0071, NO_SHORE) / amp)
-                .fold((f64::MAX, f64::MIN), |r, h| (r.0.min(h), r.1.max(h)));
+            assert!(worst < steep, "slope {worst} above the bound {steep} (ratio {:.2}; amp {amp}, len {len}, choppy {choppy})", worst / (amp * std::f64::consts::TAU / len));
+            let range = (0..2000).map(|i| water_height(&a, i as f64 * 0.0137, i as f64 * 0.0071, NO_SHORE) / amp).fold((f64::MAX, f64::MIN), |r, h| (r.0.min(h), r.1.max(h)));
             assert!(range.0 >= -1.0 - 1e-9 && range.1 <= 1.0 + 1e-9, "{range:?}");
         }
     }
+
 
     #[test]
     fn seabed_stays_a_distance_bound() {
         // The bound divides by the steepest slope: measure the real slopes (and how close the
         // bound comes, so it is not needlessly slow).
-        for (hills, size, ripples, len, angle) in [
-            (0.25, 2.5, 0.015, 0.12, 0.0),
-            (1.0, 1.0, 0.0, 0.1, 30.0),
-            (0.0, 1.0, 0.05, 0.05, 70.0),
-            (0.5, 4.0, 0.03, 0.3, -20.0),
-        ] {
-            let a = [
-                hills, size, ripples, len, angle, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-                0.0,
-            ];
+        for (hills, size, ripples, len, angle) in [(0.25, 2.5, 0.015, 0.12, 0.0), (1.0, 1.0, 0.0, 0.1, 30.0), (0.0, 1.0, 0.05, 0.05, 70.0), (0.5, 4.0, 0.03, 0.3, -20.0)] {
+            let a = [hills, size, ripples, len, angle, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
             let steep = seabed_steepness(&a);
             let e = 1e-6;
             let mut worst: f64 = 0.0;
             for i in 0..40000 {
-                let (x, y) = (
-                    (i as f64 * 0.6180339) % 1.0 * 20.0,
-                    (i as f64 * 0.7548776) % 1.0 * 20.0,
-                );
+                let (x, y) = ((i as f64 * 0.6180339) % 1.0 * 20.0, (i as f64 * 0.7548776) % 1.0 * 20.0);
                 let gx = (seabed_height(&a, x + e, y) - seabed_height(&a, x - e, y)) / (2.0 * e);
                 let gy = (seabed_height(&a, x, y + e) - seabed_height(&a, x, y - e)) / (2.0 * e);
                 worst = worst.max((gx * gx + gy * gy).sqrt());
             }
-            assert!(
-                worst < steep && worst > steep * 0.3,
-                "slope {worst}, bound {steep}"
-            );
+            assert!(worst < steep && worst > steep * 0.3, "slope {worst}, bound {steep}");
             let top = hills + ripples;
-            let range = (0..4000)
-                .map(|i| seabed_height(&a, i as f64 * 0.0137, i as f64 * 0.0071))
-                .fold((f64::MAX, f64::MIN), |r, h| (r.0.min(h), r.1.max(h)));
+            let range = (0..4000).map(|i| seabed_height(&a, i as f64 * 0.0137, i as f64 * 0.0071)).fold((f64::MAX, f64::MIN), |r, h| (r.0.min(h), r.1.max(h)));
             assert!(range.0 >= -top - 1e-9 && range.1 <= top + 1e-9, "{range:?}");
         }
         // Below the surface negative, above positive.
         let a = Primitive::seabed().params();
-        assert!(
-            seabed_distance(&a, v3(0.3, 0.2, -1.0)) < 0.0
-                && seabed_distance(&a, v3(0.3, 0.2, 1.0)) > 0.0
-        );
+        assert!(seabed_distance(&a, v3(0.3, 0.2, -1.0)) < 0.0 && seabed_distance(&a, v3(0.3, 0.2, 1.0)) > 0.0);
     }
 
     #[test]
@@ -2322,10 +1809,7 @@ mod tests {
         for a in [a, a2] {
             let mut checked = 0;
             for i in 0..6000 {
-                let (x, y) = (
-                    (i as f64 * 0.6180339) % 1.0 * 6.0,
-                    (i as f64 * 0.7548776) % 1.0 * 6.0,
-                );
+                let (x, y) = ((i as f64 * 0.6180339) % 1.0 * 6.0, (i as f64 * 0.7548776) % 1.0 * 6.0);
                 let z = seabed_height(&a, x, y) + ((i as f64 * 0.5698403) % 1.0) * 0.5 - 0.05;
                 let p = v3(x, y, z);
                 let d = seabed_distance(&a, p);
@@ -2334,37 +1818,22 @@ mod tests {
                 }
                 checked += 1;
                 for k in 0..26 {
-                    let dir = v3(
-                        ((k % 3) as f64) - 1.0,
-                        ((k / 3 % 3) as f64) - 1.0,
-                        ((k / 9) as f64) - 1.0 + if k == 13 { 1.0 } else { 0.0 },
-                    );
+                    let dir = v3(((k % 3) as f64) - 1.0, ((k / 3 % 3) as f64) - 1.0, ((k / 9) as f64) - 1.0 + if k == 13 { 1.0 } else { 0.0 });
                     let q = p + dir.normalize() * (d * 0.98);
-                    assert!(
-                        seabed_distance(&a, q) > -1e-9,
-                        "bound {d} at {p:?} reaches inside at {q:?}"
-                    );
+                    assert!(seabed_distance(&a, q) > -1e-9, "bound {d} at {p:?} reaches inside at {q:?}");
                 }
             }
             assert!(checked > 3000);
         }
         // Parts show where they are: rock, pebble and seaweed colors occur, and sand.
-        let colors: Vec<f64> = (0..20000)
-            .filter_map(|i| {
-                let (x, y) = (
-                    (i as f64 * 0.6180339) % 1.0 * 8.0,
-                    (i as f64 * 0.7548776) % 1.0 * 8.0,
-                );
-                let z = seabed_height(&a2, x, y) + ((i as f64 * 0.5698403) % 1.0) * 0.3;
-                let q = v3(x, y, z);
-                (seabed_distance(&a2, q).abs() < 0.003).then(|| seabed_color(&a2, q, 0.6))
-            })
-            .collect();
+        let colors: Vec<f64> = (0..20000).filter_map(|i| {
+            let (x, y) = ((i as f64 * 0.6180339) % 1.0 * 8.0, (i as f64 * 0.7548776) % 1.0 * 8.0);
+            let z = seabed_height(&a2, x, y) + ((i as f64 * 0.5698403) % 1.0) * 0.3;
+            let q = v3(x, y, z);
+            (seabed_distance(&a2, q).abs() < 0.003).then(|| seabed_color(&a2, q, 0.6))
+        }).collect();
         for (lo, hi) in [(0.0, 0.45), (0.5, 0.76), (0.8, 1.0)] {
-            assert!(
-                colors.iter().any(|c| (lo..=hi).contains(c)),
-                "no color in {lo}..{hi}"
-            );
+            assert!(colors.iter().any(|c| (lo..=hi).contains(c)), "no color in {lo}..{hi}");
         }
     }
 
@@ -2374,16 +1843,8 @@ mod tests {
         // of a point lies below the surface (the sign of the distance tells).
         let shore = |q: V3| q.length() - 0.4;
         let mut worst_slope: f64 = 0.0;
-        for (amp, len, strength, spray, t, size, vary) in [
-            (0.08, 1.0, 1.0, 1.0, 0.3, 1.0, 0.5),
-            (0.05, 0.5, 2.0, 2.0, 1.7, 3.0, 1.0),
-            (0.1, 2.0, 2.0, 1.0, 4.1, 0.2, 0.0),
-            (0.03, 0.4, 0.5, 2.0, 2.6, 1.5, 0.8),
-        ] {
-            let a = [
-                amp, len, t, 25.0, 1.0, 24.0, 0.3, 1.0, strength, spray, size, vary, 0.0, 0.0, 0.0,
-                0.0,
-            ];
+        for (amp, len, strength, spray, t, size, vary) in [(0.08, 1.0, 1.0, 1.0, 0.3, 1.0, 0.5), (0.05, 0.5, 2.0, 2.0, 1.7, 3.0, 1.0), (0.1, 2.0, 2.0, 1.0, 4.1, 0.2, 0.0), (0.03, 0.4, 0.5, 2.0, 2.6, 1.5, 0.8)] {
+            let a = [amp, len, t, 25.0, 1.0, 24.0, 0.3, 1.0, strength, spray, size, vary, 0.0, 0.0, 0.0, 0.0];
             let d_at = |q: V3| water_distance(&a, q, shore(q));
             for i in 0..6000 {
                 let r = 0.4 + (i as f64 * 0.6180339) % 1.0 * len * 1.8;
@@ -2396,19 +1857,10 @@ mod tests {
                 }
                 for k in 0..24 {
                     let u = crate::render::hash3(i, k, 3) as f64;
-                    let (th, ph) = (
-                        crate::render::hash3(i, k, 4) as f64 * std::f64::consts::TAU,
-                        (crate::render::hash3(i, k, 5) as f64 * 2.0 - 1.0).acos(),
-                    );
-                    let v = v3(ph.sin() * th.cos(), ph.sin() * th.sin(), ph.cos())
-                        * (d * 0.999 * u.cbrt());
+                    let (th, ph) = (crate::render::hash3(i, k, 4) as f64 * std::f64::consts::TAU, (crate::render::hash3(i, k, 5) as f64 * 2.0 - 1.0).acos());
+                    let v = v3(ph.sin() * th.cos(), ph.sin() * th.sin(), ph.cos()) * (d * 0.999 * u.cbrt());
                     let e = d_at(p + v);
-                    assert!(
-                        e > 0.0,
-                        "amp {amp} len {len}: {p:?} bound {d}, {:?} at {} has {e}",
-                        p + v,
-                        v.length()
-                    );
+                    assert!(e > 0.0, "amp {amp} len {len}: {p:?} bound {d}, {:?} at {} has {e}", p + v, v.length());
                 }
                 // Straight down: the surface's own slope bound.
                 let below = d_at(p - v3(0.0, 0.0, d * 0.999));
@@ -2418,14 +1870,9 @@ mod tests {
             let steep = water_shore_steepness(&a);
             let e = len * 1e-5;
             for i in 0..20000 {
-                let (x, y, s) = (
-                    (i as f64 * 0.6180339) % 1.0 * len * 10.0,
-                    (i as f64 * 0.7548776) % 1.0 * len * 10.0,
-                    (i as f64 * 0.5698403) % 1.0 * len * SHORE_RANGE,
-                );
+                let (x, y, s) = ((i as f64 * 0.6180339) % 1.0 * len * 10.0, (i as f64 * 0.7548776) % 1.0 * len * 10.0, (i as f64 * 0.5698403) % 1.0 * len * SHORE_RANGE);
                 let shore_h = |x: f64, y: f64, s: f64| water_shore(&a, x, y, s).0 * 2.0 * amp;
-                let gs = (shore_h(x, y, s + e) - shore_h(x, y, (s - e).max(0.0)))
-                    / (s + e - (s - e).max(0.0));
+                let gs = (shore_h(x, y, s + e) - shore_h(x, y, (s - e).max(0.0))) / (s + e - (s - e).max(0.0));
                 let gx = (shore_h(x + e, y, s) - shore_h(x - e, y, s)) / (2.0 * e);
                 let gy = (shore_h(x, y + e, s) - shore_h(x, y - e, s)) / (2.0 * e);
                 worst_slope = worst_slope.max((gs.abs() + (gx * gx + gy * gy).sqrt()) / steep);
@@ -2436,39 +1883,21 @@ mod tests {
 
     #[test]
     fn rotation_matrix_round_trip() {
-        for rot in [
-            [10.0, 20.0, 30.0],
-            [-170.0, 45.0, 95.0],
-            [0.0, 0.0, -55.0],
-            [30.0, 89.0, 0.0],
-        ] {
-            let t = Transform {
-                rotation: rot,
-                ..Default::default()
-            };
+        for rot in [[10.0, 20.0, 30.0], [-170.0, 45.0, 95.0], [0.0, 0.0, -55.0], [30.0, 89.0, 0.0]] {
+            let t = Transform { rotation: rot, ..Default::default() };
             let mut u = Transform::default();
             u.set_rotation_matrix(t.rotation_matrix());
             let (a, b) = (t.rotation_matrix(), u.rotation_matrix());
             for r in 0..3 {
                 for c in 0..3 {
-                    assert!(
-                        (a[r][c] - b[r][c]).abs() < 1e-9,
-                        "{rot:?} -> {:?}",
-                        u.rotation
-                    );
+                    assert!((a[r][c] - b[r][c]).abs() < 1e-9, "{rot:?} -> {:?}", u.rotation);
                 }
             }
         }
         // Stretch: points scale per own axis, normals inversely.
-        let t = Transform {
-            stretch: [2.0, 1.0, 0.5],
-            ..Default::default()
-        };
+        let t = Transform { stretch: [2.0, 1.0, 0.5], ..Default::default() };
         let (inv, size) = (t.inverse_rotation(), t.size());
-        assert_eq!(
-            to_local(&inv, V3::ZERO, size, v3(2.0, 1.0, 0.5)),
-            v3(1.0, 1.0, 1.0)
-        );
+        assert_eq!(to_local(&inv, V3::ZERO, size, v3(2.0, 1.0, 0.5)), v3(1.0, 1.0, 1.0));
         let n = normal_to_local(&inv, size, v3(1.0, 1.0, 0.0).normalize());
         let back = normal_to_world(&inv, size, n);
         assert!((back - v3(1.0, 1.0, 0.0).normalize()).length() < 1e-12);
@@ -2476,22 +1905,14 @@ mod tests {
 
     #[test]
     fn transform_moves_rotates_and_scales() {
-        let t = Transform {
-            position: v3(1.0, 2.0, 3.0),
-            rotation: [0.0, 0.0, 90.0],
-            scale: 2.0,
-            ..Default::default()
-        };
+        let t = Transform { position: v3(1.0, 2.0, 3.0), rotation: [0.0, 0.0, 90.0], scale: 2.0, ..Default::default() };
         let inv = t.inverse_rotation();
         // The world point one unit along +y from the position is local +x (rotated 90° about z)
         // at half the distance (scale 2).
         let q = to_local(&inv, t.position, t.size(), v3(1.0, 4.0, 3.0));
         assert!((q - v3(1.0, 0.0, 0.0)).length() < 1e-12, "{q:?}");
         // Rotations stay orthonormal.
-        let t2 = Transform {
-            rotation: [30.0, -50.0, 120.0],
-            ..Default::default()
-        };
+        let t2 = Transform { rotation: [30.0, -50.0, 120.0], ..Default::default() };
         let m = t2.inverse_rotation();
         for i in 0..3 {
             for j in 0..3 {
@@ -2522,24 +1943,8 @@ mod scene_tests {
 
     fn with_objects() -> Scene {
         let mut s = Scene::default();
-        s.objects.push(SceneObject {
-            name: "Ball".into(),
-            transform: Transform {
-                position: v3(3.0, 0.0, 0.0),
-                scale: 2.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        });
-        s.objects.push(SceneObject {
-            name: "Ground".into(),
-            shape: Shape::Primitive(Primitive::Plane),
-            transform: Transform {
-                position: v3(0.0, 0.0, -1.5),
-                ..Default::default()
-            },
-            ..Default::default()
-        });
+        s.objects.push(SceneObject { name: "Ball".into(), transform: Transform { position: v3(3.0, 0.0, 0.0), scale: 2.0, ..Default::default() }, ..Default::default() });
+        s.objects.push(SceneObject { name: "Ground".into(), shape: Shape::Primitive(Primitive::Plane), transform: Transform { position: v3(0.0, 0.0, -1.5), ..Default::default() }, ..Default::default() });
         s
     }
 
@@ -2563,11 +1968,7 @@ mod scene_tests {
     #[test]
     fn subtracting_a_sphere_carves_the_bulb() {
         let mut s = Scene::default();
-        s.objects.push(SceneObject {
-            op: BoolOp::Subtract,
-            shape: Shape::Primitive(Primitive::Sphere { radius: 0.6 }),
-            ..Default::default()
-        });
+        s.objects.push(SceneObject { op: BoolOp::Subtract, shape: Shape::Primitive(Primitive::Sphere { radius: 0.6 }), ..Default::default() });
         let prog = crate::Program::for_scene(&s);
         let mut ev = prog.evaluator();
         // The center of the bulb is now empty: 0.6 from the cut face.
@@ -2580,8 +1981,7 @@ mod scene_tests {
         let s = with_objects();
         let back = Scene::from_json(&s.to_json()).unwrap();
         assert_eq!(back.objects, s.objects);
-        let old =
-            Scene::from_json(&Scene::default().to_json().replace("\"objects\": [],", "")).unwrap();
+        let old = Scene::from_json(&Scene::default().to_json().replace("\"objects\": [],", "")).unwrap();
         assert!(old.objects.is_empty());
     }
 
@@ -2590,17 +1990,8 @@ mod scene_tests {
         // A red ball in front of the camera: its pixels are red.
         let mut s = Scene::default();
         let cam = s.camera.clone();
-        let mut ball = SceneObject {
-            transform: Transform {
-                position: cam.position + cam.forward * 1.2,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        ball.material.gradient = vec![
-            crate::scene::ColorStop::new(0.0, [1.0, 0.0, 0.0]),
-            crate::scene::ColorStop::new(1.0, [1.0, 0.0, 0.0]),
-        ];
+        let mut ball = SceneObject { transform: Transform { position: cam.position + cam.forward * 1.2, ..Default::default() }, ..Default::default() };
+        ball.material.gradient = vec![crate::scene::ColorStop::new(0.0, [1.0, 0.0, 0.0]), crate::scene::ColorStop::new(1.0, [1.0, 0.0, 0.0])];
         s.objects.push(ball);
         let mut r = crate::render::cpu::CpuRenderer::new(s, 16, 16);
         r.render_pass();
@@ -2609,3 +2000,6 @@ mod scene_tests {
         assert!(c[0] > 60 && c[1] < c[0] / 3 && c[2] < c[0] / 3, "{c:?}");
     }
 }
+
+
+

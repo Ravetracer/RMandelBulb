@@ -18,11 +18,7 @@ struct Thumbs(HashMap<String, Option<egui::TextureHandle>>);
 /// A preview of image `name` (None if it does not load).
 fn thumbnail(ui: &Ui, name: &str) -> Option<egui::TextureHandle> {
     let id = egui::Id::new("layer-thumbs");
-    if let Some(t) = ui
-        .ctx()
-        .data(|d| d.get_temp::<Thumbs>(id))
-        .and_then(|c| c.0.get(name).cloned())
-    {
+    if let Some(t) = ui.ctx().data(|d| d.get_temp::<Thumbs>(id)).and_then(|c| c.0.get(name).cloned()) {
         return t;
     }
     let tex = rmb_core::maps::get_any(name).map(|m| {
@@ -36,17 +32,9 @@ fn thumbnail(ui: &Ui, name: &str) -> Option<egui::TextureHandle> {
             }
         }
         let img = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
-        ui.ctx().load_texture(
-            format!("layer-thumb-{name}"),
-            img,
-            egui::TextureOptions::LINEAR,
-        )
+        ui.ctx().load_texture(format!("layer-thumb-{name}"), img, egui::TextureOptions::LINEAR)
     });
-    ui.ctx().data_mut(|d| {
-        d.get_temp_mut_or_default::<Thumbs>(id)
-            .0
-            .insert(name.to_string(), tex.clone())
-    });
+    ui.ctx().data_mut(|d| d.get_temp_mut_or_default::<Thumbs>(id).0.insert(name.to_string(), tex.clone()));
     tex
 }
 
@@ -77,12 +65,7 @@ pub fn image_row(ui: &mut Ui, name: &mut String, what: &str, tip: &str) {
 }
 
 fn title(l: &TextureLayer) -> String {
-    let file = |s: &str| {
-        std::path::Path::new(s.trim())
-            .file_name()
-            .map(|f| f.to_string_lossy().into_owned())
-            .unwrap_or_default()
-    };
+    let file = |s: &str| std::path::Path::new(s.trim()).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
     let what = if !l.image.trim().is_empty() {
         file(&l.image)
     } else if !l.mask.trim().is_empty() {
@@ -108,59 +91,22 @@ pub fn layers_editor(ui: &mut Ui, layers: &mut Vec<TextureLayer>, id: &str) {
         for i in (0..n).rev() {
             let l = &mut layers[i];
             ui.horizontal(|ui| {
-                let eye = if l.enabled {
-                    egui_phosphor::regular::EYE
-                } else {
-                    egui_phosphor::regular::EYE_SLASH
-                };
-                if widgets::icon_button(
-                    ui,
-                    eye,
-                    if l.enabled {
-                        "Hide this layer"
-                    } else {
-                        "Show this layer"
-                    },
-                )
-                .clicked()
-                {
+                let eye = if l.enabled { egui_phosphor::regular::EYE } else { egui_phosphor::regular::EYE_SLASH };
+                if widgets::icon_button(ui, eye, if l.enabled { "Hide this layer" } else { "Show this layer" }).clicked() {
                     l.enabled = !l.enabled;
                 }
-                let text = RichText::new(title(l)).color(if l.enabled {
-                    theme::TEXT
-                } else {
-                    theme::TEXT_MUTED
-                });
-                egui::CollapsingHeader::new(text)
-                    .id_salt((id, "layer", i))
-                    .default_open(i + 1 == n)
-                    .show(ui, |ui| layer_editor(ui, l, &format!("{id}-{i}")));
+                let text = RichText::new(title(l)).color(if l.enabled { theme::TEXT } else { theme::TEXT_MUTED });
+                egui::CollapsingHeader::new(text).id_salt((id, "layer", i)).default_open(i + 1 == n).show(ui, |ui| layer_editor(ui, l, &format!("{id}-{i}")));
             });
             ui.horizontal(|ui| {
                 ui.add_space(30.0);
-                if i + 1 < n
-                    && widgets::icon_button(
-                        ui,
-                        egui_phosphor::regular::ARROW_UP,
-                        "Move this layer up (over the next one)",
-                    )
-                    .clicked()
-                {
+                if i + 1 < n && widgets::icon_button(ui, egui_phosphor::regular::ARROW_UP, "Move this layer up (over the next one)").clicked() {
                     action = Some((i, 1));
                 }
-                if i > 0
-                    && widgets::icon_button(
-                        ui,
-                        egui_phosphor::regular::ARROW_DOWN,
-                        "Move this layer down",
-                    )
-                    .clicked()
-                {
+                if i > 0 && widgets::icon_button(ui, egui_phosphor::regular::ARROW_DOWN, "Move this layer down").clicked() {
                     action = Some((i, -1));
                 }
-                if widgets::icon_button(ui, egui_phosphor::regular::COPY, "Duplicate this layer")
-                    .clicked()
-                {
+                if widgets::icon_button(ui, egui_phosphor::regular::COPY, "Duplicate this layer").clicked() {
                     action = Some((i, 2));
                 }
                 if widgets::icon_button(ui, icons::TRASH, "Delete this layer").clicked() {
@@ -181,13 +127,7 @@ pub fn layers_editor(ui: &mut Ui, layers: &mut Vec<TextureLayer>, id: &str) {
             _ => {}
         }
         ui.add_enabled_ui(n < MAX_LAYERS, |ui| {
-            if ui
-                .button(format!("{}  Add layer", icons::PLUS))
-                .on_hover_text(format!(
-                    "Add a texture layer on top (up to {MAX_LAYERS} per material)"
-                ))
-                .clicked()
-            {
+            if ui.button(format!("{}  Add layer", icons::PLUS)).on_hover_text(format!("Add a texture layer on top (up to {MAX_LAYERS} per material)")).clicked() {
                 layers.push(TextureLayer::default());
             }
         });
@@ -202,31 +142,11 @@ fn layer_editor(ui: &mut Ui, l: &mut TextureLayer, id: &str) {
         &mut l.target,
         &[
             (Target::Color, "Color", "Paints the surface color"),
-            (
-                Target::Bump,
-                "Bump",
-                "The brightness of the image is a height: bends the surface for the lighting",
-            ),
-            (
-                Target::Normal,
-                "Normal",
-                "A normal map (tangent space: red right, green up, blue out, like the normal maps of 3D models) bends the surface for the lighting",
-            ),
-            (
-                Target::Emission,
-                "Glow",
-                "Bright parts shine by themselves (adds to the gradient's emission; settings under Emissive colors)",
-            ),
-            (
-                Target::Specular,
-                "Shine",
-                "The brightness scales the highlights: white keeps them, black removes them",
-            ),
-            (
-                Target::Roughness,
-                "Rough",
-                "The brightness is the roughness: bright parts get dull highlights and softer light",
-            ),
+            (Target::Bump, "Bump", "The brightness of the image is a height: bends the surface for the lighting"),
+            (Target::Normal, "Normal", "A normal map (tangent space: red right, green up, blue out, like the normal maps of 3D models) bends the surface for the lighting"),
+            (Target::Emission, "Glow", "Bright parts shine by themselves (adds to the gradient's emission; settings under Emissive colors)"),
+            (Target::Specular, "Shine", "The brightness scales the highlights: white keeps them, black removes them"),
+            (Target::Roughness, "Rough", "The brightness is the roughness: bright parts get dull highlights and softer light"),
         ],
     );
     // Normal maps are drawn at strength 1, bumps need more.
@@ -237,78 +157,35 @@ fn layer_editor(ui: &mut Ui, l: &mut TextureLayer, id: &str) {
             l.strength = d.strength;
         }
     }
-    image_row(
-        ui,
-        &mut l.image,
-        "Image",
-        "The image of this layer (empty: a solid color)",
-    );
+    image_row(ui, &mut l.image, "Image", "The image of this layer (empty: a solid color)");
     if l.image.trim().is_empty() && l.target == Target::Color {
         ui.horizontal(|ui| {
             widgets::color_button(ui, &mut l.color).on_hover_text("The solid color of this layer");
             ui.label(RichText::new("Solid color").color(theme::TEXT_MUTED));
         });
     }
-    image_row(
-        ui,
-        &mut l.mask,
-        "Mask",
-        "An image whose brightness is the opacity of this layer (white: shown, black: hidden)",
-    );
+    image_row(ui, &mut l.mask, "Mask", "An image whose brightness is the opacity of this layer (white: shown, black: hidden)");
     widgets::grid(ui, &format!("layer-{id}"), |ui| {
         if !l.image.trim().is_empty() {
-            widgets::checkbox(
-                ui,
-                "Image alpha",
-                "Transparent parts of the image (PNG alpha channel) let the layers below show through",
-                &mut l.use_alpha,
-            );
+            widgets::checkbox(ui, "Image alpha", "Transparent parts of the image (PNG alpha channel) let the layers below show through", &mut l.use_alpha);
         }
         if !l.mask.trim().is_empty() {
-            widgets::checkbox(
-                ui,
-                "Invert mask",
-                "Black shows the layer, white hides it",
-                &mut l.mask_invert,
-            );
-            widgets::slider_log(
-                ui,
-                "Mask contrast",
-                "Sharpens (above 1) or softens (below 1) the mask edges",
-                &mut l.mask_contrast,
-                0.1..=20.0,
-                d.mask_contrast,
-            );
+            widgets::checkbox(ui, "Invert mask", "Black shows the layer, white hides it", &mut l.mask_invert);
+            widgets::slider_log(ui, "Mask contrast", "Sharpens (above 1) or softens (below 1) the mask edges", &mut l.mask_contrast, 0.1..=20.0, d.mask_contrast);
         }
-        widgets::label(
-            ui,
-            "Mapping",
-            "How the image is put on the surface. Triplanar: three projections blended by the surface direction, no seams (best for fractals). Orbit: by the fractal's color value and orbit trap.",
-        );
-        egui::ComboBox::from_id_salt(format!("layer-map-{id}"))
-            .selected_text(l.mapping.label())
-            .show_ui(ui, |ui| {
-                for m in Mapping::ALL {
-                    ui.selectable_value(&mut l.mapping, m, m.label());
-                }
-            });
+        widgets::label(ui, "Mapping", "How the image is put on the surface. Triplanar: three projections blended by the surface direction, no seams (best for fractals). Orbit: by the fractal's color value and orbit trap.");
+        egui::ComboBox::from_id_salt(format!("layer-map-{id}")).selected_text(l.mapping.label()).show_ui(ui, |ui| {
+            for m in Mapping::ALL {
+                ui.selectable_value(&mut l.mapping, m, m.label());
+            }
+        });
         ui.end_row();
         if l.mapping != Mapping::Orbit {
-            widgets::label(
-                ui,
-                "Space",
-                "Object: the texture moves and turns with the object. World: the object moves through a fixed texture.",
-            );
-            egui::ComboBox::from_id_salt(format!("layer-space-{id}"))
-                .selected_text(if l.space == Space::Object {
-                    "Object"
-                } else {
-                    "World"
-                })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut l.space, Space::Object, "Object");
-                    ui.selectable_value(&mut l.space, Space::World, "World");
-                });
+            widgets::label(ui, "Space", "Object: the texture moves and turns with the object. World: the object moves through a fixed texture.");
+            egui::ComboBox::from_id_salt(format!("layer-space-{id}")).selected_text(if l.space == Space::Object { "Object" } else { "World" }).show_ui(ui, |ui| {
+                ui.selectable_value(&mut l.space, Space::Object, "Object");
+                ui.selectable_value(&mut l.space, Space::World, "World");
+            });
             ui.end_row();
         }
         let tip = match l.mapping {
@@ -318,106 +195,43 @@ fn layer_editor(ui: &mut Ui, l: &mut TextureLayer, id: &str) {
         };
         widgets::slider_log(ui, "Scale", tip, &mut l.scale, 0.01..=100.0, d.scale);
         for (k, axis) in ["X", "Y", "Z"].iter().enumerate() {
-            widgets::slider(
-                ui,
-                &format!("Offset {axis}"),
-                "Shifts the texture (in tiles)",
-                &mut l.offset[k],
-                -1.0..=1.0,
-                0.0,
-            );
+            widgets::slider(ui, &format!("Offset {axis}"), "Shifts the texture (in tiles)", &mut l.offset[k], -1.0..=1.0, 0.0);
         }
         for (k, axis) in ["X", "Y", "Z"].iter().enumerate() {
-            widgets::slider(
-                ui,
-                &format!("Drift {axis}"),
-                "Animations: the texture moves by this many tiles per second (flowing lava, moving clouds)",
-                &mut l.drift[k],
-                -5.0..=5.0,
-                0.0,
-            );
+            widgets::slider(ui, &format!("Drift {axis}"), "Animations: the texture moves by this many tiles per second (flowing lava, moving clouds)", &mut l.drift[k], -5.0..=5.0, 0.0);
         }
         if l.mapping != Mapping::Orbit {
             for (k, axis) in ["X", "Y", "Z"].iter().enumerate() {
-                widgets::slider(
-                    ui,
-                    &format!("Rotate {axis}"),
-                    "Turns the projection (degrees)",
-                    &mut l.rotation[k],
-                    -180.0..=180.0,
-                    0.0,
-                );
+                widgets::slider(ui, &format!("Rotate {axis}"), "Turns the projection (degrees)", &mut l.rotation[k], -180.0..=180.0, 0.0);
             }
         }
         if l.target == Target::Color {
-            widgets::label(
-                ui,
-                "Blend",
-                "How the layer combines with the colors below it",
-            );
-            egui::ComboBox::from_id_salt(format!("layer-blend-{id}"))
-                .selected_text(l.blend.label())
-                .show_ui(ui, |ui| {
-                    for b in BlendMode::ALL {
-                        ui.selectable_value(&mut l.blend, b, b.label());
-                    }
-                });
+            widgets::label(ui, "Blend", "How the layer combines with the colors below it");
+            egui::ComboBox::from_id_salt(format!("layer-blend-{id}")).selected_text(l.blend.label()).show_ui(ui, |ui| {
+                for b in BlendMode::ALL {
+                    ui.selectable_value(&mut l.blend, b, b.label());
+                }
+            });
             ui.end_row();
         }
-        widgets::slider(
-            ui,
-            "Opacity",
-            "How much of the layer shows (also scales bumps and glow)",
-            &mut l.opacity,
-            0.0..=1.0,
-            d.opacity,
-        );
+        widgets::slider(ui, "Opacity", "How much of the layer shows (also scales bumps and glow)", &mut l.opacity, 0.0..=1.0, d.opacity);
         match l.target {
             Target::Bump => {
-                widgets::slider_log(
-                    ui,
-                    "Strength",
-                    "Height of the relief (per brightness step of one texel)",
-                    &mut l.strength,
-                    0.01..=100.0,
-                    d.strength,
-                );
+                widgets::slider_log(ui, "Strength", "Height of the relief (per brightness step of one texel)", &mut l.strength, 0.01..=100.0, d.strength);
             }
             Target::Emission => {
-                widgets::slider_log(
-                    ui,
-                    "Strength",
-                    "Brightness of the glow where the image is white",
-                    &mut l.strength,
-                    0.01..=100.0,
-                    d.strength,
-                );
+                widgets::slider_log(ui, "Strength", "Brightness of the glow where the image is white", &mut l.strength, 0.01..=100.0, d.strength);
             }
             Target::Normal => {
-                widgets::slider_log(
-                    ui,
-                    "Strength",
-                    "How far the normals bend the surface (1: as drawn)",
-                    &mut l.strength,
-                    0.01..=10.0,
-                    1.0,
-                );
+                widgets::slider_log(ui, "Strength", "How far the normals bend the surface (1: as drawn)", &mut l.strength, 0.01..=10.0, 1.0);
             }
             Target::Color | Target::Specular | Target::Roughness => {}
         }
     });
     if l.target.bends() && l.mapping == Mapping::Orbit {
-        ui.label(
-            RichText::new("Bumps and normal maps need a projection (not Orbit).")
-                .size(theme::fs(11.0))
-                .color(theme::WARN),
-        );
+        ui.label(RichText::new("Bumps and normal maps need a projection (not Orbit).").size(theme::fs(11.0)).color(theme::WARN));
     }
     if l.target == Target::Normal && l.image.trim().is_empty() {
-        ui.label(
-            RichText::new("A normal map needs an image.")
-                .size(theme::fs(11.0))
-                .color(theme::WARN),
-        );
+        ui.label(RichText::new("A normal map needs an image.").size(theme::fs(11.0)).color(theme::WARN));
     }
 }

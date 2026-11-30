@@ -7,23 +7,17 @@ fn main() {
     s.march.near = 0.0;
     // Ten times closer per step, measuring the distance again each time (the hit is only
     // accurate to a part of the distance).
-    let (t0, _) =
-        rmb_core::render::cpu::pick(&s, 0.0, 0.0, 1024, 1024).expect("no surface at the center");
+    let (t0, _) = rmb_core::render::cpu::pick(&s, 0.0, 0.0, 1024, 1024).expect("no surface at the center");
     let mut left = zoom;
     while left > 1.0 + 1e-9 {
         let f = left.min(10.0);
-        let (t, _) = rmb_core::render::cpu::pick(&s, 0.0, 0.0, 1024, 1024)
-            .expect("no surface at the center");
+        let (t, _) = rmb_core::render::cpu::pick(&s, 0.0, 0.0, 1024, 1024).expect("no surface at the center");
         s.camera.position += s.camera.forward * (t - t / f);
         left /= f;
     }
     let (t, _) = rmb_core::render::cpu::pick(&s, 0.0, 0.0, 1024, 1024).expect("no surface");
     let prog = rmb_core::Program::for_scene(&s);
-    eprintln!(
-        "zoom {:.3e} ratio(180 px) {:.2e}",
-        t0 / t,
-        rmb_core::render::zoom_ratio(&s, &prog, 180)
-    );
+    eprintln!("zoom {:.3e} ratio(180 px) {:.2e}", t0 / t, rmb_core::render::zoom_ratio(&s, &prog, 180));
     let t = t0;
     if let Some(p) = a.get(4) {
         s.march.precision = match p.as_str() {

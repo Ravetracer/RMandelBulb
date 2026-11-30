@@ -45,11 +45,7 @@ impl GpuContext {
             ..Default::default()
         }))
         .map_err(|e| format!("request_device failed: {e}"))?;
-        Ok(Self {
-            device,
-            queue,
-            adapter_name: adapter.get_info().name,
-        })
+        Ok(Self { device, queue, adapter_name: adapter.get_info().name })
     }
 
     /// Limits we want: the adapter's storage buffer sizes (big images need big buffers).
@@ -178,14 +174,7 @@ struct Uniforms {
 /// Splits an f64 into the high and low f32 of a double-float.
 fn split_dd(v: f64) -> (f32, f32) {
     let hi = v as f32;
-    (
-        hi,
-        if hi.is_finite() {
-            (v - hi as f64) as f32
-        } else {
-            0.0
-        },
-    )
+    (hi, if hi.is_finite() { (v - hi as f64) as f32 } else { 0.0 })
 }
 
 /// The water medium (march.wgsl `u.wmed`): extinction and refraction index, depth fade and
@@ -209,33 +198,14 @@ fn sky_gpu(f: &rmb_core::sky::SkyFrame) -> [[f32; 4]; 8] {
 /// The clouds for march.wgsl `cloud_*` (layout in the `cloud` field of `U`; zero without
 /// clouds).
 fn clouds_gpu(scene: &Scene) -> [[f32; 4]; 10] {
-    let Some(c) =
-        rmb_core::clouds::CloudFrame::for_scene(scene, &rmb_core::sky::SkyFrame::new(&scene.sky))
-    else {
-        return [[0.0; 4]; 10];
-    };
+    let Some(c) = rmb_core::clouds::CloudFrame::for_scene(scene, &rmb_core::sky::SkyFrame::new(&scene.sky)) else { return [[0.0; 4]; 10] };
     let sun_shadow = c.shadows && scene.sky.sun_light;
     let v = |a: [f64; 3], w: f64| [a[0] as f32, a[1] as f32, a[2] as f32, w as f32];
     [
         [c.base as f32, c.top as f32, c.reach as f32, c.sigma as f32],
-        [
-            c.shape_scale as f32,
-            c.cover_scale as f32,
-            c.detail_scale as f32,
-            c.light_step as f32,
-        ],
-        [
-            c.wind[0] as f32,
-            c.wind[1] as f32,
-            c.evolve as f32,
-            c.coverage as f32,
-        ],
-        [
-            c.kind as f32,
-            c.detail as f32,
-            c.cirrus as f32,
-            c.cirrus_height as f32,
-        ],
+        [c.shape_scale as f32, c.cover_scale as f32, c.detail_scale as f32, c.light_step as f32],
+        [c.wind[0] as f32, c.wind[1] as f32, c.evolve as f32, c.coverage as f32],
+        [c.kind as f32, c.detail as f32, c.cirrus as f32, c.cirrus_height as f32],
         v(c.sun.to_array(), if sun_shadow { 1.0 } else { 0.0 }),
         v(c.sun_light, c.size),
         v(c.amb_up, 0.0),
@@ -246,55 +216,17 @@ fn clouds_gpu(scene: &Scene) -> [[f32; 4]; 10] {
 }
 
 fn medium_gpu(prog: &Program, lights: &[rmb_core::render::FrameLight]) -> [[f32; 4]; 14] {
-    let Some(m) = rmb_core::render::cpu::MediumFrame::new(prog, lights) else {
-        return [[0.0; 4]; 14];
-    };
-    let wet = m
-        .wet_lights
-        .iter()
-        .enumerate()
-        .filter(|(_, w)| **w)
-        .fold(0u32, |b, (i, _)| b | 1 << i);
+    let Some(m) = rmb_core::render::cpu::MediumFrame::new(prog, lights) else { return [[0.0; 4]; 14] };
+    let wet = m.wet_lights.iter().enumerate().filter(|(_, w)| **w).fold(0u32, |b, (i, _)| b | 1 << i);
     let f = |a: [f64; 3], w: f32| [a[0] as f32, a[1] as f32, a[2] as f32, w];
-    let drop = |g: &rmb_core::render::cpu::DropKind| {
-        [
-            g.cell as f32,
-            g.share as f32,
-            g.r_min as f32,
-            g.r_max as f32,
-        ]
-    };
-    let base = [
-        f(m.ext, m.ior as f32),
-        f(m.fade, wet as f32),
-        f(m.color, m.time as f32),
-        f(m.up.to_array(), m.lens_drops as f32),
-        [
-            m.caustics as f32,
-            m.caustic_step as f32,
-            m.rays as f32,
-            m.scatter as f32,
-        ],
-        drop(&m.drops[0]),
-        drop(&m.drops[1]),
-        [
-            m.drops[0].rise as f32,
-            m.drops[1].rise as f32,
-            m.lens as f32,
-            if m.flat_lens { 1.0 } else { 0.0 },
-        ],
-    ];
+    let drop = |g: &rmb_core::render::cpu::DropKind| [g.cell as f32, g.share as f32, g.r_min as f32, g.r_max as f32];
+    let base = [f(m.ext, m.ior as f32), f(m.fade, wet as f32), f(m.color, m.time as f32), f(m.up.to_array(), m.lens_drops as f32), [m.caustics as f32, m.caustic_step as f32, m.rays as f32, m.scatter as f32], drop(&m.drops[0]), drop(&m.drops[1]), [m.drops[0].rise as f32, m.drops[1].rise as f32, m.lens as f32, if m.flat_lens { 1.0 } else { 0.0 }]];
     let mut out = [[0.0f32; 4]; 14];
     out[..8].copy_from_slice(&base);
     out[9][1] = m.drop_trails as f32;
     out[9][2] = m.bubble_ior as f32;
     let pl = m.plumes;
-    out[8] = [
-        m.drop_focus as f32,
-        if pl.is_some() { 1.0 } else { 0.0 },
-        pl.map_or(0.0, |p| p.spacing as f32),
-        pl.map_or(1.0, |p| p.width as f32),
-    ];
+    out[8] = [m.drop_focus as f32, if pl.is_some() { 1.0 } else { 0.0 }, pl.map_or(0.0, |p| p.spacing as f32), pl.map_or(1.0, |p| p.width as f32)];
     if let Some(p) = pl {
         out[9][0] = p.count as f32;
         for (k, s) in p.sources.iter().take(p.count).enumerate() {
@@ -338,9 +270,7 @@ fn volumes_gpu(prog: &Program) -> Vec<u32> {
     let mut out = vec![0u32; MODEL_HEADER * n];
     let f = |x: f64| (x as f32).to_bits();
     for (j, o) in prog.objects.iter().enumerate() {
-        let ObjectShape::Model(Some(m)) = &o.shape else {
-            continue;
-        };
+        let ObjectShape::Model(Some(m)) = &o.shape else { continue };
         let (v, look) = (&m.vol, &m.look);
         let h = MODEL_HEADER * j;
         out[h..h + 3].copy_from_slice(&v.res);
@@ -351,11 +281,7 @@ fn volumes_gpu(prog: &Program) -> Vec<u32> {
             out[h + 11 + k] = f(v.bounds[1][k]);
         }
         out[h + 7] = f(v.voxel);
-        out.extend(
-            v.dist
-                .chunks(2)
-                .map(|c| c[0] as u16 as u32 | (c.get(1).copied().unwrap_or(0) as u16 as u32) << 16),
-        );
+        out.extend(v.dist.chunks(2).map(|c| c[0] as u16 as u32 | (c.get(1).copied().unwrap_or(0) as u16 as u32) << 16));
         out[h + 14] = out.len() as u32;
         out.extend(v.tris.iter().flatten().map(|x| x.to_bits()));
         out[h + 15] = out.len() as u32;
@@ -384,14 +310,7 @@ fn volumes_gpu(prog: &Program) -> Vec<u32> {
         for lm in &look.materials {
             out.extend(lm.color.map(|c| c.to_bits()));
             let none = u32::MAX;
-            out.extend([
-                lm.texture.unwrap_or(none),
-                lm.bump.unwrap_or(none),
-                lm.bump_height.to_bits(),
-                lm.specular.unwrap_or(none),
-                lm.normal.unwrap_or(none),
-                lm.normal_strength.to_bits(),
-            ]);
+            out.extend([lm.texture.unwrap_or(none), lm.bump.unwrap_or(none), lm.bump_height.to_bits(), lm.specular.unwrap_or(none), lm.normal.unwrap_or(none), lm.normal_strength.to_bits()]);
             out.extend(lm.emissive.map(|c| c.to_bits()));
             out.extend([lm.emissive_texture.unwrap_or(none), 0, 0, 0]);
         }
@@ -405,11 +324,7 @@ fn volumes_gpu(prog: &Program) -> Vec<u32> {
             out[e + 1] = t.width;
             out[e + 2] = t.height;
             out[e + 3] = t.wrap[0] as u32 | (t.wrap[1] as u32) << 2 | (t.v_up as u32) << 4;
-            out.extend(
-                t.texels
-                    .iter()
-                    .map(|p| p[0] as u32 | (p[1] as u32) << 8 | (p[2] as u32) << 16),
-            );
+            out.extend(t.texels.iter().map(|p| p[0] as u32 | (p[1] as u32) << 8 | (p[2] as u32) << 16));
         }
     }
     plants_gpu(prog, &mut out);
@@ -451,12 +366,7 @@ fn plants_gpu(prog: &Program, out: &mut Vec<u32>) {
             species_block(out, blocks + PLANT_BLOCK * k, s, 0.0);
             // The root cache near the camera (word 31; 0: none): first cell, cells per axis,
             // ground heights.
-            if let Some(rc) = field
-                .roots
-                .as_ref()
-                .and_then(|r| r.get(k))
-                .and_then(|r| r.as_ref())
-            {
+            if let Some(rc) = field.roots.as_ref().and_then(|r| r.get(k)).and_then(|r| r.as_ref()) {
                 out[blocks + PLANT_BLOCK * k + 31] = out.len() as u32;
                 out.extend([rc.i0 as u32, rc.j0 as u32, rc.n as u32]);
                 out.extend(rc.gz.iter().map(|v| v.to_bits()));
@@ -486,27 +396,9 @@ fn species_block(out: &mut Vec<u32>, b: usize, s: &rmb_core::plants::PlacedSpeci
         out.extend(g.side.map(f32::to_bits));
         out.push(g.rb.to_bits());
     }
-    let head = [
-        f(s.cell),
-        f(s.share),
-        f(s.clumping),
-        f(s.height),
-        f(s.variation),
-        f(s.sway),
-        s.salt as u32,
-        f(t.radius),
-        f(t.top),
-        nodes as u32,
-        t.nodes.len() as u32,
-        segs as u32,
-    ];
+    let head = [f(s.cell), f(s.share), f(s.clumping), f(s.height), f(s.variation), f(s.sway), s.salt as u32, f(t.radius), f(t.top), nodes as u32, t.nodes.len() as u32, segs as u32];
     out[b..b + head.len()].copy_from_slice(&head);
-    let colors = s
-        .branch_colors
-        .iter()
-        .chain(&s.leaf_colors)
-        .flatten()
-        .map(|c| c.to_bits());
+    let colors = s.branch_colors.iter().chain(&s.leaf_colors).flatten().map(|c| c.to_bits());
     for (i, c) in colors.enumerate() {
         out[b + 12 + i] = c;
     }
@@ -519,13 +411,7 @@ fn species_block(out: &mut Vec<u32>, b: usize, s: &rmb_core::plants::PlacedSpeci
     // The far volume: lo, cell, thickenings per level, sampled distances, codes.
     let fv = &t.far;
     out[b + 30] = out.len() as u32;
-    out.extend(
-        fv.lo
-            .iter()
-            .chain(&fv.cell)
-            .chain(&fv.radius)
-            .map(|&x| f(x)),
-    );
+    out.extend(fv.lo.iter().chain(&fv.cell).chain(&fv.radius).map(|&x| f(x)));
     out.extend(fv.dist.iter().chain(&fv.code).map(|x| x.to_bits()));
 }
 
@@ -553,12 +439,7 @@ fn covers_gpu(prog: &Program, out: &mut Vec<u32>) {
         for (k, s) in field.species.iter().enumerate() {
             species_block(out, blocks + PLANT_BLOCK * k, s, field.reach[k]);
         }
-        out[hb..hb + 4].copy_from_slice(&[
-            hc.host as u32,
-            field.species.len() as u32,
-            blocks as u32,
-            field.grids.len() as u32,
-        ]);
+        out[hb..hb + 4].copy_from_slice(&[hc.host as u32, field.species.len() as u32, blocks as u32, field.grids.len() as u32]);
         for (gi, g) in field.grids.iter().enumerate() {
             let starts = out.len();
             out.extend(&g.starts);
@@ -569,18 +450,7 @@ fn covers_gpu(prog: &Program, out: &mut Vec<u32>) {
                 out.extend(r.axis.map(f32::to_bits));
                 out.push(r.bits);
             }
-            let head = [
-                f(g.origin.x),
-                f(g.origin.y),
-                f(g.origin.z),
-                f(g.cell),
-                g.n[0] as u32,
-                g.n[1] as u32,
-                g.n[2] as u32,
-                starts as u32,
-                roots as u32,
-                f(g.r_max),
-            ];
+            let head = [f(g.origin.x), f(g.origin.y), f(g.origin.z), f(g.cell), g.n[0] as u32, g.n[1] as u32, g.n[2] as u32, starts as u32, roots as u32, f(g.r_max)];
             let gb = hb + 4 + 12 * gi;
             out[gb..gb + head.len()].copy_from_slice(&head);
         }
@@ -596,8 +466,7 @@ const LUT_LAYERS: usize = LUT_OBJECTS + 512 * 8;
 /// maps buffer under 0xffffffef - index).
 fn layer_images(scene: &Scene) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    let lists = std::iter::once(&scene.material.layers)
-        .chain(scene.objects.iter().map(|o| &o.material.layers));
+    let lists = std::iter::once(&scene.material.layers).chain(scene.objects.iter().map(|o| &o.material.layers));
     for l in lists.flatten().filter(|l| l.enabled) {
         for name in [l.image.trim(), l.mask.trim()] {
             if !name.is_empty() && !out.iter().any(|n| n == name) {
@@ -613,15 +482,11 @@ fn layer_images(scene: &Scene) -> Vec<String> {
 fn layers_gpu(scene: &Scene, lut: &mut Vec<[f32; 4]>) {
     let images = layer_images(scene);
     let index = |m: &Option<std::sync::Arc<rmb_core::maps::Map>>, name: &str| match m {
-        Some(_) => images
-            .iter()
-            .position(|n| n == name.trim())
-            .map_or(-1.0, |i| i as f32),
+        Some(_) => images.iter().position(|n| n == name.trim()).map_or(-1.0, |i| i as f32),
         None => -1.0,
     };
     lut.resize(LUT_LAYERS, [0.0; 4]);
-    let lists = std::iter::once(&scene.material.layers)
-        .chain(scene.objects.iter().map(|o| &o.material.layers));
+    let lists = std::iter::once(&scene.material.layers).chain(scene.objects.iter().map(|o| &o.material.layers));
     for (m, layers) in lists.take(9).enumerate() {
         let prepared = rmb_core::texture::prepare(layers);
         for i in 0..rmb_core::texture::MAX_LAYERS {
@@ -633,42 +498,15 @@ fn layers_gpu(scene: &Scene, lut: &mut Vec<[f32; 4]>) {
             };
             let l = &p.layer;
             let r = p.rot;
-            let texels = p
-                .image
-                .as_ref()
-                .map_or(1.0, |m| m.width.max(m.height) as f32);
+            let texels = p.image.as_ref().map_or(1.0, |m| m.width.max(m.height) as f32);
             let f = |v: f64| v as f32;
-            lut[base] = [
-                l.mapping.index() as f32,
-                if l.space == rmb_core::texture::Space::World {
-                    1.0
-                } else {
-                    0.0
-                },
-                l.blend.index() as f32,
-                l.target.index() as f32,
-            ];
+            lut[base] = [l.mapping.index() as f32, if l.space == rmb_core::texture::Space::World { 1.0 } else { 0.0 }, l.blend.index() as f32, l.target.index() as f32];
             lut[base + 1] = [f(l.scale), f(l.opacity), f(l.strength), f(l.mask_contrast)];
-            lut[base + 2] = [
-                f(l.offset[0]),
-                f(l.offset[1]),
-                f(l.offset[2]),
-                index(&p.image, &l.image),
-            ];
+            lut[base + 2] = [f(l.offset[0]), f(l.offset[1]), f(l.offset[2]), index(&p.image, &l.image)];
             lut[base + 3] = [l.color[0], l.color[1], l.color[2], index(&p.mask, &l.mask)];
-            lut[base + 4] = [
-                f(r[0][0]),
-                f(r[0][1]),
-                f(r[0][2]),
-                if l.mask_invert { 1.0 } else { 0.0 },
-            ];
+            lut[base + 4] = [f(r[0][0]), f(r[0][1]), f(r[0][2]), if l.mask_invert { 1.0 } else { 0.0 }];
             lut[base + 5] = [f(r[1][0]), f(r[1][1]), f(r[1][2]), texels];
-            lut[base + 6] = [
-                f(r[2][0]),
-                f(r[2][1]),
-                f(r[2][2]),
-                if l.use_alpha { 1.0 } else { 0.0 },
-            ];
+            lut[base + 6] = [f(r[2][0]), f(r[2][1]), f(r[2][2]), if l.use_alpha { 1.0 } else { 0.0 }];
         }
     }
 }
@@ -689,16 +527,9 @@ const LUT_BOLTS: usize = LUT_IRR + rmb_core::sky_env::IRR_W * rmb_core::sky_env:
 
 /// The sky's environment maps for march.wgsl `env_lookup` (from `LUT_ENV`).
 fn env_lut(scene: &Scene, lut: &mut Vec<[f32; 4]>) {
-    let Some(env) = rmb_core::sky_env::for_scene(scene) else {
-        return;
-    };
+    let Some(env) = rmb_core::sky_env::for_scene(scene) else { return };
     lut.resize(LUT_ENV, [0.0; 4]);
-    lut.extend(
-        env.radiance
-            .iter()
-            .chain(&env.irradiance)
-            .map(|c| [c[0], c[1], c[2], 0.0]),
-    );
+    lut.extend(env.radiance.iter().chain(&env.irradiance).map(|c| [c[0], c[1], c[2], 0.0]));
 }
 /// LUT entries per bolt chunk: center + radius, segment count, then per segment (a, radius),
 /// (b, brightness).
@@ -706,9 +537,7 @@ const BOLT_CHUNK: usize = 2 + 2 * rmb_core::storm::CHUNK;
 
 /// The active lightning bolts for march.wgsl `bolt_glow`, appended from `LUT_BOLTS`.
 fn bolts_gpu(scene: &Scene, lut: &mut Vec<[f32; 4]>) {
-    let Some(f) = rmb_core::storm::StormFrame::for_scene(scene) else {
-        return;
-    };
+    let Some(f) = rmb_core::storm::StormFrame::for_scene(scene) else { return };
     lut.resize(LUT_BOLTS, [0.0; 4]);
     let v = |p: rmb_core::V3, w: f64| [p.x as f32, p.y as f32, p.z as f32, w as f32];
     for c in &f.chunks {
@@ -730,17 +559,10 @@ fn bolts_gpu(scene: &Scene, lut: &mut Vec<[f32; 4]>) {
 
 /// The storm for march.wgsl (layout in the `storm` field of `U`; zero without lightning).
 fn storm_gpu(scene: &Scene) -> [[f32; 4]; 6] {
-    let Some(f) = rmb_core::storm::StormFrame::for_scene(scene) else {
-        return [[0.0; 4]; 6];
-    };
+    let Some(f) = rmb_core::storm::StormFrame::for_scene(scene) else { return [[0.0; 4]; 6] };
     let v = |a: [f64; 3], w: f64| [a[0] as f32, a[1] as f32, a[2] as f32, w as f32];
     let mut out = [[0.0f32; 4]; 6];
-    out[0] = [
-        LUT_BOLTS as f32,
-        f.chunks.len() as f32,
-        f.split as f32,
-        f.halo_width as f32,
-    ];
+    out[0] = [LUT_BOLTS as f32, f.chunks.len() as f32, f.split as f32, f.halo_width as f32];
     out[1] = v(f.color, f.cloud_lights.len().min(2) as f64);
     for (i, l) in f.cloud_lights.iter().take(2).enumerate() {
         out[2 + 2 * i] = v(l.pos.to_array(), 0.0);
@@ -769,44 +591,23 @@ fn spray_gpu(scene: &Scene, lights: &[rmb_core::render::FrameLight]) -> [[f32; 4
     let l = rmb_core::render::spray_light(scene, lights);
     let v = |c: [f64; 3]| [c[0] as f32, c[1] as f32, c[2] as f32, 0.0];
     let index = l.index.map_or(-1.0, |i| i as f32);
-    [
-        v(l.ambient),
-        [l.dir.x as f32, l.dir.y as f32, l.dir.z as f32, index],
-        v(l.color),
-    ]
+    [v(l.ambient), [l.dir.x as f32, l.dir.y as f32, l.dir.z as f32, index], v(l.color)]
 }
 
 /// The weather for march.wgsl `weather_*` (layout in the `weather` field of `U`; zero
 /// without weather).
 fn weather_gpu(scene: &Scene, lights: &[rmb_core::render::FrameLight]) -> [[f32; 4]; 10] {
     let light = rmb_core::weather::light_level(scene, lights);
-    let Some(w) = rmb_core::weather::WeatherFrame::for_scene(scene, light) else {
-        return [[0.0; 4]; 10];
-    };
+    let Some(w) = rmb_core::weather::WeatherFrame::for_scene(scene, light) else { return [[0.0; 4]; 10] };
     let v = |a: [f64; 3], x: f64| [a[0] as f32, a[1] as f32, a[2] as f32, x as f32];
     [
-        [
-            w.kind.index() as f32,
-            w.share as f32,
-            w.radius as f32,
-            w.cell as f32,
-        ],
+        [w.kind.index() as f32, w.share as f32, w.radius as f32, w.cell as f32],
         v(w.fall.to_array(), w.streak),
         v(w.offset.to_array(), w.reach),
         v(w.light, w.opacity),
-        [
-            w.haze as f32,
-            w.haze_top as f32,
-            w.wetness as f32,
-            w.snow_cover as f32,
-        ],
+        [w.haze as f32, w.haze_top as f32, w.wetness as f32, w.snow_cover as f32],
         v(w.haze_light, w.splashes),
-        [
-            w.mist as f32,
-            w.mist_base as f32,
-            w.mist_height as f32,
-            w.snow_slope as f32,
-        ],
+        [w.mist as f32, w.mist_base as f32, w.mist_height as f32, w.snow_slope as f32],
         v(w.mist_light, w.ripple_cell),
         v(w.snow_color, w.time),
         v(w.origin.to_array(), w.lens_drops),
@@ -816,8 +617,7 @@ fn weather_gpu(scene: &Scene, lights: &[rmb_core::render::FrameLight]) -> [[f32;
 fn bands_gpu(scene: &Scene, lut: &mut Vec<[f32; 4]>) {
     use rmb_core::gradient::{MAX_BANDS, active_bands};
     lut.resize(LUT_BANDS, [0.0; 4]);
-    let lists = std::iter::once(&scene.material.bands)
-        .chain(scene.objects.iter().map(|o| &o.material.bands));
+    let lists = std::iter::once(&scene.material.bands).chain(scene.objects.iter().map(|o| &o.material.bands));
     for (m, bands) in lists.take(9).enumerate() {
         let base = LUT_BANDS + m * MAX_BANDS * 2;
         lut.resize(base + MAX_BANDS * 2, [0.0; 4]);
@@ -839,70 +639,29 @@ fn objects_gpu(scene: &Scene, prog: &Program, lut: &mut Vec<[f32; 4]>) -> Vec<Ob
     for (j, o) in prog.objects.iter().enumerate() {
         let mut g = ObjGpu::zeroed();
         for r in 0..3 {
-            g.inv[r] = [
-                o.inv[r][0] as f32,
-                o.inv[r][1] as f32,
-                o.inv[r][2] as f32,
-                0.0,
-            ];
+            g.inv[r] = [o.inv[r][0] as f32, o.inv[r][1] as f32, o.inv[r][2] as f32, 0.0];
         }
         g.inv[0][3] = o.scale as f32;
         g.size = [o.size.x as f32, o.size.y as f32, o.size.z as f32, 0.0];
-        g.rep = [
-            o.repeat[0] as f32,
-            o.repeat[1] as f32,
-            o.repeat[2] as f32,
-            0.0,
-        ];
-        g.rep_lim = [
-            o.repeat_limit[0] as f32,
-            o.repeat_limit[1] as f32,
-            o.repeat_limit[2] as f32,
-            0.0,
-        ];
+        g.rep = [o.repeat[0] as f32, o.repeat[1] as f32, o.repeat[2] as f32, 0.0];
+        g.rep_lim = [o.repeat_limit[0] as f32, o.repeat_limit[1] as f32, o.repeat_limit[2] as f32, 0.0];
         g.inv[1][3] = o.op as f32;
         g.inv[2][3] = o.smooth as f32;
         g.pos = v4(o.pos, 0.0);
         g.pos[3] = o.material as f32;
         match &o.shape {
             ObjectShape::Fractal(f) => {
-                g.frac = [
-                    f.w_slice as f32,
-                    if f.julia { 1.0 } else { 0.0 },
-                    f.max_iterations as f32,
-                    f.repeat_from as f32,
-                ];
+                g.frac = [f.w_slice as f32, if f.julia { 1.0 } else { 0.0 }, f.max_iterations as f32, f.repeat_from as f32];
                 g.julia = f.julia_c.map(|v| v as f32);
-                g.misc = [
-                    f.bailout2 as f32,
-                    f.de_scale as f32,
-                    f.scene_de_scale as f32,
-                    0.0,
-                ];
+                g.misc = [f.bailout2 as f32, f.de_scale as f32, f.scene_de_scale as f32, 0.0];
                 // Both chains of a DE combination share the sixteen slot entries.
                 let p2 = f.part2.as_deref();
-                for (i, s) in f
-                    .slots
-                    .iter()
-                    .chain(p2.map(|p| p.slots.iter()).into_iter().flatten())
-                    .take(16)
-                    .enumerate()
-                {
+                for (i, s) in f.slots.iter().chain(p2.map(|p| p.slots.iter()).into_iter().flatten()).take(16).enumerate() {
                     g.slots[i / 4][i % 4] = s.iterations;
                 }
                 let [w1, w2] = f.blend.unwrap_or([0.0; 2]);
-                g.comb = [
-                    f.combine_mode.index() as f32,
-                    p2.map_or(0.0, |p| p.max_iterations as f32),
-                    p2.map_or(0.0, |p| p.repeat_from as f32),
-                    f.combine_smooth as f32,
-                ];
-                g.comb2 = [
-                    p2.map_or(1.0, |p| p.de_scale as f32),
-                    f.mix_pow as f32,
-                    w1 as f32,
-                    w2 as f32,
-                ];
+                g.comb = [f.combine_mode.index() as f32, p2.map_or(0.0, |p| p.max_iterations as f32), p2.map_or(0.0, |p| p.repeat_from as f32), f.combine_smooth as f32];
+                g.comb2 = [p2.map_or(1.0, |p| p.de_scale as f32), f.mix_pow as f32, w1 as f32, w2 as f32];
             }
             ObjectShape::Primitive(kind, a) => {
                 g.prim = [a[0], a[1], a[2], a[3]].map(|v| v as f32);
@@ -920,47 +679,18 @@ fn objects_gpu(scene: &Scene, prog: &Program, lut: &mut Vec<[f32; 4]>) -> Vec<Ob
         // The material: the object's own one (its LUT block), or the main one.
         let base = LUT_OBJECTS + 512 * j;
         lut.resize(base, [0.0; 4]);
-        match scene
-            .objects
-            .get(o.material.wrapping_sub(1))
-            .filter(|_| o.material > 0)
-        {
+        match scene.objects.get(o.material.wrapping_sub(1)).filter(|_| o.material > 0) {
             Some(so) => {
                 let om = &so.material;
                 let gr = &om.gradient;
-                lut.extend(
-                    rmb_core::gradient::lut(gr)
-                        .iter()
-                        .zip(rmb_core::gradient::lut_emission(gr))
-                        .map(|(c, e)| [c[0], c[1], c[2], e]),
-                );
-                lut.extend(
-                    rmb_core::gradient::lut_specular(gr)
-                        .iter()
-                        .zip(rmb_core::gradient::lut_transparency(gr))
-                        .map(|(c, t)| [c[0], c[1], c[2], t]),
-                );
-                g.mat = [
-                    om.color_mode.index() as f32,
-                    om.color_scale as f32,
-                    om.color_offset as f32,
-                    if om.repeat { 1.0 } else { 0.0 },
-                ];
-                g.mat2 = [
-                    1.0,
-                    om.pattern.index() as f32,
-                    om.pattern_size as f32,
-                    base as f32,
-                ];
+                lut.extend(rmb_core::gradient::lut(gr).iter().zip(rmb_core::gradient::lut_emission(gr)).map(|(c, e)| [c[0], c[1], c[2], e]));
+                lut.extend(rmb_core::gradient::lut_specular(gr).iter().zip(rmb_core::gradient::lut_transparency(gr)).map(|(c, t)| [c[0], c[1], c[2], t]));
+                g.mat = [om.color_mode.index() as f32, om.color_scale as f32, om.color_offset as f32, if om.repeat { 1.0 } else { 0.0 }];
+                g.mat2 = [1.0, om.pattern.index() as f32, om.pattern_size as f32, base as f32];
             }
             None => {
                 lut.resize(base + 512, [0.0; 4]);
-                g.mat = [
-                    m.color_mode.index() as f32,
-                    m.color_scale as f32,
-                    m.color_offset as f32,
-                    if m.repeat { 1.0 } else { 0.0 },
-                ];
+                g.mat = [m.color_mode.index() as f32, m.color_scale as f32, m.color_offset as f32, if m.repeat { 1.0 } else { 0.0 }];
                 g.mat2 = [m.saturation as f32, 0.0, 1.0, 0.0];
             }
         }
@@ -999,10 +729,7 @@ fn streak_regions(w: u32, h: u32) -> ([[u32; 4]; 4], u32) {
     let (levels, total) = bloom_levels(w, h);
     let (lw, lh) = (levels[0][1], levels[0][2]);
     let n = lw * lh;
-    (
-        std::array::from_fn(|k| [total + k as u32 * n, lw, lh, 0]),
-        total + 4 * n,
-    )
+    (std::array::from_fn(|k| [total + k as u32 * n, lw, lh, 0]), total + 4 * n)
 }
 
 /// The bloom pyramid of a `w` × `h` image: per level its first texel, width and height, and
@@ -1039,29 +766,10 @@ fn c4(c: [f32; 3], w: f64) -> [f32; 4] {
 /// Whether a material in use (the main one and the objects' own ones) emits light.
 fn emissive_any(scene: &Scene, prog: &Program) -> bool {
     let m = &scene.material;
-    let own: Vec<_> = prog
-        .objects
-        .iter()
-        .filter_map(|o| {
-            scene
-                .objects
-                .get(o.material.wrapping_sub(1))
-                .filter(|_| o.material > 0)
-        })
-        .collect();
-    let glow_layer = |l: &[rmb_core::texture::TextureLayer]| {
-        l.iter()
-            .any(|l| l.enabled && l.target == rmb_core::texture::Target::Emission)
-    };
-    let band = |b: &[rmb_core::gradient::GlowBand]| {
-        rmb_core::gradient::active_bands(b)
-            .iter()
-            .any(|b| b.emission > 0.0)
-    };
-    m.gradient
-        .iter()
-        .chain(own.iter().flat_map(|so| so.material.gradient.iter()))
-        .any(|s| s.emission > 0.0)
+    let own: Vec<_> = prog.objects.iter().filter_map(|o| scene.objects.get(o.material.wrapping_sub(1)).filter(|_| o.material > 0)).collect();
+    let glow_layer = |l: &[rmb_core::texture::TextureLayer]| l.iter().any(|l| l.enabled && l.target == rmb_core::texture::Target::Emission);
+    let band = |b: &[rmb_core::gradient::GlowBand]| rmb_core::gradient::active_bands(b).iter().any(|b| b.emission > 0.0);
+    m.gradient.iter().chain(own.iter().flat_map(|so| so.material.gradient.iter())).any(|s| s.emission > 0.0)
         || band(&m.bands)
         || own.iter().any(|so| band(&so.material.bands))
         || glow_layer(&m.layers)
@@ -1069,14 +777,7 @@ fn emissive_any(scene: &Scene, prog: &Program) -> bool {
 }
 
 /// `tile`: the rendered part of a larger image (left, top, full width, full height).
-fn uniforms(
-    scene: &Scene,
-    prog: &Program,
-    w: u32,
-    h: u32,
-    fast: bool,
-    tile: Option<[u32; 4]>,
-) -> Uniforms {
+fn uniforms(scene: &Scene, prog: &Program, w: u32, h: u32, fast: bool, tile: Option<[u32; 4]>) -> Uniforms {
     let tile = tile.unwrap_or([0, 0, w, h]);
     // Camera and pixel size follow the full image.
     let fr = Frame::new(scene, tile[2], tile[3]);
@@ -1091,11 +792,7 @@ fn uniforms(
         let kind = match fl.shape {
             LightShape::Directional => 0.0,
             LightShape::Point => 1.0,
-            LightShape::Spot {
-                axis,
-                cos_outer,
-                cos_inner,
-            } => {
+            LightShape::Spot { axis, cos_outer, cos_inner } => {
                 g.shape0 = v4(axis, cos_outer);
                 g.shape1 = [cos_inner as f32, 0.0, 0.0, 0.0];
                 2.0
@@ -1111,84 +808,36 @@ fn uniforms(
                 4.0
             }
         };
-        g.color = [
-            fl.color[0] as f32,
-            fl.color[1] as f32,
-            fl.color[2] as f32,
-            if fl.point.is_some() { kind } else { 0.0 },
-        ];
-        g.opts = [
-            if fl.shadows { 1.0 } else { 0.0 },
-            fl.softness as f32,
-            fl.diffuse.index() as f32,
-            fl.occlusion as f32,
-        ];
+        g.color = [fl.color[0] as f32, fl.color[1] as f32, fl.color[2] as f32, if fl.point.is_some() { kind } else { 0.0 }];
+        g.opts = [if fl.shadows { 1.0 } else { 0.0 }, fl.softness as f32, fl.diffuse.index() as f32, fl.occlusion as f32];
         if let Some(gl) = &fl.glow {
-            g.glow = [
-                gl.shape.index() as f32 + 1.0,
-                gl.r2 as f32,
-                if gl.additive { 1.0 } else { 0.0 },
-                0.0,
-            ];
-            g.glow_col = [
-                gl.color[0] as f32,
-                gl.color[1] as f32,
-                gl.color[2] as f32,
-                0.0,
-            ];
+            g.glow = [gl.shape.index() as f32 + 1.0, gl.r2 as f32, if gl.additive { 1.0 } else { 0.0 }, 0.0];
+            g.glow_col = [gl.color[0] as f32, gl.color[1] as f32, gl.color[2] as f32, 0.0];
         }
     }
     let mut cuts = [[0.0f32; 4]; 3];
     for (c, (axis, pos, above)) in cuts.iter_mut().zip(&prog.cuts) {
-        *c = [
-            *axis as f32,
-            *pos as f32,
-            if *above { 1.0 } else { 0.0 },
-            0.0,
-        ];
+        *c = [*axis as f32, *pos as f32, if *above { 1.0 } else { 0.0 }, 0.0];
     }
     // Per slot: iterations, iteration range, flags (1: no constant, 2: no escape test) and
     // weight (Mandelbulber per-slot settings).
     let mut slots = [[0u32; 4]; 16];
     let mut slotw = [[1.0f32; 4]; 4];
-    let all = prog
-        .slots
-        .iter()
-        .chain(prog.part2.iter().flat_map(|p| p.slots.iter()));
+    let all = prog.slots.iter().chain(prog.part2.iter().flat_map(|p| p.slots.iter()));
     for (i, (s, ps)) in slots.iter_mut().zip(all).enumerate() {
-        *s = [
-            ps.iterations,
-            ps.start,
-            ps.stop,
-            u32::from(!ps.add_c) | (u32::from(!ps.check_bailout) << 1),
-        ];
+        *s = [ps.iterations, ps.start, ps.stop, u32::from(!ps.add_c) | (u32::from(!ps.check_bailout) << 1)];
         slotw[i / 4][i % 4] = ps.weight as f32;
     }
-    let cfac = [
-        prog.c_factor[0] as f32,
-        prog.c_factor[1] as f32,
-        prog.c_factor[2] as f32,
-        prog.min_iterations as f32,
-    ];
+    let cfac = [prog.c_factor[0] as f32, prog.c_factor[1] as f32, prog.c_factor[2] as f32, prog.min_iterations as f32];
     let p2 = prog.part2.as_deref();
-    let comb = [
-        prog.combine_mode.index() as f32,
-        p2.map(|p| p.max_iterations).unwrap_or(1) as f32,
-        p2.map(|p| p.repeat_from).unwrap_or(0) as f32,
-        prog.combine_smooth as f32,
-    ];
+    let comb = [prog.combine_mode.index() as f32, p2.map(|p| p.max_iterations).unwrap_or(1) as f32, p2.map(|p| p.repeat_from).unwrap_or(0) as f32, prog.combine_smooth as f32];
     let scales = [
         prog.de_scale as f32,
         p2.map(|p| p.de_scale).unwrap_or(1.0) as f32,
         if prog.inside { 1.0 } else { 0.0 },
         rmb_core::render::start_distance(scene) as f32,
     ];
-    let rot = prog.rotation_4d.unwrap_or([
-        [1.0, 0.0, 0.0, 0.0],
-        [0.0, 1.0, 0.0, 0.0],
-        [0.0, 0.0, 1.0, 0.0],
-        [0.0, 0.0, 0.0, 1.0],
-    ]);
+    let rot = prog.rotation_4d.unwrap_or([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]);
     let rot4 = rot.map(|r| r.map(|v| v as f32));
     let ao_mode = match l.ao_mode {
         AoMode::Off => 0.0,
@@ -1204,25 +853,10 @@ fn uniforms(
         cam_fwd: v4(cam.forward, scene.march.max_distance),
         size: [w, h, 0, fr.lights.len() as u32],
         band: [0, 0, scene.march.max_steps.max(1), scene.march.refine_steps],
-        march: [
-            scene.march.detail as f32,
-            scene.march.step as f32,
-            prog.bailout2.min(3.0e38) as f32,
-            prog.scene_de_scale as f32,
-        ],
-        frac: [
-            prog.w_slice as f32,
-            if prog.julia { 1.0 } else { 0.0 },
-            prog.max_iterations as f32,
-            prog.repeat_from as f32,
-        ],
+        march: [scene.march.detail as f32, scene.march.step as f32, prog.bailout2.min(3.0e38) as f32, prog.scene_de_scale as f32],
+        frac: [prog.w_slice as f32, if prog.julia { 1.0 } else { 0.0 }, prog.max_iterations as f32, prog.repeat_from as f32],
         julia: prog.julia_c.map(|v| v as f32),
-        ao: [
-            ao_mode,
-            l.ao_strength as f32,
-            l.ao_radius as f32,
-            l.ambient as f32,
-        ],
+        ao: [ao_mode, l.ao_strength as f32, l.ao_radius as f32, l.ambient as f32],
         sky: c4(l.sky_color, l.shininess),
         ground: c4(l.ground_color, m.specular),
         bg_top: c4(
@@ -1238,24 +872,9 @@ fn uniforms(
         bg_bottom: c4(bg.bottom, 0.0),
         fog: c4(scene.fog.color, scene.fog.density),
         glow: c4(scene.fog.glow_color, scene.fog.glow),
-        dof: [
-            if scene.dof.enabled { 1.0 } else { 0.0 },
-            scene.dof.aperture as f32,
-            scene.dof.focus_distance as f32,
-            if fast { 1.0 } else { 0.0 },
-        ],
-        color: [
-            m.color_mode.index() as f32,
-            m.color_scale as f32,
-            m.color_offset as f32,
-            if m.repeat { 1.0 } else { 0.0 },
-        ],
-        color2: [
-            m.saturation as f32,
-            prog.cuts.len() as f32,
-            m.depth_shift as f32,
-            m.depth_reference as f32,
-        ],
+        dof: [if scene.dof.enabled { 1.0 } else { 0.0 }, scene.dof.aperture as f32, scene.dof.focus_distance as f32, if fast { 1.0 } else { 0.0 }],
+        color: [m.color_mode.index() as f32, m.color_scale as f32, m.color_offset as f32, if m.repeat { 1.0 } else { 0.0 }],
+        color2: [m.saturation as f32, prog.cuts.len() as f32, m.depth_shift as f32, m.depth_reference as f32],
         cuts,
         slots,
         lights,
@@ -1263,271 +882,102 @@ fn uniforms(
         scales,
         rot4,
         amb_up: v4(fr.ambient_up, bg.curve),
-        fog2: [
-            if fog.mode == FogMode::Range { 1.0 } else { 0.0 },
-            fog.strength as f32,
-            fog.start as f32,
-            fog.curve as f32,
-        ],
-        fog3: [
-            if fog.squared { 1.0 } else { 0.0 },
-            if fog.from_background { 1.0 } else { 0.0 },
-            m.detail_shift as f32,
-            m.reflection_bounces as f32,
-        ],
+        fog2: [if fog.mode == FogMode::Range { 1.0 } else { 0.0 }, fog.strength as f32, fog.start as f32, fog.curve as f32],
+        fog3: [if fog.squared { 1.0 } else { 0.0 }, if fog.from_background { 1.0 } else { 0.0 }, m.detail_shift as f32, m.reflection_bounces as f32],
         glow2: c4(fog.glow_color2, fog.glow_mix_steps),
-        glow3: [
-            fog.glow_offset as f32,
-            if fog.glow_blend { 1.0 } else { 0.0 },
-            fog.glow_iteration as f32,
-            m.reflection as f32,
-        ],
+        glow3: [fog.glow_offset as f32, if fog.glow_blend { 1.0 } else { 0.0 }, fog.glow_iteration as f32, m.reflection as f32],
         bg_rot: {
             let m = rmb_core::maps::rotation_matrix(bg.image_rotation);
-            let has =
-                !bg.image.trim().is_empty() && rmb_core::render::background_image(scene).is_some();
-            let flags = [
-                if has { 1.0 } else { 0.0 },
-                if scene.post.display_space { 1.0 } else { 0.0 },
-                0.0,
-            ];
+            let has = !bg.image.trim().is_empty() && rmb_core::render::background_image(scene).is_some();
+            let flags = [if has { 1.0 } else { 0.0 }, if scene.post.display_space { 1.0 } else { 0.0 }, 0.0];
             [0, 1, 2].map(|i| [m[i][0] as f32, m[i][1] as f32, m[i][2] as f32, flags[i]])
         },
         blend: {
             let [a, b] = prog.blend.unwrap_or([0.0; 2]);
-            [
-                a as f32,
-                b as f32,
-                scene.march.smooth_normals.min(8) as f32,
-                l.roughness as f32,
-            ]
+            [a as f32, b as f32, scene.march.smooth_normals.min(8) as f32, l.roughness as f32]
         },
-        interior: [
-            if m.interior.is_empty() { 0.0 } else { 1.0 },
-            m.interior_scale as f32,
-            m.interior_offset as f32,
-            prog.mix_pow as f32,
-        ],
+        interior: [if m.interior.is_empty() { 0.0 } else { 1.0 }, m.interior_scale as f32, m.interior_offset as f32, prog.mix_pow as f32],
         cmap0: {
             let on = rmb_core::maps::get_any(&m.color_map.image).is_some();
             let cm = &m.color_map;
-            [
-                if on {
-                    cm.mode.index() as f32 + 1.0
-                } else {
-                    0.0
-                },
-                cm.scale as f32,
-                cm.offset[0] as f32,
-                cm.offset[1] as f32,
-            ]
+            [if on { cm.mode.index() as f32 + 1.0 } else { 0.0 }, cm.scale as f32, cm.offset[0] as f32, cm.offset[1] as f32]
         },
         cmap1: {
             let (s, c) = m.color_map.rotation[2].to_radians().sin_cos();
-            [
-                c as f32,
-                s as f32,
-                m.color_map.iter_scale as f32,
-                m.color_map.iter_offset as f32,
-            ]
+            [c as f32, s as f32, m.color_map.iter_scale as f32, m.color_map.iter_offset as f32]
         },
         cmap2: {
-            let avg = rmb_core::maps::get_any(&m.color_map.image)
-                .map(|m| m.average())
-                .unwrap_or([0.0; 3]);
-            [
-                if m.color_map.luminance_only { 1.0 } else { 0.0 },
-                avg[0] as f32,
-                avg[1] as f32,
-                avg[2] as f32,
-            ]
+            let avg = rmb_core::maps::get_any(&m.color_map.image).map(|m| m.average()).unwrap_or([0.0; 3]);
+            [if m.color_map.luminance_only { 1.0 } else { 0.0 }, avg[0] as f32, avg[1] as f32, avg[2] as f32]
         },
         cmap_rot: {
             let r = rmb_core::maps::rotation_matrix(m.color_map.rotation);
             [0, 1, 2].map(|i| [r[i][0] as f32, r[i][1] as f32, r[i][2] as f32, 0.0])
         },
-        glass: [
-            if m.transmission && m.reflection > 0.0 {
-                1.0
-            } else {
-                0.0
-            },
-            m.refraction_index as f32,
-            m.absorption as f32,
-            m.scattering as f32,
-        ],
+        glass: [if m.transmission && m.reflection > 0.0 { 1.0 } else { 0.0 }, m.refraction_index as f32, m.absorption as f32, m.scattering as f32],
         emis: {
             let any = emissive_any(scene, prog);
             let on = |v: f64| if any { v.max(0.0) as f32 } else { 0.0 };
-            [
-                on(m.emission_light),
-                m.emission_reach as f32,
-                on(m.emission_glow),
-                m.emission_glow_size as f32,
-            ]
+            [on(m.emission_light), m.emission_reach as f32, on(m.emission_glow), m.emission_glow_size as f32]
         },
         emis2: {
             let any = emissive_any(scene, prog);
-            [
-                m.emission_rays.clamp(1, 8) as f32,
-                if any { m.steam.max(0.0) as f32 } else { 0.0 },
-                m.steam_size as f32,
-                m.steam_grain as f32,
-            ]
+            [m.emission_rays.clamp(1, 8) as f32, if any { m.steam.max(0.0) as f32 } else { 0.0 }, m.steam_size as f32, m.steam_grain as f32]
         },
-        c2opt: [
-            m.second_choice.index() as f32,
-            m.lli_multiplier as f32,
-            m.color_on_iteration as f32,
-            0.0,
-        ],
+        c2opt: [m.second_choice.index() as f32, m.lli_multiplier as f32, m.color_on_iteration as f32, 0.0],
         deep_hi: {
             let r = prog.deep.unwrap_or([0.0; 3]);
             [split_dd(r[0]).0, split_dd(r[1]).0, split_dd(r[2]).0, 1.0]
         },
         deep_lo: {
             let r = prog.deep.unwrap_or([0.0; 3]);
-            [
-                split_dd(r[0]).1,
-                split_dd(r[1]).1,
-                split_dd(r[2]).1,
-                split_dd(prog.w_slice).1,
-            ]
+            [split_dd(r[0]).1, split_dd(r[1]).1, split_dd(r[2]).1, split_dd(prog.w_slice).1]
         },
         julia_lo: prog.julia_c.map(|v| split_dd(v).1),
         blend_lo: {
             let [a, b] = prog.blend.unwrap_or([0.0; 2]);
             [split_dd(a).1, split_dd(b).1, 0.0, 0.0]
         },
-        ccenter: [
-            m.color_center[0] as f32,
-            m.color_center[1] as f32,
-            m.color_center[2] as f32,
-            0.0,
-        ],
+        ccenter: [m.color_center[0] as f32, m.color_center[1] as f32, m.color_center[2] as f32, 0.0],
         cdir: {
             let d = m.color_direction;
             let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-            if len > 0.0 {
-                [
-                    (d[0] / len) as f32,
-                    (d[1] / len) as f32,
-                    (d[2] / len) as f32,
-                    0.0,
-                ]
-            } else {
-                [0.0, 0.0, 1.0, 0.0]
-            }
+            if len > 0.0 { [(d[0] / len) as f32, (d[1] / len) as f32, (d[2] / len) as f32, 0.0] } else { [0.0, 0.0, 1.0, 0.0] }
         },
         path: {
             let on = l.render_mode == rmb_core::scene::RenderMode::PathTraced;
-            [
-                if on { 1.0 } else { 0.0 },
-                l.path_bounces.clamp(1, 16) as f32,
-                l.path_clamp.max(0.0) as f32,
-                l.path_reach.max(0.0) as f32,
-            ]
+            [if on { 1.0 } else { 0.0 }, l.path_bounces.clamp(1, 16) as f32, l.path_clamp.max(0.0) as f32, l.path_reach.max(0.0) as f32]
         },
-        emis3: [
-            m.steam_offset[0] as f32,
-            m.steam_offset[1] as f32,
-            m.steam_offset[2] as f32,
-            m.steam_cover as f32,
-        ],
+        emis3: [m.steam_offset[0] as f32, m.steam_offset[1] as f32, m.steam_offset[2] as f32, m.steam_cover as f32],
         bg2: [
             bg.image_intensity as f32,
             if bg.image_screen { 1.0 } else { 0.0 },
             if l.ambient_from_background { 1.0 } else { 0.0 },
             if bg.image_fog_add { 1.0 } else { 0.0 },
         ],
-        mot_pos: scene
-            .motion_end
-            .as_ref()
-            .map_or([0.0; 4], |c| v4(c.position, 1.0)),
-        mot_fwd: scene
-            .motion_end
-            .as_ref()
-            .map_or([0.0; 4], |c| v4(c.forward, c.tan_half_fov())),
-        mot_right: scene
-            .motion_end
-            .as_ref()
-            .map_or([0.0; 4], |c| v4(c.right, 0.0)),
-        mot_up: scene
-            .motion_end
-            .as_ref()
-            .map_or([0.0; 4], |c| v4(c.up, 0.0)),
-        fog4: [
-            scene.fog.scatter.max(0.0) as f32,
-            scene.fog.scatter_forward as f32,
-            scene.fog.glow_offset_depth as f32,
-            0.0,
-        ],
-        gloss: [
-            scene.material.gloss.clamp(0.0, 1.0) as f32,
-            fr.step_cap as f32,
-            fr.step_sub as f32,
-            fr.march_step as f32,
-        ],
-        shim: [
-            m.shimmer.max(0.0) as f32,
-            m.shimmer_size as f32,
-            m.shimmer_phase as f32,
-            m.color_map.emission.max(0.0) as f32,
-        ],
+        mot_pos: scene.motion_end.as_ref().map_or([0.0; 4], |c| v4(c.position, 1.0)),
+        mot_fwd: scene.motion_end.as_ref().map_or([0.0; 4], |c| v4(c.forward, c.tan_half_fov())),
+        mot_right: scene.motion_end.as_ref().map_or([0.0; 4], |c| v4(c.right, 0.0)),
+        mot_up: scene.motion_end.as_ref().map_or([0.0; 4], |c| v4(c.up, 0.0)),
+        fog4: [scene.fog.scatter.max(0.0) as f32, scene.fog.scatter_forward as f32, scene.fog.glow_offset_depth as f32, 0.0],
+        gloss: [scene.material.gloss.clamp(0.0, 1.0) as f32, fr.step_cap as f32, fr.step_sub as f32, fr.march_step as f32],
+        shim: [m.shimmer.max(0.0) as f32, m.shimmer_size as f32, m.shimmer_phase as f32, m.color_map.emission.max(0.0) as f32],
         // Placement of the main fractal: inverse rotation rows divided by the scale per axis
         // (w of the first: the smallest scale), position (deep zoom: in the reference point).
-        mt0: prog.main_transform.map_or([0.0; 4], |t| {
-            v4(
-                rmb_core::v3(t.inv[0][0], t.inv[0][1], t.inv[0][2]) * (1.0 / t.size.x),
-                t.scale,
-            )
-        }),
-        mt1: prog.main_transform.map_or([0.0; 4], |t| {
-            v4(
-                rmb_core::v3(t.inv[1][0], t.inv[1][1], t.inv[1][2]) * (1.0 / t.size.y),
-                0.0,
-            )
-        }),
-        mt2: prog.main_transform.map_or([0.0; 4], |t| {
-            v4(
-                rmb_core::v3(t.inv[2][0], t.inv[2][1], t.inv[2][2]) * (1.0 / t.size.z),
-                0.0,
-            )
-        }),
-        mt_pos: prog
-            .main_transform
-            .filter(|_| prog.deep.is_none())
-            .map_or([0.0; 4], |t| v4(t.pos, 0.0)),
-        haze: [
-            scene.fog.haze.max(0.0) as f32,
-            scene.fog.haze_start as f32,
-            scene.fog.haze_glow as f32,
-            if scene.fog.haze_gradient { 1.0 } else { 0.0 },
-        ],
+        mt0: prog.main_transform.map_or([0.0; 4], |t| v4(rmb_core::v3(t.inv[0][0], t.inv[0][1], t.inv[0][2]) * (1.0 / t.size.x), t.scale)),
+        mt1: prog.main_transform.map_or([0.0; 4], |t| v4(rmb_core::v3(t.inv[1][0], t.inv[1][1], t.inv[1][2]) * (1.0 / t.size.y), 0.0)),
+        mt2: prog.main_transform.map_or([0.0; 4], |t| v4(rmb_core::v3(t.inv[2][0], t.inv[2][1], t.inv[2][2]) * (1.0 / t.size.z), 0.0)),
+        mt_pos: prog.main_transform.filter(|_| prog.deep.is_none()).map_or([0.0; 4], |t| v4(t.pos, 0.0)),
+        haze: [scene.fog.haze.max(0.0) as f32, scene.fog.haze_start as f32, scene.fog.haze_glow as f32, if scene.fog.haze_gradient { 1.0 } else { 0.0 }],
         haze_col: c4(scene.fog.haze_color, scene.fog.haze_end),
         slotw,
         cfac,
-        view: [
-            fr.view.projection.index() as f32,
-            fr.view.fisheye_half as f32,
-            fr.view.stereo.index() as f32,
-            if fr.view.swap { 1.0 } else { 0.0 },
-        ],
-        view2: [
-            fr.view.half_eye as f32,
-            fr.view.convergence as f32,
-            if fr.view.anaglyph_color { 1.0 } else { 0.0 },
-            fr.view.eye_count() as f32,
-        ],
+        view: [fr.view.projection.index() as f32, fr.view.fisheye_half as f32, fr.view.stereo.index() as f32, if fr.view.swap { 1.0 } else { 0.0 }],
+        view2: [fr.view.half_eye as f32, fr.view.convergence as f32, if fr.view.anaglyph_color { 1.0 } else { 0.0 }, fr.view.eye_count() as f32],
         grid: [0.0; 4],
         grid2: [0.0; 4],
         tile,
-        dof2: [
-            scene.dof.blades.min(9) as f32,
-            scene.dof.blade_rotation.to_radians() as f32,
-            0.0,
-            0.0,
-        ],
+        dof2: [scene.dof.blades.min(9) as f32, scene.dof.blade_rotation.to_radians() as f32, 0.0, 0.0],
         wmed: medium_gpu(prog, &fr.lights),
         cover: {
             let mut c = [[0.0f32; 4]; 3];
@@ -1546,43 +996,19 @@ fn uniforms(
         env: env_gpu(scene, prog),
         weather: weather_gpu(scene, &fr.lights),
         spray: spray_gpu(scene, &fr.lights),
-        haze2: [
-            if scene.fog.haze_shape == rmb_core::scene::HazeShape::Iterations {
-                1.0
-            } else {
-                0.0
-            },
-            scene.fog.haze_size as f32,
-            0.0,
-            0.0,
-        ],
+        haze2: [if scene.fog.haze_shape == rmb_core::scene::HazeShape::Iterations { 1.0 } else { 0.0 }, scene.fog.haze_size as f32, 0.0, 0.0],
     }
 }
 
 fn post_uniforms(scene: &Scene, w: u32, h: u32) -> PostUniforms {
     let p = &scene.post;
     PostUniforms {
-        a: [
-            p.exposure as f32,
-            p.gamma as f32,
-            p.contrast as f32,
-            p.saturation as f32,
-        ],
-        b: [
-            if p.tone_map { 1.0 } else { 0.0 },
-            p.vignette as f32,
-            if p.display_space { 1.0 } else { 0.0 },
-            0.0,
-        ],
+        a: [p.exposure as f32, p.gamma as f32, p.contrast as f32, p.saturation as f32],
+        b: [if p.tone_map { 1.0 } else { 0.0 }, p.vignette as f32, if p.display_space { 1.0 } else { 0.0 }, 0.0],
         size: [w, h, 0, 0],
         bloom: {
             let n = bloom_levels(w, h).0.len();
-            [
-                if p.bloom > 0.0 { p.bloom as f32 } else { 0.0 },
-                n as f32,
-                p.bloom_threshold as f32,
-                0.0,
-            ]
+            [if p.bloom > 0.0 { p.bloom as f32 } else { 0.0 }, n as f32, p.bloom_threshold as f32, 0.0]
         },
         lv: {
             let mut lv = [[0u32; 4]; 6];
@@ -1594,38 +1020,20 @@ fn post_uniforms(scene: &Scene, w: u32, h: u32) -> PostUniforms {
         lw: {
             let (levels, _) = bloom_levels(w, h);
             let mut lw = [[0f32; 4]; 6];
-            for (d, wt) in lw.iter_mut().zip(rmb_core::render::bloom::level_weights(
-                p.bloom_size,
-                levels.len(),
-            )) {
+            for (d, wt) in lw.iter_mut().zip(rmb_core::render::bloom::level_weights(p.bloom_size, levels.len())) {
                 d[0] = wt;
             }
             lw
         },
         streak: {
             let s = p.streak.max(0.0) as f32;
-            [
-                p.streak_tint[0] * s,
-                p.streak_tint[1] * s,
-                p.streak_tint[2] * s,
-                if p.streak > 0.0 { 1.0 } else { 0.0 },
-            ]
+            [p.streak_tint[0] * s, p.streak_tint[1] * s, p.streak_tint[2] * s, if p.streak > 0.0 { 1.0 } else { 0.0 }]
         },
         slv: streak_regions(w, h).0[3],
-        sprm: [
-            p.streak_threshold as f32,
-            p.streak_length as f32,
-            p.streak_angle as f32,
-            p.streak_count.clamp(1, 4) as f32,
-        ],
+        sprm: [p.streak_threshold as f32, p.streak_length as f32, p.streak_angle as f32, p.streak_count.clamp(1, 4) as f32],
         wb: {
             let f = rmb_core::render::white_balance(p);
-            [
-                f[0] as f32,
-                f[1] as f32,
-                f[2] as f32,
-                (p.chromatic * 0.01) as f32,
-            ]
+            [f[0] as f32, f[1] as f32, f[2] as f32, (p.chromatic * 0.01) as f32]
         },
         shadow: c4(p.shadow_color, p.shadow_amount.clamp(0.0, 1.0)),
         highlight: c4(p.highlight_color, p.highlight_amount.clamp(0.0, 1.0)),
@@ -1643,20 +1051,14 @@ fn render_program(scene: &Scene, mut prog: Program, deep: bool) -> (Option<Scene
         prog = Program::for_scene(&s);
         // A placed main fractal iterates from the camera in its own coordinates; the shader then
         // only turns and scales the local position (uniforms: no offset).
-        prog.deep = Some(
-            prog.main_transform
-                .map_or(r, |t| t.local(rmb_core::V3::ZERO))
-                .to_array(),
-        );
+        prog.deep = Some(prog.main_transform.map_or(r, |t| t.local(rmb_core::V3::ZERO)).to_array());
         // Plants on the main fractal are not drawn in deep zooms (f32 roots).
         prog.covers.retain(|c| c.host != 0);
         shifted = Some(s);
     }
     let s = shifted.as_ref().unwrap_or(scene);
     // Path tracing needs the bounce loop too.
-    prog.reflections = s.material.reflection > 0.0
-        || s.lighting.render_mode == rmb_core::scene::RenderMode::PathTraced
-        || prog.has_water();
+    prog.reflections = s.material.reflection > 0.0 || s.lighting.render_mode == rmb_core::scene::RenderMode::PathTraced || prog.has_water();
     (shifted, prog)
 }
 
@@ -1666,9 +1068,7 @@ fn render_uniform_words(scene: &Scene, prog: Program, width: u32, height: u32) -
     let deep = match scene.march.precision {
         Precision::Single => false,
         Precision::Double => true,
-        Precision::Auto => {
-            rmb_core::render::zoom_ratio(scene, &prog, height) < rmb_core::render::DEEP_ZOOM_RATIO
-        }
+        Precision::Auto => rmb_core::render::zoom_ratio(scene, &prog, height) < rmb_core::render::DEEP_ZOOM_RATIO,
     };
     let (shifted, prog) = render_program(scene, prog, deep);
     let shade = rmb_core::render::shading_scene(shifted.as_ref().unwrap_or(scene));
@@ -1680,9 +1080,7 @@ fn storage_buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some(label),
         size: size.max(16).next_multiple_of(16),
-        usage: wgpu::BufferUsages::STORAGE
-            | wgpu::BufferUsages::COPY_DST
-            | wgpu::BufferUsages::COPY_SRC,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
         mapped_at_creation: false,
     })
 }
@@ -1804,10 +1202,7 @@ const OFFLINE_BAND_TARGET: Duration = Duration::from_millis(50);
 impl GpuRenderer {
     pub fn new(ctx: GpuContext) -> Self {
         let device = &ctx.device;
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("display"),
-            source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(include_str!("display.wgsl"))),
-        });
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("display"), source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(include_str!("display.wgsl"))) });
         let display_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("display"),
             layout: None,
@@ -1816,18 +1211,8 @@ impl GpuRenderer {
             compilation_options: Default::default(),
             cache: None,
         });
-        let bloom_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("bloom"),
-            source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(include_str!("bloom.wgsl"))),
-        });
-        let bloom_pipelines = [
-            "bloom_bright",
-            "bloom_down",
-            "bloom_blur_h",
-            "bloom_blur_v",
-            "bloom_streak",
-        ]
-        .map(|entry| {
+        let bloom_module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("bloom"), source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(include_str!("bloom.wgsl"))) });
+        let bloom_pipelines = ["bloom_bright", "bloom_down", "bloom_blur_h", "bloom_blur_v", "bloom_streak"].map(|entry| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
                 layout: None,
@@ -1845,48 +1230,18 @@ impl GpuRenderer {
                 mapped_at_creation: false,
             })
         };
-        let entry = |binding: u32, ty: wgpu::BindingType| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::COMPUTE,
-            ty,
-            count: None,
-        };
-        let storage = |read_only: bool| wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Storage { read_only },
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        };
+        let entry = |binding: u32, ty: wgpu::BindingType| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::COMPUTE, ty, count: None };
+        let storage = |read_only: bool| wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only }, has_dynamic_offset: false, min_binding_size: None };
         let march_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("march"),
             entries: &[
-                entry(
-                    0,
-                    wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                ),
-                entry(
-                    1,
-                    wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                ),
+                entry(0, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }),
+                entry(1, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }),
                 entry(2, storage(true)),
                 entry(3, storage(false)),
                 entry(4, storage(false)),
                 entry(5, storage(true)),
-                entry(
-                    6,
-                    wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                ),
+                entry(6, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }),
                 entry(7, storage(true)),
             ],
         });
@@ -1895,31 +1250,19 @@ impl GpuRenderer {
         device.on_uncaptured_error(std::sync::Arc::new(move |e: wgpu::Error| {
             eprintln!("wgpu error: {e}");
             if let Ok(mut g) = sink.lock() {
-                *g = Some(format!(
-                    "GPU error: {}",
-                    e.to_string().lines().next().unwrap_or("")
-                ));
+                *g = Some(format!("GPU error: {}", e.to_string().lines().next().unwrap_or("")));
             }
         }));
         GpuRenderer {
             uniform_buf: uniform("march-uniforms", std::mem::size_of::<Uniforms>()),
             post_buf: uniform("post-uniforms", std::mem::size_of::<PostUniforms>()),
             prm: uniform("prm", PRM_BYTES),
-            lut: storage_buffer(
-                device,
-                "lut",
-                ((rmb_core::gradient::LUT_SIZE * 4 + 128) * 16) as u64,
-            ),
+            lut: storage_buffer(device, "lut", ((rmb_core::gradient::LUT_SIZE * 4 + 128) * 16) as u64),
             maps: storage_buffer(device, "maps", 16),
-            objs: uniform(
-                "objs",
-                std::mem::size_of::<ObjGpu>() * rmb_core::compose::MAX_OBJECTS,
-            ),
+            objs: uniform("objs", std::mem::size_of::<ObjGpu>() * rmb_core::compose::MAX_OBJECTS),
             vols: storage_buffer(device, "vols", 80),
             vols_key: Vec::new(),
-            mesh_generation: rmb_core::mesh::generation()
-                + rmb_core::plant_cover::generation()
-                + rmb_core::plants::root_generation(),
+            mesh_generation: rmb_core::mesh::generation() + rmb_core::plant_cover::generation() + rmb_core::plants::root_generation(),
             flare: storage_buffer(device, "flare", 16),
             flare_size: (0, 0),
             map_numbers: Vec::new(),
@@ -1930,11 +1273,7 @@ impl GpuRenderer {
             bloom_levels: storage_buffer(device, "bloom-levels", 16),
             bloom_tmp: storage_buffer(device, "bloom-tmp", 16),
             bloom_passes: Vec::new(),
-            march_pipeline_layout: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("march"),
-                bind_group_layouts: &[Some(&march_layout)],
-                immediate_size: 0,
-            }),
+            march_pipeline_layout: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("march"), bind_group_layouts: &[Some(&march_layout)], immediate_size: 0 }),
             march_layout,
             pipeline: None,
             cache: Vec::new(),
@@ -2000,10 +1339,7 @@ impl GpuRenderer {
     }
 
     pub fn last_error(&self) -> Option<String> {
-        self.prm_error
-            .clone()
-            .or_else(|| self.last_error.clone())
-            .or_else(|| self.device_error.lock().ok().and_then(|g| g.clone()))
+        self.prm_error.clone().or_else(|| self.last_error.clone()).or_else(|| self.device_error.lock().ok().and_then(|g| g.clone()))
     }
 
     /// A shader for the current formulas is being compiled.
@@ -2017,10 +1353,7 @@ impl GpuRenderer {
 
     /// Progress of the running pass (0..1).
     pub fn pass_progress(&self) -> f32 {
-        self.target
-            .as_ref()
-            .map(|t| self.row as f32 / t.height.max(1) as f32)
-            .unwrap_or(0.0)
+        self.target.as_ref().map(|t| self.row as f32 / t.height.max(1) as f32).unwrap_or(0.0)
     }
 
     pub fn output_view(&self) -> Option<&wgpu::TextureView> {
@@ -2044,19 +1377,10 @@ impl GpuRenderer {
         let scene = driven.as_ref().unwrap_or(scene);
         let mut render_scene = scene.clone();
         // Only the color space of the post settings changes the shading.
-        render_scene.post = Post {
-            display_space: scene.post.display_space,
-            ..Default::default()
-        };
+        render_scene.post = Post { display_space: scene.post.display_space, ..Default::default() };
         render_scene.notes.clear();
         render_scene.animation = None;
-        let key = Key {
-            scene: render_scene,
-            width,
-            height,
-            fast,
-            tile: self.tile,
-        };
+        let key = Key { scene: render_scene, width, height, fast, tile: self.tile };
         // Other map folders: reload the maps and render again.
         if self.maps_generation != rmb_core::maps::generation() {
             self.maps_generation = rmb_core::maps::generation();
@@ -2067,20 +1391,13 @@ impl GpuRenderer {
         let mut post = post_uniforms(scene, width, height);
         post.size[2] = self.flare_size.0;
         post.size[3] = self.flare_size.1;
-        if self
-            .post
-            .is_none_or(|p| bytemuck::bytes_of(&p) != bytemuck::bytes_of(&post))
-        {
-            self.ctx
-                .queue
-                .write_buffer(&self.post_buf, 0, bytemuck::bytes_of(&post));
+        if self.post.is_none_or(|p| bytemuck::bytes_of(&p) != bytemuck::bytes_of(&post)) {
+            self.ctx.queue.write_buffer(&self.post_buf, 0, bytemuck::bytes_of(&post));
             self.post = Some(post);
             self.dirty_display = true;
         }
         // A model finished baking: build the program again (it picks the model up).
-        let generation = rmb_core::mesh::generation()
-            + rmb_core::plant_cover::generation()
-            + rmb_core::plants::root_generation();
+        let generation = rmb_core::mesh::generation() + rmb_core::plant_cover::generation() + rmb_core::plants::root_generation();
         if self.mesh_generation != generation {
             self.mesh_generation = generation;
             self.key = None;
@@ -2097,21 +1414,10 @@ impl GpuRenderer {
         // High parts, then from PRM_LO on the low parts (double-float deep zoom).
         let consts: Vec<f32> = prog.constants.iter().map(|v| split_dd(*v).0).collect();
         let lows: Vec<f32> = prog.constants.iter().map(|v| split_dd(*v).1).collect();
-        self.prm_error = (consts.len() > PRM_LO).then(|| {
-            format!(
-                "too many formula parameters ({} of at most {PRM_LO})",
-                consts.len()
-            )
-        });
+        self.prm_error = (consts.len() > PRM_LO).then(|| format!("too many formula parameters ({} of at most {PRM_LO})", consts.len()));
         if self.prm_error.is_none() && !consts.is_empty() {
-            self.ctx
-                .queue
-                .write_buffer(&self.prm, 0, bytemuck::cast_slice(&consts));
-            self.ctx.queue.write_buffer(
-                &self.prm,
-                (PRM_LO * 4) as u64,
-                bytemuck::cast_slice(&lows),
-            );
+            self.ctx.queue.write_buffer(&self.prm, 0, bytemuck::cast_slice(&consts));
+            self.ctx.queue.write_buffer(&self.prm, (PRM_LO * 4) as u64, bytemuck::cast_slice(&lows));
         }
         self.upload_maps(&prog, scene);
         self.upload_volumes(&prog);
@@ -2119,29 +1425,13 @@ impl GpuRenderer {
         let g = &shade.material.gradient;
         // Highlight entries carry the transparency in w.
         // Surface entries carry the emission strength in w.
-        let mut lut: Vec<[f32; 4]> = rmb_core::gradient::lut(g)
-            .iter()
-            .zip(rmb_core::gradient::lut_emission(g))
-            .map(|(c, e)| [c[0], c[1], c[2], e])
-            .collect();
-        lut.extend(
-            rmb_core::gradient::lut_specular(g)
-                .iter()
-                .zip(rmb_core::gradient::lut_transparency(g))
-                .map(|(c, t)| [c[0], c[1], c[2], t]),
-        );
+        let mut lut: Vec<[f32; 4]> = rmb_core::gradient::lut(g).iter().zip(rmb_core::gradient::lut_emission(g)).map(|(c, e)| [c[0], c[1], c[2], e]).collect();
+        lut.extend(rmb_core::gradient::lut_specular(g).iter().zip(rmb_core::gradient::lut_transparency(g)).map(|(c, t)| [c[0], c[1], c[2], t]));
         let rough = rmb_core::render::rough_tables();
         lut.extend((0..128).map(|i| [0, 1, 2, 3].map(|k| rough[k][i] as f32)));
         // Interior colors (when there are none the shader does not read them).
         let interior = &shade.material.interior;
-        let (ib, is) = if interior.is_empty() {
-            (vec![[0.0; 3]; 256], vec![[0.0; 3]; 256])
-        } else {
-            (
-                rmb_core::gradient::lut(interior),
-                rmb_core::gradient::lut_specular(interior),
-            )
-        };
+        let (ib, is) = if interior.is_empty() { (vec![[0.0; 3]; 256], vec![[0.0; 3]; 256]) } else { (rmb_core::gradient::lut(interior), rmb_core::gradient::lut_specular(interior)) };
         lut.extend(ib.iter().chain(&is).map(|c| [c[0], c[1], c[2], 1.0]));
         let objs = objects_gpu(&shade, &prog, &mut lut);
         layers_gpu(&shade, &mut lut);
@@ -2151,16 +1441,12 @@ impl GpuRenderer {
         let device = self.ctx.device.clone();
         let device = &device;
         let n = objs.len().min(rmb_core::compose::MAX_OBJECTS);
-        self.ctx
-            .queue
-            .write_buffer(&self.objs, 0, bytemuck::cast_slice(&objs[..n]));
+        self.ctx.queue.write_buffer(&self.objs, 0, bytemuck::cast_slice(&objs[..n]));
         let lut_bytes = (lut.len() * 16) as u64;
         if self.lut.size() < lut_bytes {
             self.lut = storage_buffer(device, "lut", lut_bytes.next_power_of_two());
         }
-        self.ctx
-            .queue
-            .write_buffer(&self.lut, 0, bytemuck::cast_slice(&lut));
+        self.ctx.queue.write_buffer(&self.lut, 0, bytemuck::cast_slice(&lut));
         self.uniforms = Some(uniforms(&shade, &prog, width, height, fast, self.tile));
         if !self.grid_only {
             self.request_pipeline(&prog);
@@ -2192,22 +1478,13 @@ impl GpuRenderer {
             .objects
             .iter()
             .flat_map(|o| match &o.shape {
-                ObjectShape::Model(Some(m)) => [
-                    std::sync::Arc::as_ptr(&m.vol) as usize,
-                    std::sync::Arc::as_ptr(&m.look) as usize,
-                ],
+                ObjectShape::Model(Some(m)) => [std::sync::Arc::as_ptr(&m.vol) as usize, std::sync::Arc::as_ptr(&m.look) as usize],
                 // Plants: their settings (the program is rebuilt with every change).
                 _ => [o.plants.as_ref().map_or(0, |p| plants_key(p)), 0],
             })
-            .chain(
-                prog.covers
-                    .iter()
-                    .map(|c| std::sync::Arc::as_ptr(&c.field) as usize ^ c.host),
-            )
+            .chain(prog.covers.iter().map(|c| std::sync::Arc::as_ptr(&c.field) as usize ^ c.host))
             .collect();
-        if key == self.vols_key
-            && self.vols.size() >= (4 * MODEL_HEADER * prog.objects.len().max(1)) as u64
-        {
+        if key == self.vols_key && self.vols.size() >= (4 * MODEL_HEADER * prog.objects.len().max(1)) as u64 {
             return;
         }
         let data = volumes_gpu(prog);
@@ -2215,9 +1492,7 @@ impl GpuRenderer {
         if self.vols.size() < bytes {
             self.vols = storage_buffer(&self.ctx.device, "vols", bytes.next_power_of_two());
         }
-        self.ctx
-            .queue
-            .write_buffer(&self.vols, 0, bytemuck::cast_slice(&data));
+        self.ctx.queue.write_buffer(&self.vols, 0, bytemuck::cast_slice(&data));
         self.vols_key = key;
     }
 
@@ -2226,33 +1501,15 @@ impl GpuRenderer {
         let numbers = prog.map_numbers();
         let b = &scene.background;
         let layers = layer_images(scene);
-        let background = format!(
-            "{}|{}|{}|{}|{}|{}|{}",
-            b.image.trim(),
-            b.image_smooth,
-            b.image_spherical,
-            b.image_fit_border,
-            scene.material.color_map.image.trim(),
-            layers.join("|"),
-            prog.clouds
-        );
+        let background = format!("{}|{}|{}|{}|{}|{}|{}", b.image.trim(), b.image_smooth, b.image_spherical, b.image_fit_border, scene.material.color_map.image.trim(), layers.join("|"), prog.clouds);
         // New buffers are zeroed: no maps (count 0) until the first upload.
-        let none = b.image.trim().is_empty()
-            && scene.material.color_map.image.trim().is_empty()
-            && layers.is_empty()
-            && !prog.clouds;
-        if numbers == self.map_numbers
-            && background == self.map_background
-            && !(numbers.is_empty() && none && self.maps.size() > 16)
-        {
+        let none = b.image.trim().is_empty() && scene.material.color_map.image.trim().is_empty() && layers.is_empty() && !prog.clouds;
+        if numbers == self.map_numbers && background == self.map_background && !(numbers.is_empty() && none && self.maps.size() > 16) {
             return;
         }
         // The background image goes in under the number 0xffffffff, its ambient copy under
         // 0xfffffffd (march.wgsl).
-        let mut maps: Vec<(u32, std::sync::Arc<rmb_core::maps::Map>)> = numbers
-            .iter()
-            .filter_map(|n| rmb_core::maps::get(*n).map(|m| (*n as u32, m)))
-            .collect();
+        let mut maps: Vec<(u32, std::sync::Arc<rmb_core::maps::Map>)> = numbers.iter().filter_map(|n| rmb_core::maps::get(*n).map(|m| (*n as u32, m))).collect();
         if let Some((m, small, _)) = rmb_core::render::background_maps(scene) {
             maps.push((u32::MAX, m));
             maps.push((u32::MAX - 2, small));
@@ -2281,14 +1538,8 @@ impl GpuRenderer {
         // Blue | green << 8 | red << 16 | alpha << 24 (255 without an alpha channel).
         for (_, m) in &maps {
             match &m.alpha {
-                Some(a) => data.extend(m.pixels.iter().zip(a).map(|(p, a)| {
-                    p[0] as u32 | (p[1] as u32) << 8 | (p[2] as u32) << 16 | (*a as u32) << 24
-                })),
-                None => {
-                    data.extend(m.pixels.iter().map(|p| {
-                        p[0] as u32 | (p[1] as u32) << 8 | (p[2] as u32) << 16 | 255 << 24
-                    }))
-                }
+                Some(a) => data.extend(m.pixels.iter().zip(a).map(|(p, a)| p[0] as u32 | (p[1] as u32) << 8 | (p[2] as u32) << 16 | (*a as u32) << 24)),
+                None => data.extend(m.pixels.iter().map(|p| p[0] as u32 | (p[1] as u32) << 8 | (p[2] as u32) << 16 | 255 << 24)),
             }
         }
         if let Some(v) = cloud {
@@ -2298,49 +1549,30 @@ impl GpuRenderer {
         if self.maps.size() < bytes {
             self.maps = storage_buffer(&self.ctx.device, "maps", bytes.next_power_of_two());
         }
-        self.ctx
-            .queue
-            .write_buffer(&self.maps, 0, bytemuck::cast_slice(&data));
+        self.ctx.queue.write_buffer(&self.maps, 0, bytemuck::cast_slice(&data));
         self.map_numbers = numbers;
         self.map_background = background;
     }
 
     fn ensure_target(&mut self, width: u32, height: u32) {
-        if self
-            .target
-            .as_ref()
-            .is_some_and(|t| t.width == width && t.height == height)
-        {
+        if self.target.as_ref().is_some_and(|t| t.width == width && t.height == height) {
             return;
         }
         let device = &self.ctx.device;
         let output = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("output"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::STORAGE_BINDING
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_SRC,
+            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let view = output.create_view(&Default::default());
         let accum = storage_buffer(device, "accum", width as u64 * height as u64 * 16);
         let aux = storage_buffer(device, "aux", width as u64 * height as u64 * 32);
-        self.target = Some(Target {
-            width,
-            height,
-            accum,
-            aux,
-            output,
-            view,
-        });
+        self.target = Some(Target { width, height, accum, aux, output, view });
         self.generation += 1;
         self.samples = 0;
         self.row = 0;
@@ -2390,41 +1622,25 @@ impl GpuRenderer {
         let un = self.uniforms.as_ref()?;
         let words: Vec<u32> = bytemuck::cast_slice(bytemuck::bytes_of(un)).to_vec();
         let never = crate::codegen::uniform_words_never_baked();
-        let mask: Vec<bool> = (0..words.len())
-            .map(|i| mask.get(i).copied().unwrap_or(true) && !never.contains(&i))
-            .collect();
+        let mask: Vec<bool> = (0..words.len()).map(|i| mask.get(i).copied().unwrap_or(true) && !never.contains(&i)).collect();
         Some((words, mask))
     }
 
     /// The parameter values to bake for `prog` (see [`GpuRenderer::set_baking`]).
     fn baked(&self, prog: &Program) -> Vec<Option<f64>> {
-        let Some(mask) = &self.bake else {
-            return Vec::new();
-        };
-        prog.constants
-            .iter()
-            .enumerate()
-            .map(|(i, v)| mask.get(i).copied().unwrap_or(true).then_some(*v))
-            .collect()
+        let Some(mask) = &self.bake else { return Vec::new() };
+        prog.constants.iter().enumerate().map(|(i, v)| mask.get(i).copied().unwrap_or(true).then_some(*v)).collect()
     }
 
     /// The signature and (on demand) the source of the shader for `prog` with the parameters
     /// `baked` and the uniform words `baked_u` as constants.
-    fn shader_signature(
-        prog: &Program,
-        baked: &[Option<f64>],
-        baked_u: Option<&(Vec<u32>, Vec<bool>)>,
-    ) -> String {
+    fn shader_signature(prog: &Program, baked: &[Option<f64>], baked_u: Option<&(Vec<u32>, Vec<bool>)>) -> String {
         let mut sig = prog.signature();
         if baked.iter().any(Option::is_some) {
             // Baked values are part of the shader.
             sig.push_str("|baked:");
             for v in baked {
-                let _ = write!(
-                    sig,
-                    "{},",
-                    v.map_or(String::new(), |x| format!("{:016x}", x.to_bits()))
-                );
+                let _ = write!(sig, "{},", v.map_or(String::new(), |x| format!("{:016x}", x.to_bits())));
             }
         }
         if let Some((words, mask)) = baked_u {
@@ -2440,11 +1656,7 @@ impl GpuRenderer {
         sig
     }
 
-    fn shader_source(
-        prog: &Program,
-        baked: &[Option<f64>],
-        baked_u: Option<&(Vec<u32>, Vec<bool>)>,
-    ) -> String {
+    fn shader_source(prog: &Program, baked: &[Option<f64>], baked_u: Option<&(Vec<u32>, Vec<bool>)>) -> String {
         let src = crate::codegen::march_shader_baked(prog, baked);
         match baked_u {
             Some((words, mask)) => crate::codegen::bake_uniforms(&src, words, mask),
@@ -2504,10 +1716,7 @@ impl GpuRenderer {
 
     fn rest_pipeline(&self) -> Option<&wgpu::ComputePipeline> {
         let want = self.rest_wanted.as_ref()?;
-        self.rest
-            .as_ref()
-            .filter(|(s, _)| s == want)
-            .map(|(_, p)| p)
+        self.rest.as_ref().filter(|(s, _)| s == want).map(|(_, p)| p)
     }
 
     /// Starts the resting view's shader when due, and picks up a finished one.
@@ -2526,26 +1735,15 @@ impl GpuRenderer {
         let Some(delay) = self.rest_delay else { return };
         let fast = self.key.as_ref().is_some_and(|k| k.fast);
         // One compile at a time; only for a view that rests and still has passes to go.
-        if self.rest_wanted.is_some()
-            || self.rest_pending.is_some()
-            || fast
-            || self.prm_error.is_some()
-        {
+        if self.rest_wanted.is_some() || self.rest_pending.is_some() || fast || self.prm_error.is_some() {
             return;
         }
-        if self.key_time.elapsed() < delay
-            || self.samples >= max_samples
-            || self.current_pipeline().is_none()
-        {
+        if self.key_time.elapsed() < delay || self.samples >= max_samples || self.current_pipeline().is_none() {
             return;
         }
-        let Some(prog) = self.prog.as_ref() else {
-            return;
-        };
+        let Some(prog) = self.prog.as_ref() else { return };
         let baked: Vec<Option<f64>> = prog.constants.iter().map(|v| Some(*v)).collect();
-        let Some(un) = self.uniforms.as_ref() else {
-            return;
-        };
+        let Some(un) = self.uniforms.as_ref() else { return };
         let words: Vec<u32> = bytemuck::cast_slice(bytemuck::bytes_of(un)).to_vec();
         let never = crate::codegen::uniform_words_never_baked();
         let mask: Vec<bool> = (0..words.len()).map(|i| !never.contains(&i)).collect();
@@ -2560,9 +1758,7 @@ impl GpuRenderer {
     }
 
     fn poll_pipeline(&mut self) {
-        let Some((sig, rx)) = &self.pending else {
-            return;
-        };
+        let Some((sig, rx)) = &self.pending else { return };
         match rx.try_recv() {
             Ok(Ok(p)) => {
                 let sig = sig.clone();
@@ -2594,10 +1790,7 @@ impl GpuRenderer {
 
     /// The pipeline for the current scene (None while it compiles or after an error).
     fn current_pipeline(&self) -> Option<&wgpu::ComputePipeline> {
-        self.pipeline
-            .as_ref()
-            .filter(|(s, _)| *s == self.signature && self.pending.is_none())
-            .map(|(_, p)| p)
+        self.pipeline.as_ref().filter(|(s, _)| *s == self.signature && self.pending.is_none()).map(|(_, p)| p)
     }
 
     /// Renders bands until `budget` is used up or `max_samples` passes are complete.
@@ -2608,13 +1801,9 @@ impl GpuRenderer {
         if self.samples >= max_samples {
             return false;
         }
-        let (Some(t), Some(mut un)) = (self.target.as_ref(), self.uniforms) else {
-            return false;
-        };
+        let (Some(t), Some(mut un)) = (self.target.as_ref(), self.uniforms) else { return false };
         let (accum, aux, width, height) = (t.accum.clone(), t.aux.clone(), t.width, t.height);
-        let Some(pipeline) = self.current_pipeline().cloned() else {
-            return false;
-        };
+        let Some(pipeline) = self.current_pipeline().cloned() else { return false };
         // A resting view renders with everything baked in (the same image, faster).
         let pipeline = self.rest_pipeline().cloned().unwrap_or(pipeline);
         let device = self.ctx.device.clone();
@@ -2626,9 +1815,7 @@ impl GpuRenderer {
             un.size[2] = self.samples;
             un.band[0] = self.row;
             un.band[1] = rows;
-            self.ctx
-                .queue
-                .write_buffer(&self.uniform_buf, 0, bytemuck::bytes_of(&un));
+            self.ctx.queue.write_buffer(&self.uniform_buf, 0, bytemuck::bytes_of(&un));
             let mut enc = device.create_command_encoder(&Default::default());
             {
                 let mut pass = enc.begin_compute_pass(&Default::default());
@@ -2662,46 +1849,20 @@ impl GpuRenderer {
 
     /// The march bind group with the accumulation buffers `accum` and `aux`.
     fn march_bind(&self, accum: &wgpu::Buffer, aux: &wgpu::Buffer) -> wgpu::BindGroup {
-        self.ctx
-            .device
-            .create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("march"),
-                layout: &self.march_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: self.uniform_buf.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: self.prm.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: self.lut.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: accum.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 4,
-                        resource: aux.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 5,
-                        resource: self.maps.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 6,
-                        resource: self.objs.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 7,
-                        resource: self.vols.as_entire_binding(),
-                    },
-                ],
-            })
+        self.ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("march"),
+            layout: &self.march_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: self.uniform_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: self.prm.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: self.lut.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: accum.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 4, resource: aux.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 5, resource: self.maps.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 6, resource: self.objs.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 7, resource: self.vols.as_entire_binding() },
+            ],
+        })
     }
 
     /// Sets the lens flare layer added to the image before the post processing (`None`: no
@@ -2712,12 +1873,9 @@ impl GpuRenderer {
                 let data: Vec<[f32; 4]> = px.iter().map(|c| [c[0], c[1], c[2], 0.0]).collect();
                 let bytes = (data.len() * 16) as u64;
                 if self.flare.size() < bytes {
-                    self.flare =
-                        storage_buffer(&self.ctx.device, "flare", bytes.next_power_of_two());
+                    self.flare = storage_buffer(&self.ctx.device, "flare", bytes.next_power_of_two());
                 }
-                self.ctx
-                    .queue
-                    .write_buffer(&self.flare, 0, bytemuck::cast_slice(&data));
+                self.ctx.queue.write_buffer(&self.flare, 0, bytemuck::cast_slice(&data));
                 (w, h)
             }
             _ => (0, 0),
@@ -2726,9 +1884,7 @@ impl GpuRenderer {
         if let Some(mut p) = self.post {
             p.size[2] = size.0;
             p.size[3] = size.1;
-            self.ctx
-                .queue
-                .write_buffer(&self.post_buf, 0, bytemuck::bytes_of(&p));
+            self.ctx.queue.write_buffer(&self.post_buf, 0, bytemuck::bytes_of(&p));
             self.post = Some(p);
         }
         self.dirty_display = true;
@@ -2739,9 +1895,7 @@ impl GpuRenderer {
         if !self.dirty_display {
             return;
         }
-        let Some(t) = self.target.as_ref() else {
-            return;
-        };
+        let Some(t) = self.target.as_ref() else { return };
         if self.samples == 0 && self.row == 0 {
             // Nothing rendered for the current scene yet: keep showing the old image.
             return;
@@ -2750,34 +1904,17 @@ impl GpuRenderer {
         let (width, height) = (t.width, t.height);
         let mut enc = self.ctx.device.create_command_encoder(&Default::default());
         self.bloom_passes(&mut enc, width, height);
-        let Some(t) = self.target.as_ref() else {
-            return;
-        };
+        let Some(t) = self.target.as_ref() else { return };
         let device = &self.ctx.device;
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("display"),
             layout: &self.display_pipeline.get_bind_group_layout(0),
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.post_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: t.accum.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&t.view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: self.flare.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: self.bloom_levels.as_entire_binding(),
-                },
+                wgpu::BindGroupEntry { binding: 0, resource: self.post_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: t.accum.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&t.view) },
+                wgpu::BindGroupEntry { binding: 3, resource: self.flare.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 4, resource: self.bloom_levels.as_entire_binding() },
             ],
         });
         {
@@ -2797,9 +1934,7 @@ impl GpuRenderer {
         if !bloom_on && !streak_on {
             return;
         }
-        let Some(t) = self.target.as_ref() else {
-            return;
-        };
+        let Some(t) = self.target.as_ref() else { return };
         let device = &self.ctx.device;
         let (levels, _) = bloom_levels(width, height);
         let (regions, texels) = streak_regions(width, height);
@@ -2816,120 +1951,49 @@ impl GpuRenderer {
         if bloom_on {
             for (k, l) in levels.iter().enumerate() {
                 let src = if k == 0 { [0; 4] } else { levels[k - 1] };
-                passes.push((
-                    if k == 0 { 0 } else { 1 },
-                    BloomPass {
-                        dst: *l,
-                        src,
-                        img,
-                        prm,
-                        prm2,
-                    },
-                ));
+                passes.push((if k == 0 { 0 } else { 1 }, BloomPass { dst: *l, src, img, prm, prm2 }));
             }
             for l in &levels {
-                passes.push((
-                    2,
-                    BloomPass {
-                        dst: *l,
-                        src: *l,
-                        img,
-                        prm,
-                        prm2,
-                    },
-                ));
-                passes.push((
-                    3,
-                    BloomPass {
-                        dst: *l,
-                        src: *l,
-                        img,
-                        prm,
-                        prm2,
-                    },
-                ));
+                passes.push((2, BloomPass { dst: *l, src: *l, img, prm, prm2 }));
+                passes.push((3, BloomPass { dst: *l, src: *l, img, prm, prm2 }));
             }
         }
         if streak_on {
             // Bright part into the source region, then per direction three passes through the
             // scratch regions into the sum (the first direction writes, the others add).
             let [src, t1, t2, sum] = regions;
-            passes.push((
-                0,
-                BloomPass {
-                    dst: src,
-                    src: [0; 4],
-                    img,
-                    prm: [prm[0], post.sprm[0], 0.0, 0.0],
-                    prm2,
-                },
-            ));
+            passes.push((0, BloomPass { dst: src, src: [0; 4], img, prm: [prm[0], post.sprm[0], 0.0, 0.0], prm2 }));
             let (step0, a) = rmb_core::render::bloom::streak_params(post.sprm[1] as f64, src[1]);
-            for (i, dir) in
-                rmb_core::render::bloom::streak_dirs(post.sprm[2] as f64, post.sprm[3] as u32)
-                    .into_iter()
-                    .enumerate()
-            {
+            for (i, dir) in rmb_core::render::bloom::streak_dirs(post.sprm[2] as f64, post.sprm[3] as u32).into_iter().enumerate() {
                 let chain = [(src, t1), (t1, t2), (t2, sum)];
                 for (p, (from, to)) in chain.into_iter().enumerate() {
                     let add = p == 2 && i > 0;
                     let step = step0 * 4f32.powi(p as i32);
-                    passes.push((
-                        4,
-                        BloomPass {
-                            dst: to,
-                            src: from,
-                            img,
-                            prm: [prm[0], 0.0, if add { 1.0 } else { 0.0 }, 0.0],
-                            prm2: [dir[0], dir[1], step, a],
-                        },
-                    ));
+                    passes.push((4, BloomPass { dst: to, src: from, img, prm: [prm[0], 0.0, if add { 1.0 } else { 0.0 }, 0.0], prm2: [dir[0], dir[1], step, a] }));
                 }
             }
         }
         while self.bloom_passes.len() < passes.len() {
-            self.bloom_passes
-                .push(device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("bloom-pass"),
-                    size: std::mem::size_of::<BloomPass>() as u64,
-                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                }));
+            self.bloom_passes.push(device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("bloom-pass"),
+                size: std::mem::size_of::<BloomPass>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }));
         }
         for (i, (kind, bp)) in passes.iter().enumerate() {
-            self.ctx
-                .queue
-                .write_buffer(&self.bloom_passes[i], 0, bytemuck::bytes_of(bp));
+            self.ctx.queue.write_buffer(&self.bloom_passes[i], 0, bytemuck::bytes_of(bp));
             let pipe = &self.bloom_pipelines[*kind];
-            let mut entries = vec![wgpu::BindGroupEntry {
-                binding: 0,
-                resource: self.bloom_passes[i].as_entire_binding(),
-            }];
+            let mut entries = vec![wgpu::BindGroupEntry { binding: 0, resource: self.bloom_passes[i].as_entire_binding() }];
             if *kind == 0 {
-                entries.push(wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: t.accum.as_entire_binding(),
-                });
-                entries.push(wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: self.flare.as_entire_binding(),
-                });
+                entries.push(wgpu::BindGroupEntry { binding: 1, resource: t.accum.as_entire_binding() });
+                entries.push(wgpu::BindGroupEntry { binding: 2, resource: self.flare.as_entire_binding() });
             }
-            entries.push(wgpu::BindGroupEntry {
-                binding: 3,
-                resource: self.bloom_levels.as_entire_binding(),
-            });
+            entries.push(wgpu::BindGroupEntry { binding: 3, resource: self.bloom_levels.as_entire_binding() });
             if *kind == 2 || *kind == 3 {
-                entries.push(wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: self.bloom_tmp.as_entire_binding(),
-                });
+                entries.push(wgpu::BindGroupEntry { binding: 4, resource: self.bloom_tmp.as_entire_binding() });
             }
-            let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("bloom"),
-                layout: &pipe.get_bind_group_layout(0),
-                entries: &entries,
-            });
+            let bind = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("bloom"), layout: &pipe.get_bind_group_layout(0), entries: &entries });
             let mut pass = enc.begin_compute_pass(&Default::default());
             pass.set_pipeline(pipe);
             pass.set_bind_group(0, &bind, &[]);
@@ -2955,32 +2019,17 @@ impl GpuRenderer {
         let n = (t.width * t.height) as usize;
         let accum = read_buffer_f32(&self.ctx, &t.accum, n * 4)?;
         let aux = read_buffer_f32(&self.ctx, &t.aux, n * 8)?;
-        let mut img = HdrImage {
-            width: t.width,
-            height: t.height,
-            color: Vec::with_capacity(n * 3),
-            albedo: Vec::with_capacity(n * 3),
-            normal: Vec::with_capacity(n * 3),
-            alpha: Vec::with_capacity(n),
-            depth: Vec::with_capacity(n),
-            denoised: None,
-        };
+        let mut img = HdrImage { width: t.width, height: t.height, color: Vec::with_capacity(n * 3), albedo: Vec::with_capacity(n * 3), normal: Vec::with_capacity(n * 3), alpha: Vec::with_capacity(n), depth: Vec::with_capacity(n), denoised: None };
         for i in 0..n {
             let a = &accum[i * 4..i * 4 + 4];
             let k = 1.0 / a[3].max(1.0);
             img.color.extend(a[..3].iter().map(|v| v * k));
-            img.albedo
-                .extend(aux[i * 8..i * 8 + 3].iter().map(|v| v * k));
-            img.normal
-                .extend(aux[i * 8 + 4..i * 8 + 7].iter().map(|v| v * k));
+            img.albedo.extend(aux[i * 8..i * 8 + 3].iter().map(|v| v * k));
+            img.normal.extend(aux[i * 8 + 4..i * 8 + 7].iter().map(|v| v * k));
             // w: summed hit distances and hit count (march.wgsl aux_depth, aux_hit).
             let hits = aux[i * 8 + 7];
             img.alpha.push(hits * k);
-            img.depth.push(if hits > 0.0 {
-                aux[i * 8 + 3] / hits
-            } else {
-                f32::INFINITY
-            });
+            img.depth.push(if hits > 0.0 { aux[i * 8 + 3] / hits } else { f32::INFINITY });
         }
         Some(img)
     }
@@ -2998,17 +2047,9 @@ fn compile(device: &wgpu::Device, layout: &wgpu::PipelineLayout, src: &str) -> C
     compile_entry(device, layout, src, "march_main")
 }
 
-fn compile_entry(
-    device: &wgpu::Device,
-    layout: &wgpu::PipelineLayout,
-    src: &str,
-    entry: &str,
-) -> Compiled {
+fn compile_entry(device: &wgpu::Device, layout: &wgpu::PipelineLayout, src: &str, entry: &str) -> Compiled {
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("march"),
-        source: wgpu::ShaderSource::Wgsl(Cow::Owned(src.to_string())),
-    });
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("march"), source: wgpu::ShaderSource::Wgsl(Cow::Owned(src.to_string())) });
     let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some("march"),
         layout: Some(layout),
@@ -3027,12 +2068,7 @@ fn compile_entry(
 fn read_buffer_f32(ctx: &GpuContext, buffer: &wgpu::Buffer, count: usize) -> Option<Vec<f32>> {
     let size = (count * 4) as u64;
     let device = &ctx.device;
-    let staging = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("readback"),
-        size,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
+    let staging = device.create_buffer(&wgpu::BufferDescriptor { label: Some("readback"), size, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
     let mut enc = device.create_command_encoder(&Default::default());
     enc.copy_buffer_to_buffer(buffer, 0, &staging, 0, size);
     ctx.queue.submit(Some(enc.finish()));
@@ -3045,12 +2081,7 @@ fn read_buffer_f32(ctx: &GpuContext, buffer: &wgpu::Buffer, count: usize) -> Opt
 }
 
 /// Reads an RGBA8 texture back as tightly packed RGBA8 (blocking).
-pub fn read_texture_rgba8(
-    ctx: &GpuContext,
-    texture: &wgpu::Texture,
-    w: u32,
-    h: u32,
-) -> Option<Vec<u8>> {
+pub fn read_texture_rgba8(ctx: &GpuContext, texture: &wgpu::Texture, w: u32, h: u32) -> Option<Vec<u8>> {
     let row = (w * 4).next_multiple_of(256);
     let device = &ctx.device;
     let staging = device.create_buffer(&wgpu::BufferDescriptor {
@@ -3061,25 +2092,9 @@ pub fn read_texture_rgba8(
     });
     let mut enc = device.create_command_encoder(&Default::default());
     enc.copy_texture_to_buffer(
-        wgpu::TexelCopyTextureInfo {
-            texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        wgpu::TexelCopyBufferInfo {
-            buffer: &staging,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(row),
-                rows_per_image: Some(h),
-            },
-        },
-        wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
+        wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+        wgpu::TexelCopyBufferInfo { buffer: &staging, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) } },
+        wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
     );
     ctx.queue.submit(Some(enc.finish()));
     let slice = staging.slice(..);
@@ -3098,41 +2113,20 @@ pub fn read_texture_rgba8(
 
 /// Renders `scene` at `width` × `height` with `samples` passes (blocking, headless use).
 /// `progress` gets the completed fraction and returns false to cancel.
-pub fn render_blocking(
-    ctx: GpuContext,
-    scene: &Scene,
-    width: u32,
-    height: u32,
-    samples: u32,
-    progress: impl FnMut(f32) -> bool,
-) -> Result<Vec<u8>, String> {
+pub fn render_blocking(ctx: GpuContext, scene: &Scene, width: u32, height: u32, samples: u32, progress: impl FnMut(f32) -> bool) -> Result<Vec<u8>, String> {
     let mut r = render_to(ctx, scene, width, height, samples, progress)?;
-    r.read_rgba8()
-        .ok_or_else(|| "reading the image back failed".to_string())
+    r.read_rgba8().ok_or_else(|| "reading the image back failed".to_string())
 }
 
 /// [`render_blocking`] that returns the averaged image with the denoiser's helper images
 /// (finish it with [`HdrImage::finish`]).
 /// With the scene's supersampling the image renders at twice the size and comes back denoised
 /// and scaled down.
-pub fn render_blocking_hdr(
-    ctx: GpuContext,
-    scene: &Scene,
-    width: u32,
-    height: u32,
-    samples: u32,
-    progress: impl FnMut(f32) -> bool,
-) -> Result<HdrImage, String> {
+pub fn render_blocking_hdr(ctx: GpuContext, scene: &Scene, width: u32, height: u32, samples: u32, progress: impl FnMut(f32) -> bool) -> Result<HdrImage, String> {
     let s = scene.post.output_scale();
     let mut r = render_to(ctx, scene, width * s, height * s, samples, progress)?;
-    let img = r
-        .read_hdr()
-        .ok_or_else(|| "reading the image back failed".to_string())?;
-    Ok(if s > 1 {
-        img.finish_supersampled(&scene.post)
-    } else {
-        img
-    })
+    let img = r.read_hdr().ok_or_else(|| "reading the image back failed".to_string())?;
+    Ok(if s > 1 { img.finish_supersampled(&scene.post) } else { img })
 }
 
 /// Renders the frames `frames` of an animation at `width` × `height` with `samples` passes each
@@ -3166,23 +2160,9 @@ pub fn render_animation(
             }
             Ok(())
         });
-        let rendered = render_frames(
-            ctx,
-            frames,
-            width,
-            height,
-            samples,
-            shutter,
-            frame_scene,
-            cancel,
-            &mut progress,
-            hdr,
-            &tx,
-        );
+        let rendered = render_frames(ctx, frames, width, height, samples, shutter, frame_scene, cancel, &mut progress, hdr, &tx);
         drop(tx);
-        let written = writer
-            .join()
-            .unwrap_or_else(|_| Err("writing a frame failed".into()));
+        let written = writer.join().unwrap_or_else(|_| Err("writing a frame failed".into()));
         // A writer error ends the rendering too (the channel closes): report it first.
         written.and(rendered)
     })
@@ -3191,11 +2171,7 @@ pub fn render_animation(
 /// What can be baked into one shader for a whole animation: per formula constant whether it is
 /// the same in all `scenes` (all false where the formulas themselves change), and per word of
 /// the uniforms whether it is the same.
-fn invariant_bakes(
-    scenes: impl Iterator<Item = Scene>,
-    width: u32,
-    height: u32,
-) -> (Vec<bool>, Vec<bool>) {
+fn invariant_bakes(scenes: impl Iterator<Item = Scene>, width: u32, height: u32) -> (Vec<bool>, Vec<bool>) {
     let mut first: Option<(String, Vec<f64>, Vec<u32>)> = None;
     let (mut mask, mut umask) = (Vec::new(), Vec::new());
     let mut formulas_change = false;
@@ -3236,13 +2212,7 @@ fn pass_time(f: usize, k: u32, samples: u32, shutter: f64) -> (f64, f64) {
 
 /// The scene of pass `k` of frame `f`: settings at the middle of the pass's slice of the
 /// exposure, the camera moving over the slice.
-fn pass_scene(
-    frame_scene: &impl Fn(f64) -> Scene,
-    f: usize,
-    k: u32,
-    samples: u32,
-    shutter: f64,
-) -> Scene {
+fn pass_scene(frame_scene: &impl Fn(f64) -> Scene, f: usize, k: u32, samples: u32, shutter: f64) -> Scene {
     if shutter <= 0.0 {
         return frame_scene(f as f64);
     }
@@ -3269,23 +2239,9 @@ fn render_frames(
     tx: &mpsc::SyncSender<(usize, rmb_core::video::Frame)>,
 ) -> Result<(), String> {
     let total = frames.len().max(1) as f32;
-    let mut r = FrameRenderer::new(
-        ctx,
-        frames.clone(),
-        width,
-        height,
-        samples,
-        shutter,
-        &frame_scene,
-    );
+    let mut r = FrameRenderer::new(ctx, frames.clone(), width, height, samples, shutter, &frame_scene);
     for (done, f) in frames.enumerate() {
-        let frame = r.render_frame(
-            f,
-            &frame_scene,
-            cancel,
-            &mut |p| progress((done as f32 + p) / total),
-            hdr,
-        )?;
+        let frame = r.render_frame(f, &frame_scene, cancel, &mut |p| progress((done as f32 + p) / total), hdr)?;
         if tx.send((f, frame)).is_err() {
             // The writer stopped with an error.
             return Ok(());
@@ -3310,15 +2266,7 @@ pub struct FrameRenderer {
 impl FrameRenderer {
     /// `frames`: the frames that will be rendered (for the baked settings); `frame_scene` gives
     /// the scene at a time in frames.
-    pub fn new(
-        ctx: Option<GpuContext>,
-        frames: std::ops::Range<usize>,
-        width: u32,
-        height: u32,
-        samples: u32,
-        shutter: f64,
-        frame_scene: &impl Fn(f64) -> Scene,
-    ) -> FrameRenderer {
+    pub fn new(ctx: Option<GpuContext>, frames: std::ops::Range<usize>, width: u32, height: u32, samples: u32, shutter: f64, frame_scene: &impl Fn(f64) -> Scene) -> FrameRenderer {
         let samples = samples.max(1);
         let shutter = shutter.clamp(0.0, 1.0);
         let mut gpu = ctx.map(GpuRenderer::new);
@@ -3327,52 +2275,25 @@ impl FrameRenderer {
             // With motion blur the settings also change within a frame's exposure: the first,
             // middle and last pass.
             let scenes = frames.flat_map(|f| {
-                let passes = if shutter > 0.0 {
-                    vec![0, samples / 2, samples - 1]
-                } else {
-                    vec![0]
-                };
-                passes
-                    .into_iter()
-                    .map(|k| pass_scene(frame_scene, f, k, samples, shutter))
-                    .collect::<Vec<_>>()
+                let passes = if shutter > 0.0 { vec![0, samples / 2, samples - 1] } else { vec![0] };
+                passes.into_iter().map(|k| pass_scene(frame_scene, f, k, samples, shutter)).collect::<Vec<_>>()
             });
             let (constants, words) = invariant_bakes(scenes, width, height);
             r.set_baking(Some(constants));
             r.set_uniform_baking(Some(words));
         }
-        FrameRenderer {
-            gpu,
-            width,
-            height,
-            samples,
-            shutter,
-        }
+        FrameRenderer { gpu, width, height, samples, shutter }
     }
 
     /// Renders frame `f` and returns it finished (denoised and post processed as its scene
     /// says) as RGBA8. `progress` gets the frame's completed fraction.
-    pub fn render(
-        &mut self,
-        f: usize,
-        frame_scene: &impl Fn(f64) -> Scene,
-        cancel: &std::sync::atomic::AtomicBool,
-        progress: &mut dyn FnMut(f32),
-    ) -> Result<Vec<u8>, String> {
-        self.render_frame(f, frame_scene, cancel, progress, false)
-            .map(|fr| fr.into_rgba())
+    pub fn render(&mut self, f: usize, frame_scene: &impl Fn(f64) -> Scene, cancel: &std::sync::atomic::AtomicBool, progress: &mut dyn FnMut(f32)) -> Result<Vec<u8>, String> {
+        self.render_frame(f, frame_scene, cancel, progress, false).map(|fr| fr.into_rgba())
     }
 
     /// Renders frame `f`: finished as RGBA8, or (`hdr`) the image before the 8-bit conversion
     /// with the frame's scene (16-bit PNG and EXR sequences).
-    pub fn render_frame(
-        &mut self,
-        f: usize,
-        frame_scene: &impl Fn(f64) -> Scene,
-        cancel: &std::sync::atomic::AtomicBool,
-        progress: &mut dyn FnMut(f32),
-        hdr: bool,
-    ) -> Result<rmb_core::video::Frame, String> {
+    pub fn render_frame(&mut self, f: usize, frame_scene: &impl Fn(f64) -> Scene, cancel: &std::sync::atomic::AtomicBool, progress: &mut dyn FnMut(f32), hdr: bool) -> Result<rmb_core::video::Frame, String> {
         use std::sync::atomic::Ordering;
         let (samples, shutter) = (self.samples, self.shutter);
         if cancel.load(Ordering::Relaxed) {
@@ -3386,28 +2307,15 @@ impl FrameRenderer {
         rmb_core::compose::load_models(&scene);
         let image = match self.gpu.as_mut() {
             Some(r) => {
-                r.set_scene(
-                    &pass_scene(frame_scene, f, 0, samples, shutter),
-                    width,
-                    height,
-                    false,
-                );
+                r.set_scene(&pass_scene(frame_scene, f, 0, samples, shutter), width, height, false);
                 r.wait_for_pipeline()?;
                 while r.samples() < samples {
                     if shutter > 0.0 && r.samples() > 0 {
-                        r.set_scene_keep(
-                            &pass_scene(frame_scene, f, r.samples(), samples, shutter),
-                            width,
-                            height,
-                        );
+                        r.set_scene_keep(&pass_scene(frame_scene, f, r.samples(), samples, shutter), width, height);
                         r.wait_for_pipeline()?;
                     }
                     // With motion blur one pass at a time (each pass is a slice of the exposure).
-                    let target = if shutter > 0.0 {
-                        r.samples() + 1
-                    } else {
-                        samples
-                    };
+                    let target = if shutter > 0.0 { r.samples() + 1 } else { samples };
                     while r.samples() < target {
                         r.work(Duration::from_millis(100), target);
                         if let Some(e) = r.last_error() {
@@ -3422,11 +2330,7 @@ impl FrameRenderer {
                 r.read_hdr().ok_or("reading the image back failed")?
             }
             None => {
-                let mut r = rmb_core::render::cpu::CpuRenderer::new(
-                    pass_scene(frame_scene, f, 0, samples, shutter),
-                    width,
-                    height,
-                );
+                let mut r = rmb_core::render::cpu::CpuRenderer::new(pass_scene(frame_scene, f, 0, samples, shutter), width, height);
                 for i in 0..samples {
                     if cancel.load(Ordering::Relaxed) {
                         return Err("cancelled".into());
@@ -3440,34 +2344,20 @@ impl FrameRenderer {
                 r.hdr_image()
             }
         };
-        let image = if ss > 1 {
-            image.finish_supersampled(&scene.post)
-        } else {
-            image
-        };
+        let image = if ss > 1 { image.finish_supersampled(&scene.post) } else { image };
         if hdr {
-            return Ok(rmb_core::video::Frame::Hdr(
-                Box::new(image),
-                Box::new(scene),
-            ));
+            return Ok(rmb_core::video::Frame::Hdr(Box::new(image), Box::new(scene)));
         }
         let (rgba, _) = image.finish_scene(&scene);
         Ok(rmb_core::video::Frame::Rgba(rgba))
     }
 }
 
+
 /// Renders like [`render_blocking_hdr`] and hands intermediate images to `snapshot` (the image
 /// and the samples in it) after 1, 2, 4, 8 … samples, at most about once a second after the
 /// first. `progress` gets the finished fraction and returns false to cancel.
-pub fn render_progressive(
-    ctx: GpuContext,
-    scene: &Scene,
-    width: u32,
-    height: u32,
-    samples: u32,
-    mut progress: impl FnMut(f32) -> bool,
-    mut snapshot: impl FnMut(HdrImage, u32),
-) -> Result<HdrImage, String> {
+pub fn render_progressive(ctx: GpuContext, scene: &Scene, width: u32, height: u32, samples: u32, mut progress: impl FnMut(f32) -> bool, mut snapshot: impl FnMut(HdrImage, u32)) -> Result<HdrImage, String> {
     rmb_core::compose::load_models(scene);
     let mut r = GpuRenderer::new(ctx);
     // Its own shader anyway: with the parameters and settings as constants.
@@ -3484,10 +2374,7 @@ pub fn render_progressive(
             return Err(e);
         }
         let done = r.samples();
-        if done >= next
-            && done < samples
-            && (done == 1 || last.elapsed() >= Duration::from_millis(900))
-        {
+        if done >= next && done < samples && (done == 1 || last.elapsed() >= Duration::from_millis(900)) {
             if let Some(img) = r.read_hdr() {
                 snapshot(img, done);
             }
@@ -3500,18 +2387,10 @@ pub fn render_progressive(
             return Err("cancelled".into());
         }
     }
-    r.read_hdr()
-        .ok_or_else(|| "reading the image back failed".to_string())
+    r.read_hdr().ok_or_else(|| "reading the image back failed".to_string())
 }
 
-fn render_to(
-    ctx: GpuContext,
-    scene: &Scene,
-    width: u32,
-    height: u32,
-    samples: u32,
-    mut progress: impl FnMut(f32) -> bool,
-) -> Result<GpuRenderer, String> {
+fn render_to(ctx: GpuContext, scene: &Scene, width: u32, height: u32, samples: u32, mut progress: impl FnMut(f32) -> bool) -> Result<GpuRenderer, String> {
     // Final renders wait for the 3D models to bake.
     rmb_core::compose::load_models(scene);
     let mut r = GpuRenderer::new(ctx);
@@ -3541,27 +2420,13 @@ fn render_to(
 /// and the denoiser's outcome. `passes`: also keep albedo, normal, coverage and depth (EXR).
 /// `progress` gets the completed fraction and returns false to cancel.
 #[allow(clippy::too_many_arguments)]
-pub fn render_tiled_hdr(
-    ctx: GpuContext,
-    scene: &Scene,
-    width: u32,
-    height: u32,
-    samples: u32,
-    tile: u32,
-    passes: bool,
-    mut progress: impl FnMut(f32) -> bool,
-) -> Result<(HdrImage, rmb_core::render::denoise::Outcome), String> {
+pub fn render_tiled_hdr(ctx: GpuContext, scene: &Scene, width: u32, height: u32, samples: u32, tile: u32, passes: bool, mut progress: impl FnMut(f32) -> bool) -> Result<(HdrImage, rmb_core::render::denoise::Outcome), String> {
     use rmb_core::render::denoise::{Outcome, TILE_MARGIN, TileLayout};
     rmb_core::compose::load_models(scene);
     let denoise = scene.post.denoises();
     // Supersampling: the tiles of an image twice the size, scaled down at the end.
     let s = scene.post.output_scale();
-    let layout = TileLayout::new(
-        width * s,
-        height * s,
-        tile,
-        if denoise { TILE_MARGIN } else { 0 },
-    );
+    let layout = TileLayout::new(width * s, height * s, tile, if denoise { TILE_MARGIN } else { 0 });
     let mut img = HdrImage::blank(layout.width, layout.height, passes);
     let mut r = TileRenderer::new(ctx, scene, &layout)?;
     let mut outcome = if denoise { None } else { Some(Outcome::Off) };
@@ -3609,34 +2474,17 @@ pub struct TileRenderer {
 }
 
 impl TileRenderer {
-    pub fn new(
-        ctx: GpuContext,
-        scene: &Scene,
-        layout: &rmb_core::render::denoise::TileLayout,
-    ) -> Result<TileRenderer, String> {
+    pub fn new(ctx: GpuContext, scene: &Scene, layout: &rmb_core::render::denoise::TileLayout) -> Result<TileRenderer, String> {
         let mut r = GpuRenderer::new(ctx);
         r.set_band_target(OFFLINE_BAND_TARGET);
         r.set_baking(Some(Vec::new()));
         r.set_uniform_baking(Some(Vec::new()));
-        Ok(TileRenderer {
-            r,
-            scene: scene.clone(),
-            width: layout.width,
-            height: layout.height,
-            rw: layout.rw,
-            rh: layout.rh,
-        })
+        Ok(TileRenderer { r, scene: scene.clone(), width: layout.width, height: layout.height, rw: layout.rw, rh: layout.rh })
     }
 
     /// The region of tile `t` with all `samples` (with the denoiser's helper images; not
     /// denoised). `progress` gets 0..1; setting `cancel` stops early.
-    pub fn render(
-        &mut self,
-        t: &rmb_core::render::denoise::TileRect,
-        samples: u32,
-        cancel: &AtomicBool,
-        progress: &mut dyn FnMut(f32),
-    ) -> Result<HdrImage, String> {
+    pub fn render(&mut self, t: &rmb_core::render::denoise::TileRect, samples: u32, cancel: &AtomicBool, progress: &mut dyn FnMut(f32)) -> Result<HdrImage, String> {
         let samples = samples.max(1);
         self.r.set_tile(Some([t.ox, t.oy, self.width, self.height]));
         self.r.set_scene(&self.scene, self.rw, self.rh, false);
@@ -3648,9 +2496,7 @@ impl TileRenderer {
             }
             progress((self.r.samples() as f32 + self.r.pass_progress()) / samples as f32);
         }
-        self.r
-            .read_hdr()
-            .ok_or_else(|| "reading a tile back failed".to_string())
+        self.r.read_hdr().ok_or_else(|| "reading a tile back failed".to_string())
     }
 }
 
@@ -3663,11 +2509,7 @@ pub struct GridField {
 
 impl GridField {
     /// Prepares the scene's distance estimate on `grid` (compiles its shader; blocking).
-    pub fn new(
-        ctx: GpuContext,
-        scene: &Scene,
-        grid: rmb_core::mesh_export::Grid,
-    ) -> Result<GridField, String> {
+    pub fn new(ctx: GpuContext, scene: &Scene, grid: rmb_core::mesh_export::Grid) -> Result<GridField, String> {
         let driven = rmb_core::animation::still_scene(scene);
         let scene = driven.as_ref().unwrap_or(scene);
         let mut r = GpuRenderer::new(ctx);
@@ -3691,32 +2533,20 @@ impl GridField {
 }
 
 impl rmb_core::mesh_export::Field for GridField {
-    fn slice(
-        &mut self,
-        grid: &rmb_core::mesh_export::Grid,
-        z: usize,
-        out: &mut [f32],
-    ) -> Result<(), String> {
+    fn slice(&mut self, grid: &rmb_core::mesh_export::Grid, z: usize, out: &mut [f32]) -> Result<(), String> {
         let g = grid;
         let [nx, ny, _] = g.n;
         if g.n != self.grid.n {
             return Err("grid changed".into());
         }
         let r = &mut self.r;
-        let (Some(t), Some(mut un)) = (r.target.as_ref(), r.uniforms) else {
-            return Err("no render target".into());
-        };
+        let (Some(t), Some(mut un)) = (r.target.as_ref(), r.uniforms) else { return Err("no render target".into()) };
         let (accum, aux) = (t.accum.clone(), t.aux.clone());
         let bind = r.march_bind(&accum, &aux);
         let device = r.ctx.device.clone();
         un.size[0] = nx as u32;
         un.size[1] = ny as u32;
-        un.grid = [
-            g.origin.x as f32,
-            g.origin.y as f32,
-            g.origin.z as f32,
-            g.step as f32,
-        ];
+        un.grid = [g.origin.x as f32, g.origin.y as f32, g.origin.z as f32, g.step as f32];
         // Mesh exports: every branch, whatever the camera.
         un.cover[2][3] = 0.0;
         un.cover[2][2] = 0.0;
@@ -3727,9 +2557,7 @@ impl rmb_core::mesh_export::Field for GridField {
             let rows = r.band_rows.min(height - row);
             un.band[0] = row;
             un.band[1] = rows;
-            r.ctx
-                .queue
-                .write_buffer(&r.uniform_buf, 0, bytemuck::bytes_of(&un));
+            r.ctx.queue.write_buffer(&r.uniform_buf, 0, bytemuck::bytes_of(&un));
             let mut enc = device.create_command_encoder(&Default::default());
             {
                 let mut pass = enc.begin_compute_pass(&Default::default());
@@ -3741,16 +2569,13 @@ impl rmb_core::mesh_export::Field for GridField {
             r.ctx.queue.submit(Some(enc.finish()));
             let _ = device.poll(wgpu::PollType::wait_indefinitely());
             let ratio = r.band_target.as_secs_f64() / t0.elapsed().as_secs_f64().max(1e-5);
-            r.band_rows = ((rows as f64 * ratio.clamp(0.5, 2.0)).round() as u32)
-                .clamp(8, height.max(8))
-                .next_multiple_of(8);
+            r.band_rows = ((rows as f64 * ratio.clamp(0.5, 2.0)).round() as u32).clamp(8, height.max(8)).next_multiple_of(8);
             row += rows;
         }
         if let Some(e) = r.device_error.lock().ok().and_then(|mut g| g.take()) {
             return Err(e);
         }
-        let v =
-            read_buffer_f32(&r.ctx, &accum, nx * ny).ok_or("reading the distances back failed")?;
+        let v = read_buffer_f32(&r.ctx, &accum, nx * ny).ok_or("reading the distances back failed")?;
         out.copy_from_slice(&v);
         Ok(())
     }
@@ -3774,18 +2599,9 @@ mod cover_layout_tests {
         let hb = out[dir + 1] as usize;
         assert_eq!(out[hb], 0);
         let blocks = out[hb + 2] as usize;
-        let c: Vec<f32> = out[blocks + 12..blocks + 24]
-            .iter()
-            .map(|w| f32::from_bits(*w))
-            .collect();
+        let c: Vec<f32> = out[blocks + 12..blocks + 24].iter().map(|w| f32::from_bits(*w)).collect();
         let s = &prog.covers[0].field.species[0];
-        let want: Vec<f32> = s
-            .branch_colors
-            .iter()
-            .chain(&s.leaf_colors)
-            .flatten()
-            .copied()
-            .collect();
+        let want: Vec<f32> = s.branch_colors.iter().chain(&s.leaf_colors).flatten().copied().collect();
         assert_eq!(c, want);
     }
 }

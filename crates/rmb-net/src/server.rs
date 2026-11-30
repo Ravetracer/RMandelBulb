@@ -24,17 +24,9 @@ use crate::proto::{JobKind, JobSpec, Msg, Specs, Unit, recv, send, sha256};
 pub enum Output {
     /// Animation frames: a movie (`format`) or a folder of PNG files; `ffmpeg` encodes movies
     /// after the last frame.
-    Animation {
-        path: PathBuf,
-        format: rmb_core::video::VideoFormat,
-        ffmpeg: PathBuf,
-        keep_frames: bool,
-    },
+    Animation { path: PathBuf, format: rmb_core::video::VideoFormat, ffmpeg: PathBuf, keep_frames: bool },
     /// A still image (PNG 8/16 bit or EXR by `kind`).
-    Still {
-        path: PathBuf,
-        kind: rmb_core::io::image::ImageKind,
-    },
+    Still { path: PathBuf, kind: rmb_core::io::image::ImageKind },
 }
 
 #[derive(Clone, Debug)]
@@ -95,9 +87,7 @@ impl ClientStatus {
     /// Measured speed as text: seconds per frame, or per sample of a still image.
     pub fn speed_text(&self, status: &Status) -> String {
         match self.speed {
-            Some(v) if status.animation => {
-                format!("{:.1} s/frame", v * status.samples.max(1) as f64)
-            }
+            Some(v) if status.animation => format!("{:.1} s/frame", v * status.samples.max(1) as f64),
             Some(v) => format!("{:.2} s/sample", v),
             None => String::new(),
         }
@@ -110,14 +100,8 @@ impl Status {
         if self.total == 0 {
             return 0.0;
         }
-        let running: f32 = self
-            .clients
-            .iter()
-            .filter(|c| c.unit.is_some())
-            .map(|c| c.fraction)
-            .sum();
-        ((self.done as f32 + running.min((self.total - self.done) as f32)) / self.total as f32)
-            .min(1.0)
+        let running: f32 = self.clients.iter().filter(|c| c.unit.is_some()).map(|c| c.fraction).sum();
+        ((self.done as f32 + running.min((self.total - self.done) as f32)) / self.total as f32).min(1.0)
     }
 }
 
@@ -147,10 +131,7 @@ impl Work {
     /// needs the longest when `c` would clearly be faster.
     fn next(&mut self, c: usize) -> Option<Unit> {
         if let Some(u) = self.queue.pop_front() {
-            self.running
-                .entry(u)
-                .or_default()
-                .push((c, Instant::now(), 0.0));
+            self.running.entry(u).or_default().push((c, Instant::now(), 0.0));
             return Some(u);
         }
         let mine = self.time_per_weight(c);
@@ -169,10 +150,7 @@ impl Work {
             }
         }
         let (u, _) = best?;
-        self.running
-            .entry(u)
-            .or_default()
-            .push((c, Instant::now(), 0.0));
+        self.running.entry(u).or_default().push((c, Instant::now(), 0.0));
         Some(u)
     }
 
@@ -220,13 +198,7 @@ pub fn encode_hdr(img: &HdrImage) -> Vec<u8> {
             out.extend(get(&img.normal, i * 3 + k).to_le_bytes());
         }
         out.extend(get(&img.alpha, i).to_le_bytes());
-        out.extend(
-            img.depth
-                .get(i)
-                .copied()
-                .unwrap_or(f32::INFINITY)
-                .to_le_bytes(),
-        );
+        out.extend(img.depth.get(i).copied().unwrap_or(f32::INFINITY).to_le_bytes());
     }
     out
 }
@@ -268,11 +240,7 @@ struct TiledStill {
 impl TiledStill {
     fn add(&mut self, i: u32, bytes: &[u8]) -> Result<(), String> {
         use rmb_core::render::denoise::Outcome;
-        let t = *self
-            .layout
-            .tiles
-            .get(i as usize)
-            .ok_or("a tile that does not exist arrived")?;
+        let t = *self.layout.tiles.get(i as usize).ok_or("a tile that does not exist arrived")?;
         let mut part = decode_hdr(bytes)?;
         if (part.width, part.height) != (self.layout.rw, self.layout.rh) {
             return Err("a tile of the wrong size arrived".into());
@@ -294,14 +262,7 @@ impl TiledStill {
 impl StillSum {
     fn new(w: u32, h: u32) -> StillSum {
         let n = (w * h) as usize;
-        StillSum {
-            n: 0.0,
-            color: vec![0.0; n * 3],
-            albedo: vec![0.0; n * 3],
-            normal: vec![0.0; n * 3],
-            hits: vec![0.0; n],
-            depth: vec![0.0; n],
-        }
+        StillSum { n: 0.0, color: vec![0.0; n * 3], albedo: vec![0.0; n * 3], normal: vec![0.0; n * 3], hits: vec![0.0; n], depth: vec![0.0; n] }
     }
 
     /// Adds a range of `count` samples (see `encode_hdr`).
@@ -310,14 +271,7 @@ impl StillSum {
         if bytes.len() != 8 + n * 44 {
             return Err("an image of the wrong size arrived".into());
         }
-        let f = |i: usize| {
-            f32::from_le_bytes([
-                bytes[8 + i * 4],
-                bytes[9 + i * 4],
-                bytes[10 + i * 4],
-                bytes[11 + i * 4],
-            ]) as f64
-        };
+        let f = |i: usize| f32::from_le_bytes([bytes[8 + i * 4], bytes[9 + i * 4], bytes[10 + i * 4], bytes[11 + i * 4]]) as f64;
         let c = count as f64;
         for i in 0..n {
             let b = i * 11;
@@ -345,18 +299,7 @@ impl StillSum {
             albedo: self.albedo.iter().map(|v| (v * k) as f32).collect(),
             normal: self.normal.iter().map(|v| (v * k) as f32).collect(),
             alpha: self.hits.iter().map(|v| (v * k) as f32).collect(),
-            depth: self
-                .depth
-                .iter()
-                .zip(&self.hits)
-                .map(|(d, h)| {
-                    if *h > 0.0 {
-                        (d / h) as f32
-                    } else {
-                        f32::INFINITY
-                    }
-                })
-                .collect(),
+            depth: self.depth.iter().zip(&self.hits).map(|(d, h)| if *h > 0.0 { (d / h) as f32 } else { f32::INFINITY }).collect(),
             denoised: None,
         }
     }
@@ -365,11 +308,7 @@ impl StillSum {
 /// A rough time per weight unit from the hardware (only until the first piece is measured):
 /// graphics cards far ahead of processors.
 fn guess_time(s: &Specs) -> f64 {
-    if s.gpu.is_empty() {
-        1.0 / (s.threads.max(1) as f64) * 50.0
-    } else {
-        0.05
-    }
+    if s.gpu.is_empty() { 1.0 / (s.threads.max(1) as f64) * 50.0 } else { 0.05 }
 }
 
 struct Shared {
@@ -386,12 +325,7 @@ struct Shared {
 
 /// Runs a job on `targets` (blocking). `status` is updated for a display; setting `cancel`
 /// stops the job. Returns a summary of what was written.
-pub fn run_job(
-    req: JobRequest,
-    targets: Vec<Target>,
-    status: Arc<Mutex<Status>>,
-    cancel: Arc<AtomicBool>,
-) -> Result<String, String> {
+pub fn run_job(req: JobRequest, targets: Vec<Target>, status: Arc<Mutex<Status>>, cancel: Arc<AtomicBool>) -> Result<String, String> {
     if targets.is_empty() {
         return Err("no clients selected".into());
     }
@@ -414,49 +348,25 @@ pub fn run_job(
     // Tiled still images: the tiles' layout (the margin lets the server denoise each tile).
     let layout = match (req.kind, req.tiles) {
         (JobKind::Still, Some(0)) | (JobKind::Animation { .. }, _) => None,
-        (JobKind::Still, t) => t
-            .or_else(|| rmb_core::io::image::auto_tile(req.width, req.height))
-            .map(|t| {
-                let denoise = req.scene.post.denoise && req.scene.post.denoise_blend > 0.0;
-                let margin = if denoise {
-                    rmb_core::render::denoise::TILE_MARGIN
-                } else {
-                    0
-                };
-                (
-                    t,
-                    margin,
-                    rmb_core::render::denoise::TileLayout::new(req.width, req.height, t, margin),
-                )
-            }),
+        (JobKind::Still, t) => t.or_else(|| rmb_core::io::image::auto_tile(req.width, req.height)).map(|t| {
+            let denoise = req.scene.post.denoise && req.scene.post.denoise_blend > 0.0;
+            let margin = if denoise { rmb_core::render::denoise::TILE_MARGIN } else { 0 };
+            (t, margin, rmb_core::render::denoise::TileLayout::new(req.width, req.height, t, margin))
+        }),
     };
     let units: Vec<Unit> = match req.kind {
-        JobKind::Still if layout.is_some() => {
-            (0..layout.as_ref().map_or(0, |l| l.2.tiles.len() as u32))
-                .map(|i| Unit::Tile { i })
-                .collect()
-        }
+        JobKind::Still if layout.is_some() => (0..layout.as_ref().map_or(0, |l| l.2.tiles.len() as u32)).map(|i| Unit::Tile { i }).collect(),
         JobKind::Animation { from, to } => (from..=to).map(|f| Unit::Frame { f }).collect(),
         JobKind::Still => {
             // About four pieces per client, so faster ones can take more.
             let n = req.samples.max(1);
             let per = n.div_ceil((targets.len() as u32 * 4).max(1)).max(1);
-            (0..n)
-                .step_by(per as usize)
-                .map(|start| Unit::Samples {
-                    start,
-                    count: per.min(n - start),
-                })
-                .collect()
+            (0..n).step_by(per as usize).map(|start| Unit::Samples { start, count: per.min(n - start) }).collect()
         }
     };
     let (frames_dir, from) = match (&req.output, req.kind) {
         (Output::Animation { path, format, .. }, JobKind::Animation { from, .. }) => {
-            let dir = if format.needs_ffmpeg() {
-                path.with_extension("frames")
-            } else {
-                path.clone()
-            };
+            let dir = if format.needs_ffmpeg() { path.with_extension("frames") } else { path.clone() };
             std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
             (Some(dir), from)
         }
@@ -466,93 +376,33 @@ pub fn run_job(
         Output::Animation { format, .. } => format.image_kind(),
         Output::Still { .. } => rmb_core::io::image::ImageKind::Png8,
     };
-    let spec = JobSpec {
-        job_id,
-        scene: prepared.scene.to_json(),
-        width: req.width,
-        height: req.height,
-        samples: req.samples,
-        kind: req.kind,
-        files: prepared.files.iter().map(|f| f.1.clone()).collect(),
-        frame_kind,
-        tiles: layout.as_ref().map(|l| [l.0, l.1]),
-    };
+    let spec = JobSpec { job_id, scene: prepared.scene.to_json(), width: req.width, height: req.height, samples: req.samples, kind: req.kind, files: prepared.files.iter().map(|f| f.1.clone()).collect(), frame_kind, tiles: layout.as_ref().map(|l| [l.0, l.1]) };
     let total = units.len();
     {
         let mut s = status.lock().map_err(|_| "status lock")?;
-        *s = Status {
-            clients: targets
-                .iter()
-                .map(|t| ClientStatus {
-                    name: t.name.clone(),
-                    specs: t.specs.clone(),
-                    state: "connecting".into(),
-                    ..Default::default()
-                })
-                .collect(),
-            done: 0,
-            total,
-            started: Some(Instant::now()),
-            phase: "Rendering".into(),
-            finished: false,
-            error: None,
-            samples: req.samples,
-            animation: matches!(req.kind, JobKind::Animation { .. }),
-        };
+        *s = Status { clients: targets.iter().map(|t| ClientStatus { name: t.name.clone(), specs: t.specs.clone(), state: "connecting".into(), ..Default::default() }).collect(), done: 0, total, started: Some(Instant::now()), phase: "Rendering".into(), finished: false, error: None, samples: req.samples, animation: matches!(req.kind, JobKind::Animation { .. }) };
     }
     let shared = Arc::new(Shared {
-        work: Mutex::new(Work {
-            queue: units.into(),
-            running: HashMap::new(),
-            done: HashSet::new(),
-            total,
-            speed: vec![None; targets.len()],
-            guess: targets.iter().map(|t| guess_time(&t.specs)).collect(),
-            samples: req.samples,
-        }),
+        work: Mutex::new(Work { queue: units.into(), running: HashMap::new(), done: HashSet::new(), total, speed: vec![None; targets.len()], guess: targets.iter().map(|t| guess_time(&t.specs)).collect(), samples: req.samples }),
         status: status.clone(),
-        still: (matches!(req.kind, JobKind::Still) && layout.is_none())
-            .then(|| Mutex::new(StillSum::new(req.width, req.height))),
+        still: (matches!(req.kind, JobKind::Still) && layout.is_none()).then(|| Mutex::new(StillSum::new(req.width, req.height))),
         tiled: layout.map(|(_, _, layout)| {
-            let exr = matches!(
-                req.output,
-                Output::Still {
-                    kind: rmb_core::io::image::ImageKind::Exr,
-                    ..
-                }
-            );
+            let exr = matches!(req.output, Output::Still { kind: rmb_core::io::image::ImageKind::Exr, .. });
             let denoise = req.scene.post.denoises().then(|| req.scene.post.clone());
-            Mutex::new(TiledStill {
-                img: HdrImage::blank(layout.width, layout.height, exr),
-                layout,
-                denoise,
-                outcome: None,
-            })
+            Mutex::new(TiledStill { img: HdrImage::blank(layout.width, layout.height, exr), layout, denoise, outcome: None })
         }),
         cancel: cancel.clone(),
         frames_dir: frames_dir.clone(),
         from,
         frame_ext: frame_kind.extension(),
     });
-    let files: Arc<HashMap<String, PathBuf>> = Arc::new(
-        prepared
-            .files
-            .iter()
-            .map(|(p, e)| (e.hash.clone(), p.clone()))
-            .collect(),
-    );
+    let files: Arc<HashMap<String, PathBuf>> = Arc::new(prepared.files.iter().map(|(p, e)| (e.hash.clone(), p.clone())).collect());
     let spec = Arc::new(spec);
     let handles: Vec<_> = targets
         .iter()
         .enumerate()
         .map(|(i, t)| {
-            let (shared, files, spec, key, t) = (
-                shared.clone(),
-                files.clone(),
-                spec.clone(),
-                req.key.clone(),
-                t.clone(),
-            );
+            let (shared, files, spec, key, t) = (shared.clone(), files.clone(), spec.clone(), req.key.clone(), t.clone());
             std::thread::spawn(move || client_thread(i, t, &shared, &spec, &files, key.as_deref()))
         })
         .collect();
@@ -577,11 +427,7 @@ pub fn run_job(
         let _ = h.join();
     }
     if cancel.load(Ordering::Relaxed) && !done_all {
-        let reason = if gave_up {
-            "no client could continue (see their states)"
-        } else {
-            "cancelled"
-        };
+        let reason = if gave_up { "no client could continue (see their states)" } else { "cancelled" };
         if let Ok(mut s) = status.lock() {
             s.error = Some(reason.into());
             s.finished = true;
@@ -602,15 +448,7 @@ pub fn run_job(
 /// Writes the movie or the still image after the last piece.
 fn finish(req: &JobRequest, shared: &Shared, set_phase: &impl Fn(&str)) -> Result<String, String> {
     match (&req.output, req.kind) {
-        (
-            Output::Animation {
-                path,
-                format,
-                ffmpeg,
-                keep_frames,
-            },
-            JobKind::Animation { from, to },
-        ) => {
+        (Output::Animation { path, format, ffmpeg, keep_frames }, JobKind::Animation { from, to }) => {
             let format = *format;
             let dir = shared.frames_dir.clone().ok_or("no frames folder")?;
             let n = to + 1 - from;
@@ -618,27 +456,13 @@ fn finish(req: &JobRequest, shared: &Shared, set_phase: &impl Fn(&str)) -> Resul
                 return Ok(format!("{} frames in {}", n, dir.display()));
             }
             set_phase("Encoding the movie");
-            let anim = req
-                .scene
-                .animation
-                .clone()
-                .ok_or("the scene has no animation")?;
+            let anim = req.scene.animation.clone().ok_or("the scene has no animation")?;
             let plan = rmb_core::animation::AnimationPlan::new(&anim)?;
             let audio = anim.audio_track(from, req.scene_dir.as_deref());
-            let mut sink = rmb_core::video::VideoSink::new(
-                path,
-                format,
-                req.width,
-                req.height,
-                plan.fps(),
-                ffmpeg,
-                audio.as_ref(),
-            )?;
+            let mut sink = rmb_core::video::VideoSink::new(path, format, req.width, req.height, plan.fps(), ffmpeg, audio.as_ref())?;
             for i in 0..n {
                 let file = dir.join(frame_name(i));
-                let img = image::open(&file)
-                    .map_err(|e| format!("{}: {e}", file.display()))?
-                    .to_rgba8();
+                let img = image::open(&file).map_err(|e| format!("{}: {e}", file.display()))?.to_rgba8();
                 sink.write_frame(i, img.as_raw())?;
             }
             sink.finish()?;
@@ -654,33 +478,16 @@ fn finish(req: &JobRequest, shared: &Shared, set_phase: &impl Fn(&str)) -> Resul
                     let mut t = t.lock().map_err(|_| "image lock")?;
                     let img = std::mem::take(&mut t.img);
                     rmb_core::io::image::save_render_ex(path, img, &req.scene, *kind, true)?;
-                    t.outcome
-                        .take()
-                        .unwrap_or(rmb_core::render::denoise::Outcome::Off)
+                    t.outcome.take().unwrap_or(rmb_core::render::denoise::Outcome::Off)
                 }
                 None => {
-                    let sum = shared
-                        .still
-                        .as_ref()
-                        .ok_or("no image")?
-                        .lock()
-                        .map_err(|_| "image lock")?;
+                    let sum = shared.still.as_ref().ok_or("no image")?.lock().map_err(|_| "image lock")?;
                     let img = sum.image(req.width, req.height);
                     rmb_core::io::image::save_render(path, img, &req.scene, *kind)?
                 }
             };
-            let note = if req.scene.post.denoise {
-                format!(", {}", outcome.describe())
-            } else {
-                String::new()
-            };
-            Ok(format!(
-                "{} ({} × {}, {} samples{note})",
-                path.display(),
-                req.width,
-                req.height,
-                req.samples
-            ))
+            let note = if req.scene.post.denoise { format!(", {}", outcome.describe()) } else { String::new() };
+            Ok(format!("{} ({} × {}, {} samples{note})", path.display(), req.width, req.height, req.samples))
         }
         _ => Err("the output does not match the job".into()),
     }
@@ -699,19 +506,10 @@ fn set_client(shared: &Shared, i: usize, f: impl FnOnce(&mut ClientStatus)) {
 }
 
 /// Talks to one client until the job is done; reconnects after errors (a restarted client).
-fn client_thread(
-    i: usize,
-    t: Target,
-    shared: &Shared,
-    spec: &JobSpec,
-    files: &HashMap<String, PathBuf>,
-    key: Option<&str>,
-) {
+fn client_thread(i: usize, t: Target, shared: &Shared, spec: &JobSpec, files: &HashMap<String, PathBuf>, key: Option<&str>) {
     let mut failures = 0;
     loop {
-        if shared.cancel.load(Ordering::Relaxed)
-            || shared.work.lock().map(|w| w.finished()).unwrap_or(true)
-        {
+        if shared.cancel.load(Ordering::Relaxed) || shared.work.lock().map(|w| w.finished()).unwrap_or(true) {
             set_client(shared, i, |c| {
                 c.state = "done".into();
                 c.unit = None;
@@ -770,15 +568,7 @@ fn retry<T>(r: std::io::Result<T>) -> Result<T, SessionError> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn session(
-    i: usize,
-    t: &Target,
-    shared: &Shared,
-    spec: &JobSpec,
-    files: &HashMap<String, PathBuf>,
-    key: Option<&str>,
-    current: &mut Option<Unit>,
-) -> Result<(), SessionError> {
+fn session(i: usize, t: &Target, shared: &Shared, spec: &JobSpec, files: &HashMap<String, PathBuf>, key: Option<&str>, current: &mut Option<Unit>) -> Result<(), SessionError> {
     set_client(shared, i, |c| c.state = "connecting".into());
     let mut s = retry(TcpStream::connect_timeout(&t.addr, Duration::from_secs(4)))?;
     let _ = s.set_nodelay(true);
@@ -786,20 +576,9 @@ fn session(
     retry(s.set_read_timeout(Some(Duration::from_secs(10))))?;
     let (m, _) = recv(&mut s).map_err(|_| Retry("busy or not answering".into()))?;
     retry(s.set_read_timeout(Some(Duration::from_secs(300))))?;
-    let Msg::Welcome {
-        version,
-        nonce,
-        key: needs_key,
-        ..
-    } = m
-    else {
-        return Err(Retry("unexpected message".into()));
-    };
+    let Msg::Welcome { version, nonce, key: needs_key, .. } = m else { return Err(Retry("unexpected message".into())) };
     if version != crate::version() {
-        return Err(Fatal(format!(
-            "version {version} (needs {})",
-            crate::version()
-        )));
+        return Err(Fatal(format!("version {version} (needs {})", crate::version())));
     }
     let auth = match (needs_key, key) {
         (true, Some(k)) => Some(crate::proto::auth(&nonce, k)),
@@ -807,15 +586,7 @@ fn session(
         _ => None,
     };
     let server = crate::host_name();
-    retry(send(
-        &mut s,
-        &Msg::Hello {
-            version: crate::version(),
-            server,
-            auth,
-        },
-        None,
-    ))?;
+    retry(send(&mut s, &Msg::Hello { version: crate::version(), server, auth }, None))?;
     match retry(recv(&mut s))?.0 {
         Msg::Accepted => {}
         Msg::Rejected { reason } => return Err(Fatal(format!("rejected: {reason}"))),
@@ -825,23 +596,12 @@ fn session(
     set_client(shared, i, |c| c.state = "sending files".into());
     retry(send(&mut s, &Msg::Job(Box::new(spec.clone())), None))?;
     let (m, _) = retry(recv(&mut s))?;
-    let Msg::Need { hashes } = m else {
-        return Err(Retry("unexpected message".into()));
-    };
+    let Msg::Need { hashes } = m else { return Err(Retry("unexpected message".into())) };
     for (k, h) in hashes.iter().enumerate() {
         let Some(path) = files.get(h) else { continue };
         let bytes = std::fs::read(path).map_err(|e| Fatal(format!("{}: {e}", path.display())))?;
-        retry(send(
-            &mut s,
-            &Msg::File {
-                hash: h.clone(),
-                bytes: bytes.len() as u64,
-            },
-            Some(&bytes),
-        ))?;
-        set_client(shared, i, |c| {
-            c.state = format!("sending files ({}/{})", k + 1, hashes.len())
-        });
+        retry(send(&mut s, &Msg::File { hash: h.clone(), bytes: bytes.len() as u64 }, Some(&bytes)))?;
+        set_client(shared, i, |c| c.state = format!("sending files ({}/{})", k + 1, hashes.len()));
     }
     retry(send(&mut s, &Msg::FilesDone, None))?;
     set_client(shared, i, |c| c.state = "ready".into());
@@ -866,15 +626,7 @@ fn session(
                             c.unit = Some(u);
                             c.fraction = 0.0;
                         });
-                        retry(send(
-                            &mut s,
-                            &Msg::Work {
-                                unit: u,
-                                done,
-                                total,
-                            },
-                            None,
-                        ))?;
+                        retry(send(&mut s, &Msg::Work { unit: u, done, total }, None))?;
                     }
                     None if finished => {
                         retry(send(&mut s, &Msg::Done, None))?;
@@ -898,11 +650,7 @@ fn session(
                             x.2 = fraction;
                         }
                     }
-                    (
-                        w.done.contains(&unit) || shared.cancel.load(Ordering::Relaxed),
-                        w.done.len(),
-                        w.total,
-                    )
+                    (w.done.contains(&unit) || shared.cancel.load(Ordering::Relaxed), w.done.len(), w.total)
                 };
                 set_client(shared, i, |c| c.fraction = fraction);
                 if cancelled {
@@ -951,36 +699,20 @@ fn store(i: usize, shared: &Shared, unit: Unit, blob: &[u8]) -> Result<(), Strin
         if w.done.contains(&unit) {
             return Ok(());
         }
-        w.running
-            .get(&unit)
-            .and_then(|ws| ws.iter().find(|x| x.0 == i).map(|x| x.1))
+        w.running.get(&unit).and_then(|ws| ws.iter().find(|x| x.0 == i).map(|x| x.1))
     };
     match unit {
         Unit::Frame { f } => {
             let dir = shared.frames_dir.as_ref().ok_or("no frames folder")?;
             let file = dir.join(format!("frame_{:05}.{}", f - shared.from, shared.frame_ext));
             let tmp = file.with_extension("part");
-            std::fs::write(&tmp, blob)
-                .and_then(|_| std::fs::rename(&tmp, &file))
-                .map_err(|e| format!("{}: {e}", file.display()))?;
+            std::fs::write(&tmp, blob).and_then(|_| std::fs::rename(&tmp, &file)).map_err(|e| format!("{}: {e}", file.display()))?;
         }
         Unit::Samples { count, .. } => {
-            shared
-                .still
-                .as_ref()
-                .ok_or("no image")?
-                .lock()
-                .map_err(|_| "image lock")?
-                .add(blob, count)?;
+            shared.still.as_ref().ok_or("no image")?.lock().map_err(|_| "image lock")?.add(blob, count)?;
         }
         Unit::Tile { i } => {
-            shared
-                .tiled
-                .as_ref()
-                .ok_or("no tiled image")?
-                .lock()
-                .map_err(|_| "image lock")?
-                .add(i, blob)?;
+            shared.tiled.as_ref().ok_or("no tiled image")?.lock().map_err(|_| "image lock")?.add(i, blob)?;
         }
     }
     let mut w = shared.work.lock().map_err(|_| "lock")?;
@@ -1010,15 +742,7 @@ mod tests {
     use super::*;
 
     fn work(clients: usize, units: usize) -> Work {
-        Work {
-            queue: (0..units).map(|f| Unit::Frame { f }).collect(),
-            running: HashMap::new(),
-            done: HashSet::new(),
-            total: units,
-            speed: vec![None; clients],
-            guess: vec![1.0; clients],
-            samples: 4,
-        }
+        Work { queue: (0..units).map(|f| Unit::Frame { f }).collect(), running: HashMap::new(), done: HashSet::new(), total: units, speed: vec![None; clients], guess: vec![1.0; clients], samples: 4 }
     }
 
     #[test]
@@ -1047,24 +771,11 @@ mod tests {
 
     #[test]
     fn sample_ranges_add_up_to_the_mean() {
-        let img = |v: f32| HdrImage {
-            width: 1,
-            height: 1,
-            color: vec![v; 3],
-            albedo: vec![v; 3],
-            normal: vec![0.0, 0.0, 1.0],
-            alpha: vec![1.0],
-            depth: vec![2.0],
-            denoised: None,
-        };
+        let img = |v: f32| HdrImage { width: 1, height: 1, color: vec![v; 3], albedo: vec![v; 3], normal: vec![0.0, 0.0, 1.0], alpha: vec![1.0], depth: vec![2.0], denoised: None };
         let mut s = StillSum::new(1, 1);
         s.add(&encode_hdr(&img(1.0)), 1).unwrap();
         s.add(&encode_hdr(&img(4.0)), 3).unwrap();
         let m = s.image(1, 1);
-        assert!(
-            (m.color[0] - 3.25).abs() < 1e-6
-                && (m.depth[0] - 2.0).abs() < 1e-6
-                && m.alpha[0] == 1.0
-        );
+        assert!((m.color[0] - 3.25).abs() < 1e-6 && (m.depth[0] - 2.0).abs() < 1e-6 && m.alpha[0] == 1.0);
     }
 }

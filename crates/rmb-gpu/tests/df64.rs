@@ -85,69 +85,24 @@ fn df64_matches_f64() {
         vals.push((ah as f64 + al as f64, bh as f64 + bl as f64));
         input.extend([ah, al, bh, bl]);
     }
-    let body: String = FUNCS
-        .iter()
-        .enumerate()
-        .map(|(k, f)| format!("    outp[i * {}u + {k}u] = {f};\n", FUNCS.len()))
-        .collect();
+    let body: String = FUNCS.iter().enumerate().map(|(k, f)| format!("    outp[i * {}u + {k}u] = {f};\n", FUNCS.len())).collect();
     let src = format!(
         "{}\n@group(0) @binding(0) var<storage, read> inp: array<vec4<f32>>;\n@group(0) @binding(1) var<storage, read_write> outp: array<vec2<f32>>;\n@group(0) @binding(2) var<storage, read> one: array<f32>;\n\
          @compute @workgroup_size(64)\nfn main(@builtin(global_invocation_id) g: vec3<u32>) {{\n    dd_one = one[0];\n    let i = g.x;\n    if (i >= arrayLength(&inp)) {{\n        return;\n    }}\n    let a = dd(inp[i].x, inp[i].y);\n    let b = dd(inp[i].z, inp[i].w);\n{body}}}\n",
         rmb_gpu::codegen::DF64
     );
     let device = &ctx.device;
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("df64 test"),
-        source: wgpu::ShaderSource::Wgsl(src.into()),
-    });
-    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-        label: None,
-        layout: None,
-        module: &module,
-        entry_point: Some("main"),
-        compilation_options: Default::default(),
-        cache: None,
-    });
-    let inp = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: None,
-        contents: bytemuck::cast_slice(&input),
-        usage: wgpu::BufferUsages::STORAGE,
-    });
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("df64 test"), source: wgpu::ShaderSource::Wgsl(src.into()) });
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: None, layout: None, module: &module, entry_point: Some("main"), compilation_options: Default::default(), cache: None });
+    let inp = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&input), usage: wgpu::BufferUsages::STORAGE });
     let out_size = (n * FUNCS.len() * 8) as u64;
-    let outp = device.create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: out_size,
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-        mapped_at_creation: false,
-    });
-    let one = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: None,
-        contents: bytemuck::cast_slice(&[1.0f32]),
-        usage: wgpu::BufferUsages::STORAGE,
-    });
-    let staging = device.create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: out_size,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
+    let outp = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: out_size, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false });
+    let one = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&[1.0f32]), usage: wgpu::BufferUsages::STORAGE });
+    let staging = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: out_size, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
     let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &pipeline.get_bind_group_layout(0),
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: inp.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: outp.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: one.as_entire_binding(),
-            },
-        ],
+        entries: &[wgpu::BindGroupEntry { binding: 0, resource: inp.as_entire_binding() }, wgpu::BindGroupEntry { binding: 1, resource: outp.as_entire_binding() }, wgpu::BindGroupEntry { binding: 2, resource: one.as_entire_binding() }],
     });
     let mut enc = device.create_command_encoder(&Default::default());
     {

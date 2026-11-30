@@ -139,13 +139,7 @@ pub fn strikes(s: &Storm) -> Vec<Strike> {
     match s.mode {
         StrikeMode::Fixed => {
             let a = s.direction.to_radians();
-            vec![Strike {
-                seed: s.variant as i32,
-                x: a.cos() * s.distance,
-                y: a.sin() * s.distance,
-                age: s.stage.clamp(0.0, 1.0) * DURATION,
-                bolt: true,
-            }]
+            vec![Strike { seed: s.variant as i32, x: a.cos() * s.distance, y: a.sin() * s.distance, age: s.stage.clamp(0.0, 1.0) * DURATION, bolt: true }]
         }
         StrikeMode::Random => {
             if s.rate <= 0.0 {
@@ -164,16 +158,9 @@ pub fn strikes(s: &Storm) -> Vec<Strike> {
                     continue;
                 }
                 let ang = hash(seed, k32, 1) * std::f64::consts::TAU;
-                let dist = s.distance_min
-                    + (s.distance_max - s.distance_min).max(0.0) * hash(seed, k32, 2).sqrt();
+                let dist = s.distance_min + (s.distance_max - s.distance_min).max(0.0) * hash(seed, k32, 2).sqrt();
                 let bolt = hash(seed, k32, 3) >= s.cloud_flashes.clamp(0.0, 1.0);
-                out.push(Strike {
-                    seed: (hash(seed, k32, 4) * 1e6) as i32,
-                    x: ang.cos() * dist,
-                    y: ang.sin() * dist,
-                    age,
-                    bolt,
-                });
+                out.push(Strike { seed: (hash(seed, k32, 4) * 1e6) as i32, x: ang.cos() * dist, y: ang.sin() * dist, age, bolt });
                 if out.len() == MAX_STRIKES {
                     break;
                 }
@@ -194,11 +181,7 @@ pub fn envelope(seed: i32, age: f64) -> (f64, f64) {
     let mut main = 0.0;
     let mut first = 0.0;
     for i in 0..strokes {
-        let b = if i == 0 {
-            1.0
-        } else {
-            0.45 + 0.45 * hash(seed, 101, i)
-        };
+        let b = if i == 0 { 1.0 } else { 0.45 + 0.45 * hash(seed, 101, i) };
         if age >= t {
             let v = b * (-(age - t) / 0.03).exp();
             main += v;
@@ -232,14 +215,7 @@ fn jagged(seed: i32, salt: i32, a: V3, b: V3, levels: u32, rough: f64) -> Vec<V3
         for (i, w) in pts.windows(2).enumerate() {
             let (p, q) = (w[0], w[1]);
             let len = (q - p).length();
-            let h = |k: i32| {
-                hash(
-                    seed,
-                    salt.wrapping_mul(1000).wrapping_add(level as i32 * 97 + k),
-                    i as i32,
-                ) * 2.0
-                    - 1.0
-            };
+            let h = |k: i32| hash(seed, salt.wrapping_mul(1000).wrapping_add(level as i32 * 97 + k), i as i32) * 2.0 - 1.0;
             // Mostly sideways: the channel zigzags, it does not bunch up along itself.
             let off = v3(h(0), h(1), h(2) * 0.3) * (len * rough);
             next.push(p);
@@ -256,25 +232,12 @@ pub fn bolt(s: &Storm, strike: &Strike, top: f64) -> Vec<Segment> {
     let seed = strike.seed;
     let height = (top - s.ground).max(0.1);
     // The channel leans a little: it starts somewhat away from where it lands.
-    let lean = v3(
-        hash(seed, 1, 0) * 2.0 - 1.0,
-        hash(seed, 1, 1) * 2.0 - 1.0,
-        0.0,
-    ) * (height * 0.25);
+    let lean = v3(hash(seed, 1, 0) * 2.0 - 1.0, hash(seed, 1, 1) * 2.0 - 1.0, 0.0) * (height * 0.25);
     let a = v3(strike.x, strike.y, top) + lean;
     let b = v3(strike.x, strike.y, s.ground);
     let r = s.width.max(1e-4) * 0.5;
     let main = jagged(seed, 0, a, b, 6, 0.28);
-    let mut segs: Vec<Segment> = main
-        .windows(2)
-        .map(|w| Segment {
-            a: w[0],
-            b: w[1],
-            r,
-            w: 1.0,
-            branch: false,
-        })
-        .collect();
+    let mut segs: Vec<Segment> = main.windows(2).map(|w| Segment { a: w[0], b: w[1], r, w: 1.0, branch: false }).collect();
     let count = (s.branches.clamp(0.0, 1.0) * 10.0).round() as i32;
     for k in 0..count {
         if segs.len() + 16 > MAX_SEGMENTS {
@@ -293,13 +256,7 @@ pub fn bolt(s: &Storm, strike: &Strike, top: f64) -> Vec<Segment> {
         for (j, w) in pts.windows(2).enumerate() {
             // Thinner and dimmer toward the tip.
             let f = 1.0 - j as f64 / n as f64;
-            segs.push(Segment {
-                a: w[0],
-                b: w[1],
-                r: r * (0.35 + 0.3 * f),
-                w: 0.25 + 0.35 * f,
-                branch: true,
-            });
+            segs.push(Segment { a: w[0], b: w[1], r: r * (0.35 + 0.3 * f), w: 0.25 + 0.35 * f, branch: true });
         }
     }
     segs
@@ -346,27 +303,12 @@ impl StormFrame {
             return None;
         }
         let c = &scene.sky.clouds;
-        let (top, thick) = if c.enabled {
-            (c.base, c.thickness.max(0.1))
-        } else {
-            (s.top, 1.0)
-        };
+        let (top, thick) = if c.enabled { (c.base, c.thickness.max(0.1)) } else { (s.top, 1.0) };
         // The cloud base curves down with the planet (clouds::height).
-        let curve = if c.enabled && c.planet_radius > 0.0 {
-            0.5 / c.planet_radius
-        } else {
-            0.0
-        };
+        let curve = if c.enabled && c.planet_radius > 0.0 { 0.5 / c.planet_radius } else { 0.0 };
         let origin = V3::from_array(s.origin);
         let color = s.color.map(|v| v as f64 * s.brightness.max(0.0));
-        let mut f = StormFrame {
-            chunks: Vec::new(),
-            color,
-            split: top - origin.z,
-            halo_width: s.width.max(1e-4) * HALO_WIDTHS,
-            cloud_lights: Vec::new(),
-            scene_light: None,
-        };
+        let mut f = StormFrame { chunks: Vec::new(), color, split: top - origin.z, halo_width: s.width.max(1e-4) * HALO_WIDTHS, cloud_lights: Vec::new(), scene_light: None };
         let mut best = 0.0;
         for st in strikes(s) {
             let (main, branch) = envelope(st.seed, st.age);
@@ -376,51 +318,22 @@ impl StormFrame {
             let glow = |k: f64| color.map(|v| v * main * k);
             let top = top - curve * (st.x * st.x + st.y * st.y);
             if st.bolt {
-                let segs: Vec<Segment> = bolt(s, &st, top)
-                    .iter()
-                    .map(|g| Segment {
-                        a: g.a - origin,
-                        b: g.b - origin,
-                        ..*g
-                    })
-                    .collect();
-                let lit: Vec<Segment> = segs
-                    .iter()
-                    .map(|g| Segment {
-                        w: g.w * if g.branch { branch } else { main },
-                        ..*g
-                    })
-                    .collect();
+                let segs: Vec<Segment> = bolt(s, &st, top).iter().map(|g| Segment { a: g.a - origin, b: g.b - origin, ..*g }).collect();
+                let lit: Vec<Segment> = segs.iter().map(|g| Segment { w: g.w * if g.branch { branch } else { main }, ..*g }).collect();
                 for part in lit.chunks(CHUNK) {
-                    let center = part.iter().fold(V3::ZERO, |acc, g| acc + g.a + g.b)
-                        * (0.5 / part.len() as f64);
-                    let radius = part
-                        .iter()
-                        .map(|g| (g.a - center).length().max((g.b - center).length()))
-                        .fold(0.0, f64::max)
-                        + f.halo_width * 4.0;
-                    f.chunks.push(Chunk {
-                        center,
-                        radius,
-                        split: top - origin.z,
-                        segs: part.to_vec(),
-                    });
+                    let center = part.iter().fold(V3::ZERO, |acc, g| acc + g.a + g.b) * (0.5 / part.len() as f64);
+                    let radius = part.iter().map(|g| (g.a - center).length().max((g.b - center).length())).fold(0.0, f64::max) + f.halo_width * 4.0;
+                    f.chunks.push(Chunk { center, radius, split: top - origin.z, segs: part.to_vec() });
                 }
                 let (a, b) = (segs[0].a, v3(st.x, st.y, s.ground) - origin);
-                f.cloud_lights.push(CloudLight {
-                    pos: a + v3(0.0, 0.0, thick * 0.3),
-                    color: glow(CLOUD_K),
-                });
+                f.cloud_lights.push(CloudLight { pos: a + v3(0.0, 0.0, thick * 0.3), color: glow(CLOUD_K) });
                 if main > best {
                     best = main;
                     f.scene_light = Some((a, b, glow(SCENE_K * s.scene_light.max(0.0))));
                 }
             } else {
                 let p = v3(st.x, st.y, top + thick * 0.5) - origin;
-                f.cloud_lights.push(CloudLight {
-                    pos: p,
-                    color: glow(CLOUD_K * 1.5),
-                });
+                f.cloud_lights.push(CloudLight { pos: p, color: glow(CLOUD_K * 1.5) });
                 if main > best {
                     best = main;
                     // Diffused by the clouds: weaker than a bolt.
@@ -436,17 +349,7 @@ impl StormFrame {
     /// Diffuse light of the flashing clouds on the scene (added to the ambient colors by
     /// `sky::sync_sun`): the brightest light inside the clouds × [`FILL_K`].
     pub fn fill(&self) -> [f64; 3] {
-        let best = self
-            .cloud_lights
-            .iter()
-            .map(|l| l.color)
-            .fold([0.0; 3], |a, c| {
-                if c[0] + c[1] + c[2] > a[0] + a[1] + a[2] {
-                    c
-                } else {
-                    a
-                }
-            });
+        let best = self.cloud_lights.iter().map(|l| l.color).fold([0.0; 3], |a, c| if c[0] + c[1] + c[2] > a[0] + a[1] + a[2] { c } else { a });
         best.map(|c| c * FILL_K)
     }
 }
@@ -459,11 +362,7 @@ fn ray_segment(o: V3, d: V3, t_end: f64, a: V3, b: V3) -> (f64, f64) {
     let (dd, de, ee) = (d.dot(d), d.dot(e), e.dot(e));
     let (dw, ew) = (d.dot(w), e.dot(w));
     let den = dd * ee - de * de;
-    let mut s = if den > 1e-12 {
-        ((de * ew - ee * dw) / den).clamp(0.0, t_end)
-    } else {
-        0.0
-    };
+    let mut s = if den > 1e-12 { ((de * ew - ee * dw) / den).clamp(0.0, t_end) } else { 0.0 };
     let mut u = ((de * s + ew) / ee.max(1e-12)).clamp(0.0, 1.0);
     // Re-project once after clamping the segment parameter.
     s = ((e.dot(d) * u - dw) / dd.max(1e-12)).clamp(0.0, t_end);
@@ -516,10 +415,7 @@ mod tests {
     use super::*;
 
     fn storm() -> Storm {
-        Storm {
-            enabled: true,
-            ..Storm::default()
-        }
+        Storm { enabled: true, ..Storm::default() }
     }
 
     #[test]
@@ -539,11 +435,7 @@ mod tests {
             t += 0.05;
         }
         // About 12 per minute over 10 minutes.
-        assert!(
-            (100..=140).contains(&started.len()),
-            "{} strikes",
-            started.len()
-        );
+        assert!((100..=140).contains(&started.len()), "{} strikes", started.len());
     }
 
     #[test]
@@ -572,13 +464,7 @@ mod tests {
     #[test]
     fn bolts_run_from_the_clouds_to_the_ground() {
         let s = storm();
-        let st = Strike {
-            seed: 3,
-            x: 10.0,
-            y: -4.0,
-            age: 0.0,
-            bolt: true,
-        };
+        let st = Strike { seed: 3, x: 10.0, y: -4.0, age: 0.0, bolt: true };
         let segs = bolt(&s, &st, 6.0);
         assert!(segs.len() <= MAX_SEGMENTS && segs.len() > 64);
         let main: Vec<_> = segs.iter().filter(|g| !g.branch).collect();
@@ -588,24 +474,14 @@ mod tests {
         for w in main.windows(2) {
             assert!((w[0].b - w[1].a).length() < 1e-12, "connected");
         }
-        assert!(
-            segs.iter()
-                .filter(|g| g.branch)
-                .all(|g| g.r < s.width * 0.5 && g.w < 1.0)
-        );
+        assert!(segs.iter().filter(|g| g.branch).all(|g| g.r < s.width * 0.5 && g.w < 1.0));
     }
 
     #[test]
     fn a_fixed_bolt_glows_where_it_stands() {
         let mut scene = crate::Scene::default();
         scene.background.mode = crate::scene::BackgroundMode::Sky;
-        scene.sky.storm = Storm {
-            enabled: true,
-            mode: StrikeMode::Fixed,
-            direction: 0.0,
-            distance: 20.0,
-            ..Storm::default()
-        };
+        scene.sky.storm = Storm { enabled: true, mode: StrikeMode::Fixed, direction: 0.0, distance: 20.0, ..Storm::default() };
         let f = StormFrame::for_scene(&scene).expect("a bolt");
         assert!(f.scene_light.is_some());
         let o = v3(0.0, 0.0, 0.0);
@@ -619,9 +495,6 @@ mod tests {
         assert_eq!(miss_above, [0.0; 3]);
         // Behind a surface nearer than the bolt: nothing.
         let (hidden, hidden_above) = glow(&f, o, toward.normalize(), 5.0, 0.001);
-        assert!(
-            hidden[2] + hidden_above[2]
-                < (b[2] + glow(&f, o, toward.normalize(), 1e9, 0.001).1[2]) * 0.01
-        );
+        assert!(hidden[2] + hidden_above[2] < (b[2] + glow(&f, o, toward.normalize(), 1e9, 0.001).1[2]) * 0.01);
     }
 }

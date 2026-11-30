@@ -31,16 +31,7 @@ pub enum VideoFormat {
 }
 
 impl VideoFormat {
-    pub const ALL: [VideoFormat; 8] = [
-        VideoFormat::Mp4,
-        VideoFormat::Hevc,
-        VideoFormat::ProRes,
-        VideoFormat::WebM,
-        VideoFormat::Gif,
-        VideoFormat::PngSequence,
-        VideoFormat::Png16Sequence,
-        VideoFormat::ExrSequence,
-    ];
+    pub const ALL: [VideoFormat; 8] = [VideoFormat::Mp4, VideoFormat::Hevc, VideoFormat::ProRes, VideoFormat::WebM, VideoFormat::Gif, VideoFormat::PngSequence, VideoFormat::Png16Sequence, VideoFormat::ExrSequence];
 
     pub fn needs_ffmpeg(self) -> bool {
         !self.is_images()
@@ -48,10 +39,7 @@ impl VideoFormat {
 
     /// A folder of numbered images (no movie file).
     pub fn is_images(self) -> bool {
-        matches!(
-            self,
-            VideoFormat::PngSequence | VideoFormat::Png16Sequence | VideoFormat::ExrSequence
-        )
+        matches!(self, VideoFormat::PngSequence | VideoFormat::Png16Sequence | VideoFormat::ExrSequence)
     }
 
     /// The image kind of the frames: 16-bit PNG and EXR need the frames before the 8-bit
@@ -85,9 +73,7 @@ impl VideoFormat {
     /// File extension (none: a folder of images).
     pub fn extension(self) -> Option<&'static str> {
         match self {
-            VideoFormat::PngSequence | VideoFormat::Png16Sequence | VideoFormat::ExrSequence => {
-                None
-            }
+            VideoFormat::PngSequence | VideoFormat::Png16Sequence | VideoFormat::ExrSequence => None,
             VideoFormat::Mp4 | VideoFormat::Hevc => Some("mp4"),
             VideoFormat::ProRes => Some("mov"),
             VideoFormat::WebM => Some("webm"),
@@ -97,12 +83,7 @@ impl VideoFormat {
 
     /// The format a path's extension asks for (MP4 means H.264).
     pub fn from_path(p: &Path) -> VideoFormat {
-        match p
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.to_lowercase())
-            .as_deref()
-        {
+        match p.extension().and_then(|e| e.to_str()).map(|e| e.to_lowercase()).as_deref() {
             Some("mp4" | "m4v") => VideoFormat::Mp4,
             Some("mov") => VideoFormat::ProRes,
             Some("webm") => VideoFormat::WebM,
@@ -113,40 +94,10 @@ impl VideoFormat {
 
     fn codec_args(self) -> &'static [&'static str] {
         match self {
-            VideoFormat::Mp4 => &[
-                "-c:v",
-                "libx264",
-                "-preset",
-                "slow",
-                "-crf",
-                "16",
-                "-pix_fmt",
-                "yuv420p",
-                "-movflags",
-                "+faststart",
-            ],
-            VideoFormat::Hevc => &[
-                "-c:v", "libx265", "-preset", "slow", "-crf", "18", "-pix_fmt", "yuv420p",
-                "-tag:v", "hvc1",
-            ],
-            VideoFormat::ProRes => &[
-                "-c:v",
-                "prores_ks",
-                "-profile:v",
-                "3",
-                "-pix_fmt",
-                "yuv422p10le",
-            ],
-            VideoFormat::WebM => &[
-                "-c:v",
-                "libvpx-vp9",
-                "-b:v",
-                "0",
-                "-crf",
-                "20",
-                "-pix_fmt",
-                "yuv420p",
-            ],
+            VideoFormat::Mp4 => &["-c:v", "libx264", "-preset", "slow", "-crf", "16", "-pix_fmt", "yuv420p", "-movflags", "+faststart"],
+            VideoFormat::Hevc => &["-c:v", "libx265", "-preset", "slow", "-crf", "18", "-pix_fmt", "yuv420p", "-tag:v", "hvc1"],
+            VideoFormat::ProRes => &["-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le"],
+            VideoFormat::WebM => &["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "20", "-pix_fmt", "yuv420p"],
             _ => &[],
         }
     }
@@ -182,20 +133,12 @@ pub fn ffmpeg_program(configured: Option<&Path>) -> PathBuf {
     if let Some(p) = configured.filter(|p| !p.as_os_str().is_empty()) {
         return p.to_path_buf();
     }
-    let exe = if cfg!(windows) {
-        "ffmpeg.exe"
-    } else {
-        "ffmpeg"
-    };
-    let beside = std::env::current_exe()
-        .ok()
-        .and_then(|e| e.parent().map(|d| d.join(exe)))
-        .filter(|p| p.is_file());
+    let exe = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+    let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(exe))).filter(|p| p.is_file());
     if let Some(p) = beside {
         return p;
     }
-    let on_path = std::env::var_os("PATH")
-        .is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(exe).is_file()));
+    let on_path = std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(exe).is_file()));
     if !on_path {
         for d in ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"] {
             let p = Path::new(d).join(exe);
@@ -213,23 +156,11 @@ pub fn ffmpeg_available(program: &Path) -> bool {
     use std::sync::{Mutex, OnceLock};
     static CHECKED: OnceLock<Mutex<HashMap<PathBuf, bool>>> = OnceLock::new();
     let checked = CHECKED.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some(ok) = checked
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(program)
-    {
+    if let Some(ok) = checked.lock().unwrap_or_else(|e| e.into_inner()).get(program) {
         return *ok;
     }
-    let ok = Command::new(program)
-        .arg("-version")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success());
-    checked
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(program.to_path_buf(), ok);
+    let ok = Command::new(program).arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+    checked.lock().unwrap_or_else(|e| e.into_inner()).insert(program.to_path_buf(), ok);
     ok
 }
 
@@ -252,60 +183,24 @@ impl Frame {
 }
 
 pub enum VideoSink {
-    Png {
-        dir: PathBuf,
-        w: u32,
-        h: u32,
-        kind: crate::io::image::ImageKind,
-    },
-    Ffmpeg {
-        child: Child,
-        stdin: Option<ChildStdin>,
-        frame_bytes: usize,
-    },
+    Png { dir: PathBuf, w: u32, h: u32, kind: crate::io::image::ImageKind },
+    Ffmpeg { child: Child, stdin: Option<ChildStdin>, frame_bytes: usize },
 }
 
 impl VideoSink {
     /// Opens the output: a folder for PNG images, else a movie file written by `ffmpeg`, with
     /// `audio` as its sound track if the format carries one (the movie keeps its length; the
     /// sound is cut at its end).
-    pub fn new(
-        path: &Path,
-        format: VideoFormat,
-        w: u32,
-        h: u32,
-        fps: f64,
-        ffmpeg: &Path,
-        audio: Option<&AudioTrack>,
-    ) -> Result<VideoSink, String> {
+    pub fn new(path: &Path, format: VideoFormat, w: u32, h: u32, fps: f64, ffmpeg: &Path, audio: Option<&AudioTrack>) -> Result<VideoSink, String> {
         if format.is_images() {
             std::fs::create_dir_all(path).map_err(|e| format!("{}: {e}", path.display()))?;
-            return Ok(VideoSink::Png {
-                dir: path.to_path_buf(),
-                w,
-                h,
-                kind: format.image_kind(),
-            });
+            return Ok(VideoSink::Png { dir: path.to_path_buf(), w, h, kind: format.image_kind() });
         }
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
         let mut cmd = Command::new(ffmpeg);
-        cmd.args([
-            "-y",
-            "-loglevel",
-            "error",
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "rgba",
-            "-s",
-            &format!("{w}x{h}"),
-            "-r",
-            &format!("{fps}"),
-            "-i",
-            "-",
-        ]);
+        cmd.args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &format!("{w}x{h}"), "-r", &format!("{fps}"), "-i", "-"]);
         let audio = audio.filter(|_| format.has_audio());
         if let Some(a) = audio {
             if !a.path.is_file() {
@@ -319,12 +214,7 @@ impl VideoSink {
         }
         if format == VideoFormat::Gif {
             // One palette for the whole animation, with light dithering.
-            cmd.args([
-                "-vf",
-                "split[a][b];[a]palettegen=stats_mode=full[p];[b][p]paletteuse=dither=sierra2_4a",
-                "-loop",
-                "0",
-            ]);
+            cmd.args(["-vf", "split[a][b];[a]palettegen=stats_mode=full[p];[b][p]paletteuse=dither=sierra2_4a", "-loop", "0"]);
         } else {
             // The 4:2:0 codecs need even sizes.
             cmd.args(["-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"]);
@@ -339,18 +229,10 @@ impl VideoSink {
             cmd.arg("-shortest");
         }
         cmd.arg(path);
-        cmd.stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped());
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| format!("could not start ffmpeg ({}): {e}", ffmpeg.display()))?;
+        cmd.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
+        let mut child = cmd.spawn().map_err(|e| format!("could not start ffmpeg ({}): {e}", ffmpeg.display()))?;
         let stdin = child.stdin.take();
-        Ok(VideoSink::Ffmpeg {
-            child,
-            stdin,
-            frame_bytes: (w * h * 4) as usize,
-        })
+        Ok(VideoSink::Ffmpeg { child, stdin, frame_bytes: (w * h * 4) as usize })
     }
 
     /// Adds frame `index` in any form (16-bit PNG and EXR sequences need `Frame::Hdr`; an
@@ -368,24 +250,12 @@ impl VideoSink {
     /// Adds frame `index` (RGBA, 8 bits per channel).
     pub fn write_frame(&mut self, index: usize, rgba: &[u8]) -> Result<(), String> {
         match self {
-            VideoSink::Png { dir, w, h, .. } => crate::io::image::write_png(
-                &dir.join(format!("frame_{index:05}.png")),
-                *w,
-                *h,
-                rgba,
-                None,
-            ),
-            VideoSink::Ffmpeg {
-                stdin, frame_bytes, ..
-            } => {
+            VideoSink::Png { dir, w, h, .. } => crate::io::image::write_png(&dir.join(format!("frame_{index:05}.png")), *w, *h, rgba, None),
+            VideoSink::Ffmpeg { stdin, frame_bytes, .. } => {
                 if rgba.len() != *frame_bytes {
                     return Err("frame size does not match the movie".into());
                 }
-                stdin
-                    .as_mut()
-                    .ok_or("ffmpeg has closed")?
-                    .write_all(rgba)
-                    .map_err(|e| format!("ffmpeg stopped taking frames: {e}"))
+                stdin.as_mut().ok_or("ffmpeg has closed")?.write_all(rgba).map_err(|e| format!("ffmpeg stopped taking frames: {e}"))
             }
         }
     }
@@ -397,14 +267,7 @@ impl VideoSink {
             VideoSink::Ffmpeg { child, stdin, .. } => {
                 drop(stdin);
                 let out = child.wait_with_output().map_err(|e| e.to_string())?;
-                if out.status.success() {
-                    Ok(())
-                } else {
-                    Err(format!(
-                        "ffmpeg failed: {}",
-                        String::from_utf8_lossy(&out.stderr).trim()
-                    ))
-                }
+                if out.status.success() { Ok(()) } else { Err(format!("ffmpeg failed: {}", String::from_utf8_lossy(&out.stderr).trim())) }
             }
         }
     }
@@ -417,16 +280,7 @@ mod tests {
     #[test]
     fn png_sequence_writes_numbered_files() {
         let dir = std::env::temp_dir().join(format!("rmb-seq-{}", std::process::id()));
-        let mut sink = VideoSink::new(
-            &dir,
-            VideoFormat::PngSequence,
-            2,
-            2,
-            25.0,
-            Path::new("ffmpeg"),
-            None,
-        )
-        .unwrap();
+        let mut sink = VideoSink::new(&dir, VideoFormat::PngSequence, 2, 2, 25.0, Path::new("ffmpeg"), None).unwrap();
         for i in 0..3 {
             sink.write_frame(i, &[128u8; 16]).unwrap();
         }
@@ -443,18 +297,12 @@ mod tests {
             return;
         }
         for format in [VideoFormat::Mp4, VideoFormat::Gif] {
-            let path = std::env::temp_dir().join(format!(
-                "rmb-movie-{}.{}",
-                std::process::id(),
-                format.extension().unwrap()
-            ));
+            let path = std::env::temp_dir().join(format!("rmb-movie-{}.{}", std::process::id(), format.extension().unwrap()));
             // Odd size: padded for H.264.
             let (w, h) = (33u32, 17u32);
             let mut sink = VideoSink::new(&path, format, w, h, 24.0, &ffmpeg, None).unwrap();
             for i in 0..5 {
-                let rgba: Vec<u8> = (0..w * h)
-                    .flat_map(|p| [(p * 7 + i * 40) as u8, 90, 200, 255])
-                    .collect();
+                let rgba: Vec<u8> = (0..w * h).flat_map(|p| [(p * 7 + i * 40) as u8, 90, 200, 255]).collect();
                 sink.write_frame(i as usize, &rgba).unwrap();
             }
             sink.finish().unwrap();
@@ -473,90 +321,33 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rmb-audio-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let wav = dir.join("tone.wav");
-        let ok = Command::new(&ffmpeg)
-            .args([
-                "-y",
-                "-loglevel",
-                "error",
-                "-f",
-                "lavfi",
-                "-i",
-                "sine=frequency=440:duration=3",
-            ])
-            .arg(&wav)
-            .status()
-            .unwrap();
+        let ok = Command::new(&ffmpeg).args(["-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=3"]).arg(&wav).status().unwrap();
         assert!(ok.success());
         let probe = ffmpeg.with_file_name("ffprobe");
         // Sound shorter than the movie (starts 2.5 s into a 3 s tone), and a sound that starts late.
         for (format, start) in [(VideoFormat::Mp4, 2.5), (VideoFormat::WebM, -0.5)] {
             let path = dir.join(format!("movie.{}", format.extension().unwrap()));
             let (w, h) = (32u32, 16u32);
-            let track = AudioTrack {
-                path: wav.clone(),
-                start_s: start,
-            };
-            let mut sink =
-                VideoSink::new(&path, format, w, h, 24.0, &ffmpeg, Some(&track)).unwrap();
+            let track = AudioTrack { path: wav.clone(), start_s: start };
+            let mut sink = VideoSink::new(&path, format, w, h, 24.0, &ffmpeg, Some(&track)).unwrap();
             for i in 0..24 {
-                let rgba: Vec<u8> = (0..w * h)
-                    .flat_map(|p| [(p * 7 + i * 10) as u8, 90, 200, 255])
-                    .collect();
+                let rgba: Vec<u8> = (0..w * h).flat_map(|p| [(p * 7 + i * 10) as u8, 90, 200, 255]).collect();
                 sink.write_frame(i as usize, &rgba).unwrap();
             }
             sink.finish().unwrap();
-            let Ok(out) = Command::new(&probe)
-                .args([
-                    "-v",
-                    "error",
-                    "-show_entries",
-                    "stream=codec_type",
-                    "-of",
-                    "csv=p=0",
-                ])
-                .arg(&path)
-                .output()
-            else {
+            let Ok(out) = Command::new(&probe).args(["-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0"]).arg(&path).output() else {
                 eprintln!("no ffprobe, stream check skipped");
                 continue;
             };
             let streams = String::from_utf8_lossy(&out.stdout);
-            assert!(
-                streams.contains("video") && streams.contains("audio"),
-                "{format:?}: {streams}"
-            );
+            assert!(streams.contains("video") && streams.contains("audio"), "{format:?}: {streams}");
             // The movie keeps the length of its 24 frames.
-            let out = Command::new(&probe)
-                .args([
-                    "-v",
-                    "error",
-                    "-show_entries",
-                    "format=duration",
-                    "-of",
-                    "csv=p=0",
-                ])
-                .arg(&path)
-                .output()
-                .unwrap();
+            let out = Command::new(&probe).args(["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"]).arg(&path).output().unwrap();
             let secs: f64 = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap();
             assert!((secs - 1.0).abs() < 0.1, "{format:?}: {secs} s");
         }
-        let missing = AudioTrack {
-            path: dir.join("missing.wav"),
-            start_s: 0.0,
-        };
-        assert!(
-            VideoSink::new(
-                &dir.join("x.mp4"),
-                VideoFormat::Mp4,
-                8,
-                8,
-                24.0,
-                &ffmpeg,
-                Some(&missing)
-            )
-            .is_err()
-        );
+        let missing = AudioTrack { path: dir.join("missing.wav"), start_s: 0.0 };
+        assert!(VideoSink::new(&dir.join("x.mp4"), VideoFormat::Mp4, 8, 8, 24.0, &ffmpeg, Some(&missing)).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

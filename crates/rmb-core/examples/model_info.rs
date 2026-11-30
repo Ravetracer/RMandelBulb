@@ -29,15 +29,9 @@ fn main() {
         );
     }
     let images = mesh::nearby_images(std::path::Path::new(&path));
-    println!(
-        "{} images near the model; automatic assignment:",
-        images.len()
-    );
+    println!("{} images near the model; automatic assignment:", images.len());
     for o in mesh::auto_assign(&path, &m.materials, &images) {
-        println!(
-            "  {:30} color {:?} bump '{}' spec '{}'",
-            o.name, o.texture, o.bump, o.specular
-        );
+        println!("  {:30} color {:?} bump '{}' spec '{}'", o.name, o.texture, o.bump, o.specular);
     }
     let t = std::time::Instant::now();
     let v = mesh::bake(

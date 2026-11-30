@@ -21,13 +21,7 @@ pub struct Prepared {
 }
 
 fn absolute(p: &Path) -> PathBuf {
-    std::fs::canonicalize(p).unwrap_or_else(|_| {
-        if p.is_absolute() {
-            p.to_path_buf()
-        } else {
-            std::env::current_dir().unwrap_or_default().join(p)
-        }
-    })
+    std::fs::canonicalize(p).unwrap_or_else(|_| if p.is_absolute() { p.to_path_buf() } else { std::env::current_dir().unwrap_or_default().join(p) })
 }
 
 /// Hashes of files by path, size and modification time (large models are hashed once).
@@ -35,16 +29,8 @@ fn hash_file(p: &Path) -> Result<(u64, String), String> {
     type Hashes = HashMap<(PathBuf, u64, SystemTime), String>;
     static CACHE: Mutex<Option<Hashes>> = Mutex::new(None);
     let meta = std::fs::metadata(p).map_err(|e| format!("{}: {e}", p.display()))?;
-    let key = (
-        p.to_path_buf(),
-        meta.len(),
-        meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
-    );
-    if let Some(h) = CACHE
-        .lock()
-        .ok()
-        .and_then(|c| c.as_ref().and_then(|m| m.get(&key).cloned()))
-    {
+    let key = (p.to_path_buf(), meta.len(), meta.modified().unwrap_or(SystemTime::UNIX_EPOCH));
+    if let Some(h) = CACHE.lock().ok().and_then(|c| c.as_ref().and_then(|m| m.get(&key).cloned())) {
         return Ok((meta.len(), h));
     }
     let bytes = std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?;
@@ -102,15 +88,7 @@ pub fn prepare(scene: &Scene) -> Result<Prepared, String> {
             continue;
         }
         let (size, hash) = hash_file(&p)?;
-        files.push((
-            p.clone(),
-            FileEntry {
-                path: p.to_string_lossy().into_owned(),
-                size,
-                hash,
-                map,
-            },
-        ));
+        files.push((p.clone(), FileEntry { path: p.to_string_lossy().into_owned(), size, hash, map }));
     }
     Ok(Prepared { scene, files })
 }
@@ -122,11 +100,7 @@ pub fn mirror(root: &Path, server_path: &str) -> PathBuf {
     for part in Path::new(&unified).components() {
         match part {
             Component::Normal(s) => out.push(s.to_string_lossy().replace(':', "")),
-            Component::Prefix(p) => out.push(
-                p.as_os_str()
-                    .to_string_lossy()
-                    .replace([':', '\\', '/', '?', '.'], ""),
-            ),
+            Component::Prefix(p) => out.push(p.as_os_str().to_string_lossy().replace([':', '\\', '/', '?', '.'], "")),
             _ => {}
         }
     }
@@ -146,11 +120,7 @@ impl Cache {
     }
 
     fn blob(&self, hash: &str) -> PathBuf {
-        self.root.join("files").join(
-            hash.chars()
-                .filter(|c| c.is_ascii_hexdigit())
-                .collect::<String>(),
-        )
+        self.root.join("files").join(hash.chars().filter(|c| c.is_ascii_hexdigit()).collect::<String>())
     }
 
     pub fn has(&self, hash: &str) -> bool {
@@ -165,9 +135,7 @@ impl Cache {
         let p = self.blob(hash);
         std::fs::create_dir_all(p.parent().unwrap_or(&self.root)).map_err(|e| e.to_string())?;
         let tmp = p.with_extension("part");
-        std::fs::write(&tmp, bytes)
-            .and_then(|_| std::fs::rename(&tmp, &p))
-            .map_err(|e| format!("{}: {e}", p.display()))
+        std::fs::write(&tmp, bytes).and_then(|_| std::fs::rename(&tmp, &p)).map_err(|e| format!("{}: {e}", p.display()))
     }
 
     /// Folder of a job (recreated server paths, maps).
@@ -189,10 +157,7 @@ impl Cache {
         std::fs::create_dir_all(&maps).map_err(|e| e.to_string())?;
         for f in files {
             let target = if f.map {
-                let name = Path::new(&f.path.replace('\\', "/"))
-                    .file_name()
-                    .map(|n| n.to_os_string())
-                    .unwrap_or_default();
+                let name = Path::new(&f.path.replace('\\', "/")).file_name().map(|n| n.to_os_string()).unwrap_or_default();
                 maps.join(name)
             } else {
                 mirror(&dir.join("root"), &f.path)
@@ -213,9 +178,7 @@ impl Cache {
     pub fn rewrite(&self, job: u64, scene: &mut Scene) {
         let root = self.job_dir(job).join("root");
         rmb_core::files::visit(scene, &mut |kind, name| {
-            let absolute = name.starts_with('/')
-                || name.starts_with('\\')
-                || name.as_bytes().get(1) == Some(&b':');
+            let absolute = name.starts_with('/') || name.starts_with('\\') || name.as_bytes().get(1) == Some(&b':');
             let rewrite = match kind {
                 FileRef::Model | FileRef::Image => absolute,
                 // Relative names find their file next to the recreated model.
@@ -235,18 +198,9 @@ mod tests {
     #[test]
     fn mirrored_paths_stay_below_the_root() {
         let root = Path::new("/cache/job");
-        assert_eq!(
-            mirror(root, "/home/a/ship.obj"),
-            Path::new("/cache/job/home/a/ship.obj")
-        );
-        assert_eq!(
-            mirror(root, "C:\\Models\\ship.obj"),
-            Path::new("/cache/job/C/Models/ship.obj")
-        );
-        assert_eq!(
-            mirror(root, "/a/../../etc/passwd"),
-            Path::new("/cache/job/a/etc/passwd")
-        );
+        assert_eq!(mirror(root, "/home/a/ship.obj"), Path::new("/cache/job/home/a/ship.obj"));
+        assert_eq!(mirror(root, "C:\\Models\\ship.obj"), Path::new("/cache/job/C/Models/ship.obj"));
+        assert_eq!(mirror(root, "/a/../../etc/passwd"), Path::new("/cache/job/a/etc/passwd"));
     }
 
     #[test]
@@ -263,23 +217,13 @@ mod tests {
         let cache = Cache::new(Some(dir.join("cache")));
         let (path, entry) = &p.files[0];
         assert!(!cache.has(&entry.hash));
-        cache
-            .store(&entry.hash, &std::fs::read(path).unwrap())
-            .unwrap();
+        cache.store(&entry.hash, &std::fs::read(path).unwrap()).unwrap();
         assert!(cache.store(&entry.hash, b"other").is_err());
         cache.materialize(7, std::slice::from_ref(entry)).unwrap();
         let mut s = p.scene.clone();
         cache.rewrite(7, &mut s);
-        assert!(
-            Path::new(&s.background.image).is_file(),
-            "{}",
-            s.background.image
-        );
-        assert!(
-            s.background
-                .image
-                .starts_with(&*cache.root.to_string_lossy())
-        );
+        assert!(Path::new(&s.background.image).is_file(), "{}", s.background.image);
+        assert!(s.background.image.starts_with(&*cache.root.to_string_lossy()));
         std::fs::remove_dir_all(&dir).ok();
     }
 }

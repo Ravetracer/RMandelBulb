@@ -80,17 +80,7 @@ fn blur(l: &Level, horizontal: bool) -> Vec<[f32; 3]> {
         for (x, o) in row.iter_mut().enumerate() {
             let mut s = [0.0f32; 3];
             for (t, w) in W.iter().enumerate() {
-                let (sx, sy) = if horizontal {
-                    (
-                        (x as i64 + t as i64 - 2).clamp(0, l.w as i64 - 1) as usize,
-                        y,
-                    )
-                } else {
-                    (
-                        x,
-                        (y as i64 + t as i64 - 2).clamp(0, l.h as i64 - 1) as usize,
-                    )
-                };
+                let (sx, sy) = if horizontal { ((x as i64 + t as i64 - 2).clamp(0, l.w as i64 - 1) as usize, y) } else { (x, (y as i64 + t as i64 - 2).clamp(0, l.h as i64 - 1) as usize) };
                 let c = l.px[sy * l.w + sx];
                 for k in 0..3 {
                     s[k] += c[k] * w;
@@ -144,19 +134,8 @@ pub fn streak_params(length: f64, lw: u32) -> (f32, f32) {
 fn sample_zero(l: &Level, fx: f32, fy: f32) -> [f32; 3] {
     let (x0, y0) = (fx.floor(), fy.floor());
     let (tx, ty) = (fx - x0, fy - y0);
-    let p = |x: f32, y: f32| {
-        if x < 0.0 || y < 0.0 || x >= l.w as f32 || y >= l.h as f32 {
-            [0.0; 3]
-        } else {
-            l.px[y as usize * l.w + x as usize]
-        }
-    };
-    let (a, b, c, d) = (
-        p(x0, y0),
-        p(x0 + 1.0, y0),
-        p(x0, y0 + 1.0),
-        p(x0 + 1.0, y0 + 1.0),
-    );
+    let p = |x: f32, y: f32| if x < 0.0 || y < 0.0 || x >= l.w as f32 || y >= l.h as f32 { [0.0; 3] } else { l.px[y as usize * l.w + x as usize] };
+    let (a, b, c, d) = (p(x0, y0), p(x0 + 1.0, y0), p(x0, y0 + 1.0), p(x0 + 1.0, y0 + 1.0));
     std::array::from_fn(|k| {
         let top = a[k] + (b[k] - a[k]) * tx;
         let bottom = c[k] + (d[k] - c[k]) * tx;
@@ -206,14 +185,7 @@ fn bright_level(color: &[f32], w: usize, h: usize, exposure: f32, threshold: f32
         .collect();
     let (lw, lh) = level_sizes(w as u32, h as u32)[0];
     let (lw, lh) = (lw as usize, lh as usize);
-    Level {
-        w: lw,
-        h: lh,
-        px: (0..lw * lh)
-            .into_par_iter()
-            .map(|i| block_mean(&bright, w, h, i % lw, i / lw, 4))
-            .collect(),
-    }
+    Level { w: lw, h: lh, px: (0..lw * lh).into_par_iter().map(|i| block_mean(&bright, w, h, i % lw, i / lw, 4)).collect() }
 }
 
 /// The streaks of `post` on the first pyramid level (None when they are off).
@@ -221,21 +193,11 @@ fn streaks(color: &[f32], w: usize, h: usize, post: &Post) -> Option<Level> {
     if post.streak <= 0.0 {
         return None;
     }
-    let src = bright_level(
-        color,
-        w,
-        h,
-        2f32.powf(post.exposure as f32),
-        post.streak_threshold as f32,
-    );
+    let src = bright_level(color, w, h, 2f32.powf(post.exposure as f32), post.streak_threshold as f32);
     let (step0, a) = streak_params(post.streak_length, src.w as u32);
     let mut acc = vec![[0.0f32; 3]; src.w * src.h];
     for dir in streak_dirs(post.streak_angle, post.streak_count) {
-        let mut l = Level {
-            w: src.w,
-            h: src.h,
-            px: src.px.clone(),
-        };
+        let mut l = Level { w: src.w, h: src.h, px: src.px.clone() };
         for p in 0..3 {
             l.px = streak_pass(&l, dir, step0 * 4f32.powi(p), a);
         }
@@ -245,11 +207,7 @@ fn streaks(color: &[f32], w: usize, h: usize, post: &Post) -> Option<Level> {
             }
         }
     }
-    Some(Level {
-        w: src.w,
-        h: src.h,
-        px: acc,
-    })
+    Some(Level { w: src.w, h: src.h, px: acc })
 }
 
 /// Adds the bloom and the streaks of `post` to `color` (RGB per pixel, `w` × `h`). Nothing
@@ -260,68 +218,48 @@ pub fn apply(color: &mut [f32], w: u32, h: u32, post: &Post) {
     }
     let (w, h) = (w as usize, h as usize);
     let streak = streaks(color, w, h, post);
-    let bloom = if post.bloom > 0.0 {
-        bloom_levels(color, w, h, post)
-    } else {
-        Vec::new()
-    };
+    let bloom = if post.bloom > 0.0 { bloom_levels(color, w, h, post) } else { Vec::new() };
     let weights = level_weights(post.bloom_size, bloom.len());
     let strength = post.bloom as f32;
     let tint = post.streak_tint.map(|t| t * post.streak as f32);
-    color
-        .par_chunks_mut(w * 3)
-        .enumerate()
-        .for_each(|(y, row)| {
-            let v = (y as f32 + 0.5) / h as f32;
-            for x in 0..w {
-                let u = (x as f32 + 0.5) / w as f32;
-                let mut s = [0.0f32; 3];
-                for (l, wt) in bloom.iter().zip(&weights) {
-                    let c = sample(l, u, v);
-                    for k in 0..3 {
-                        s[k] += c[k] * wt * strength;
-                    }
-                }
-                if let Some(l) = &streak {
-                    let c = sample(l, u, v);
-                    for k in 0..3 {
-                        s[k] += c[k] * tint[k];
-                    }
-                }
+    color.par_chunks_mut(w * 3).enumerate().for_each(|(y, row)| {
+        let v = (y as f32 + 0.5) / h as f32;
+        for x in 0..w {
+            let u = (x as f32 + 0.5) / w as f32;
+            let mut s = [0.0f32; 3];
+            for (l, wt) in bloom.iter().zip(&weights) {
+                let c = sample(l, u, v);
                 for k in 0..3 {
-                    row[x * 3 + k] += s[k];
+                    s[k] += c[k] * wt * strength;
                 }
             }
-        });
+            if let Some(l) = &streak {
+                let c = sample(l, u, v);
+                for k in 0..3 {
+                    s[k] += c[k] * tint[k];
+                }
+            }
+            for k in 0..3 {
+                row[x * 3 + k] += s[k];
+            }
+        }
+    });
 }
 
 /// The blurred bloom pyramid of `color`.
 fn bloom_levels(color: &[f32], w: usize, h: usize, post: &Post) -> Vec<Level> {
-    let first = bright_level(
-        color,
-        w,
-        h,
-        2f32.powf(post.exposure as f32),
-        post.bloom_threshold as f32,
-    );
+    let first = bright_level(color, w, h, 2f32.powf(post.exposure as f32), post.bloom_threshold as f32);
     let sizes = level_sizes(w as u32, h as u32);
     let mut levels: Vec<Level> = vec![first];
     for &(lw, lh) in &sizes[1..] {
         let (lw, lh) = (lw as usize, lh as usize);
         let p = &levels[levels.len() - 1];
-        let px: Vec<[f32; 3]> = (0..lw * lh)
-            .into_par_iter()
-            .map(|i| block_mean(&p.px, p.w, p.h, i % lw, i / lw, 2))
-            .collect();
+        let px: Vec<[f32; 3]> = (0..lw * lh).into_par_iter().map(|i| block_mean(&p.px, p.w, p.h, i % lw, i / lw, 2)).collect();
         levels.push(Level { w: lw, h: lh, px });
     }
     // Downsampling uses the levels before blurring; then blur each.
     for l in &mut levels {
-        let t = Level {
-            w: l.w,
-            h: l.h,
-            px: blur(l, true),
-        };
+        let t = Level { w: l.w, h: l.h, px: blur(l, true) };
         l.px = blur(&t, false);
     }
     levels
@@ -340,12 +278,7 @@ mod tests {
             img[at(32, 24) + k] = 50.0;
             img[at(5, 5) + k] = 0.5;
         }
-        let post = Post {
-            bloom: 1.0,
-            bloom_threshold: 1.0,
-            bloom_size: 0.6,
-            ..Post::default()
-        };
+        let post = Post { bloom: 1.0, bloom_threshold: 1.0, bloom_size: 0.6, ..Post::default() };
         let before = img.clone();
         apply(&mut img, w, h, &post);
         // Light around the bright dot, falling off; the dim one (below the threshold) only gets
@@ -356,10 +289,7 @@ mod tests {
         let mut off = before.clone();
         apply(&mut off, w, h, &Post::default());
         assert_eq!(off, before);
-        assert_eq!(
-            level_sizes(64, 48),
-            vec![(16, 12), (8, 6), (4, 3), (2, 2), (1, 1)]
-        );
+        assert_eq!(level_sizes(64, 48), vec![(16, 12), (8, 6), (4, 3), (2, 2), (1, 1)]);
     }
 
     #[test]
@@ -374,14 +304,7 @@ mod tests {
                 }
             }
         }
-        let post = Post {
-            streak: 1.0,
-            streak_threshold: 1.0,
-            streak_length: 0.4,
-            streak_count: 1,
-            streak_tint: [1.0; 3],
-            ..Post::default()
-        };
+        let post = Post { streak: 1.0, streak_threshold: 1.0, streak_length: 0.4, streak_count: 1, streak_tint: [1.0; 3], ..Post::default() };
         apply(&mut img, w, h, &post);
         // Light along the horizontal line on both sides, far more than above or below.
         let (right, left, up) = (img[at(90, 32)], img[at(38, 32)], img[at(64, 10)]);

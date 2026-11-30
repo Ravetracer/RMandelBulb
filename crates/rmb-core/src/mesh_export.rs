@@ -82,18 +82,7 @@ pub struct MeshSettings {
 
 impl Default for MeshSettings {
     fn default() -> Self {
-        MeshSettings {
-            min: v3(-1.5, -1.5, -1.5),
-            max: v3(1.5, 1.5, 1.5),
-            resolution: 256,
-            thickness: 0.5,
-            colors: true,
-            refine: true,
-            y_up: false,
-            format: MeshFormat::Ply,
-            min_piece: 0.0,
-            reduce: 100.0,
-        }
+        MeshSettings { min: v3(-1.5, -1.5, -1.5), max: v3(1.5, 1.5, 1.5), resolution: 256, thickness: 0.5, colors: true, refine: true, y_up: false, format: MeshFormat::Ply, min_piece: 0.0, reduce: 100.0 }
     }
 }
 
@@ -107,16 +96,8 @@ pub struct Grid {
 
 impl Grid {
     pub fn new(s: &MeshSettings) -> Grid {
-        let lo = v3(
-            s.min.x.min(s.max.x),
-            s.min.y.min(s.max.y),
-            s.min.z.min(s.max.z),
-        );
-        let hi = v3(
-            s.min.x.max(s.max.x),
-            s.min.y.max(s.max.y),
-            s.min.z.max(s.max.z),
-        );
+        let lo = v3(s.min.x.min(s.max.x), s.min.y.min(s.max.y), s.min.z.min(s.max.z));
+        let hi = v3(s.min.x.max(s.max.x), s.min.y.max(s.max.y), s.min.z.max(s.max.z));
         let ext = hi - lo;
         let longest = ext.x.max(ext.y).max(ext.z).max(1e-300);
         let step = longest / s.resolution.clamp(4, 4096) as f64;
@@ -124,11 +105,7 @@ impl Grid {
         let n = [count(ext.x), count(ext.y), count(ext.z)];
         // Centered in the box.
         let used = v3((n[0] - 1) as f64, (n[1] - 1) as f64, (n[2] - 1) as f64) * step;
-        Grid {
-            origin: lo + (ext - used) * 0.5,
-            step,
-            n,
-        }
+        Grid { origin: lo + (ext - used) * 0.5, step, n }
     }
 
     pub fn samples(&self) -> u64 {
@@ -175,12 +152,7 @@ pub struct Mesh {
 
 /// Builds the mesh of `field` on `grid`; the surface lies where the distance equals `iso`.
 /// `progress` gets the share done (0..1) and returns false to cancel (error "cancelled").
-pub fn surface_nets(
-    field: &mut dyn Field,
-    grid: &Grid,
-    iso: f32,
-    progress: &mut dyn FnMut(f32) -> bool,
-) -> Result<Mesh, String> {
+pub fn surface_nets(field: &mut dyn Field, grid: &Grid, iso: f32, progress: &mut dyn FnMut(f32) -> bool) -> Result<Mesh, String> {
     let [nx, ny, nz] = grid.n;
     // Padded grid: one empty sample around the box, so every surface is closed.
     let (px, py) = (nx + 2, ny + 2);
@@ -192,19 +164,18 @@ pub fn surface_nets(
     let mut cells_prev = vec![u32::MAX; cx * cy];
     let mut cells_cur = vec![u32::MAX; cx * cy];
     let mut mesh = Mesh::default();
-    let fill =
-        |field: &mut dyn Field, raw: &mut [f32], out: &mut [f32], z: usize| -> Result<(), String> {
-            // Padded slice z (1..=nz) holds grid slice z - 1.
-            field.slice(grid, z - 1, raw)?;
-            for y in 0..ny {
-                for x in 0..nx {
-                    // Not a number (a formula failing) counts as empty space.
-                    let v = raw[y * nx + x];
-                    out[(y + 1) * px + x + 1] = if v.is_nan() { f32::INFINITY } else { v - iso };
-                }
+    let fill = |field: &mut dyn Field, raw: &mut [f32], out: &mut [f32], z: usize| -> Result<(), String> {
+        // Padded slice z (1..=nz) holds grid slice z - 1.
+        field.slice(grid, z - 1, raw)?;
+        for y in 0..ny {
+            for x in 0..nx {
+                // Not a number (a formula failing) counts as empty space.
+                let v = raw[y * nx + x];
+                out[(y + 1) * px + x + 1] = if v.is_nan() { f32::INFINITY } else { v - iso };
             }
-            Ok(())
-        };
+        }
+        Ok(())
+    };
     // Planes 0 and nz + 1 of the padded grid are empty; cell layer k (0..=nz) lies between
     // planes k (prev) and k + 1 (cur).
     fill(field, &mut raw, &mut cur, 1)?;
@@ -238,42 +209,21 @@ pub fn surface_nets(
                     continue;
                 }
                 // Mean of the points where the edges cross the surface.
-                const EDGES: [(usize, usize); 12] = [
-                    (0, 1),
-                    (2, 3),
-                    (4, 5),
-                    (6, 7),
-                    (0, 2),
-                    (1, 3),
-                    (4, 6),
-                    (5, 7),
-                    (0, 4),
-                    (1, 5),
-                    (2, 6),
-                    (3, 7),
-                ];
-                let corner =
-                    |i: usize| v3((i & 1) as f64, ((i >> 1) & 1) as f64, ((i >> 2) & 1) as f64);
+                const EDGES: [(usize, usize); 12] = [(0, 1), (2, 3), (4, 5), (6, 7), (0, 2), (1, 3), (4, 6), (5, 7), (0, 4), (1, 5), (2, 6), (3, 7)];
+                let corner = |i: usize| v3((i & 1) as f64, ((i >> 1) & 1) as f64, ((i >> 2) & 1) as f64);
                 let (mut sum, mut n) = (V3::ZERO, 0.0);
                 for (a, b) in EDGES {
                     let (va, vb) = (c[a], c[b]);
                     if (va < 0.0) != (vb < 0.0) {
                         // Against the empty padding the crossing lies on the box face.
-                        let t = if va.is_finite() && vb.is_finite() {
-                            (va / (va - vb)) as f64
-                        } else if va.is_finite() {
-                            0.0
-                        } else {
-                            1.0
-                        };
+                        let t = if va.is_finite() && vb.is_finite() { (va / (va - vb)) as f64 } else if va.is_finite() { 0.0 } else { 1.0 };
                         sum += corner(a) + (corner(b) - corner(a)) * t.clamp(0.0, 1.0);
                         n += 1.0;
                     }
                 }
                 let local = sum * (1.0 / n);
                 // Padded sample (x, y, k) is grid sample (x - 1, y - 1, k - 1).
-                let p = grid.origin
-                    + (v3(x as f64, y as f64, k as f64) + local - v3(1.0, 1.0, 1.0)) * grid.step;
+                let p = grid.origin + (v3(x as f64, y as f64, k as f64) + local - v3(1.0, 1.0, 1.0)) * grid.step;
                 cells_cur[y * cx + x] = mesh.positions.len() as u32;
                 mesh.positions.push([p.x as f32, p.y as f32, p.z as f32]);
             }
@@ -308,16 +258,7 @@ pub fn surface_nets(
                 if inner && (a < 0.0) != (b < 0.0) {
                     let cell = |cx_: usize, cy_: usize| cells_cur[cy_ * cx + cx_];
                     // Counter-clockwise seen from +z when the inside is below.
-                    quad(
-                        [
-                            cell(x - 1, y - 1),
-                            cell(x, y - 1),
-                            cell(x, y),
-                            cell(x - 1, y),
-                        ],
-                        b < 0.0,
-                        &mut mesh,
-                    );
+                    quad([cell(x - 1, y - 1), cell(x, y - 1), cell(x, y), cell(x - 1, y)], b < 0.0, &mut mesh);
                 }
                 if k == 0 {
                     continue;
@@ -326,30 +267,12 @@ pub fn surface_nets(
                 let bx = at(&prev, x + 1, y);
                 if y >= 1 && (a < 0.0) != (bx < 0.0) {
                     // Cells (x, y - 1..y, layers k - 1..k); counter-clockwise seen from +x.
-                    quad(
-                        [
-                            lo[(y - 1) * cx + x],
-                            lo[y * cx + x],
-                            hi[y * cx + x],
-                            hi[(y - 1) * cx + x],
-                        ],
-                        bx < 0.0,
-                        &mut mesh,
-                    );
+                    quad([lo[(y - 1) * cx + x], lo[y * cx + x], hi[y * cx + x], hi[(y - 1) * cx + x]], bx < 0.0, &mut mesh);
                 }
                 let by = at(&prev, x, y + 1);
                 if x >= 1 && (a < 0.0) != (by < 0.0) {
                     // Cells (x - 1..x, y, layers k - 1..k); counter-clockwise seen from +y.
-                    quad(
-                        [
-                            lo[y * cx + x - 1],
-                            hi[y * cx + x - 1],
-                            hi[y * cx + x],
-                            lo[y * cx + x],
-                        ],
-                        by < 0.0,
-                        &mut mesh,
-                    );
+                    quad([lo[y * cx + x - 1], hi[y * cx + x - 1], hi[y * cx + x], lo[y * cx + x]], by < 0.0, &mut mesh);
                 }
             }
         }
@@ -386,11 +309,7 @@ pub fn remove_small_pieces(mesh: &mut Mesh, min_share: f64) -> (usize, usize) {
         }
     }
     let mut count: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
-    let roots: Vec<u32> = mesh
-        .triangles
-        .iter()
-        .map(|t| root(&mut parent, t[0]))
-        .collect();
+    let roots: Vec<u32> = mesh.triangles.iter().map(|t| root(&mut parent, t[0])).collect();
     for r in &roots {
         *count.entry(*r).or_insert(0) += 1;
     }
@@ -400,13 +319,7 @@ pub fn remove_small_pieces(mesh: &mut Mesh, min_share: f64) -> (usize, usize) {
         return (0, 0);
     }
     let before = mesh.triangles.len();
-    let keep: Vec<[u32; 3]> = mesh
-        .triangles
-        .iter()
-        .zip(&roots)
-        .filter(|(_, r)| count[r] >= min)
-        .map(|(t, _)| *t)
-        .collect();
+    let keep: Vec<[u32; 3]> = mesh.triangles.iter().zip(&roots).filter(|(_, r)| count[r] >= min).map(|(t, _)| *t).collect();
     // Only the vertices still used, renumbered.
     let mut map = vec![u32::MAX; mesh.positions.len()];
     let mut positions = Vec::new();
@@ -453,11 +366,7 @@ pub fn vertex_normals(mesh: &Mesh) -> Vec<[f32; 3]> {
     acc.iter()
         .map(|n| {
             let l = n.length();
-            if l > 0.0 {
-                [(n.x / l) as f32, (n.y / l) as f32, (n.z / l) as f32]
-            } else {
-                [0.0, 0.0, 1.0]
-            }
+            if l > 0.0 { [(n.x / l) as f32, (n.y / l) as f32, (n.z / l) as f32] } else { [0.0, 0.0, 1.0] }
         })
         .collect()
 }
@@ -466,39 +375,31 @@ pub fn vertex_normals(mesh: &Mesh) -> Vec<[f32; 3]> {
 /// of the grid's crossings). Moves at most half a cell, so the mesh cannot fold.
 pub fn refine(mesh: &mut Mesh, prog: &Program, grid: &Grid, iso: f64) {
     let h = grid.step;
-    mesh.positions
-        .par_iter_mut()
-        .zip(mesh.normals.par_iter())
-        .for_each_init(
-            || prog.evaluator(),
-            |ev, (pos, n)| {
-                let start = v3(pos[0] as f64, pos[1] as f64, pos[2] as f64);
-                let n = v3(n[0] as f64, n[1] as f64, n[2] as f64);
-                let mut p = start;
-                for _ in 0..3 {
-                    let d = ev.de(p, h * 0.5) - iso;
-                    if !d.is_finite() {
-                        break;
-                    }
-                    // Inside the estimate is 0: step outward by what is left.
-                    p = p - n * d.clamp(-0.5 * h, 0.5 * h);
+    mesh.positions.par_iter_mut().zip(mesh.normals.par_iter()).for_each_init(
+        || prog.evaluator(),
+        |ev, (pos, n)| {
+            let start = v3(pos[0] as f64, pos[1] as f64, pos[2] as f64);
+            let n = v3(n[0] as f64, n[1] as f64, n[2] as f64);
+            let mut p = start;
+            for _ in 0..3 {
+                let d = ev.de(p, h * 0.5) - iso;
+                if !d.is_finite() {
+                    break;
                 }
-                let off = p - start;
-                let p = if off.length() > 0.5 * h {
-                    start + off * (0.5 * h / off.length())
-                } else {
-                    p
-                };
-                *pos = [p.x as f32, p.y as f32, p.z as f32];
-            },
-        );
+                // Inside the estimate is 0: step outward by what is left.
+                p = p - n * d.clamp(-0.5 * h, 0.5 * h);
+            }
+            let off = p - start;
+            let p = if off.length() > 0.5 * h { start + off * (0.5 * h / off.length()) } else { p };
+            *pos = [p.x as f32, p.y as f32, p.z as f32];
+        },
+    );
 }
 
 /// Vertex colors from the scene's coloring (sRGB).
 pub fn vertex_colors(mesh: &Mesh, scene: &Scene, prog: &Program) -> Vec<[u8; 3]> {
     let sc = crate::render::shading_scene(scene);
-    let shader =
-        crate::render::cpu::Shader::new(&sc, prog, scene.width.max(1), scene.height.max(1));
+    let shader = crate::render::cpu::Shader::new(&sc, prog, scene.width.max(1), scene.height.max(1));
     let display = scene.post.display_space;
     mesh.positions
         .par_iter()
@@ -506,17 +407,9 @@ pub fn vertex_colors(mesh: &Mesh, scene: &Scene, prog: &Program) -> Vec<[u8; 3]>
         .map_init(
             || prog.evaluator(),
             |ev, (p, n)| {
-                let c = shader.surface_base(
-                    ev,
-                    v3(p[0] as f64, p[1] as f64, p[2] as f64),
-                    v3(n[0] as f64, n[1] as f64, n[2] as f64),
-                );
+                let c = shader.surface_base(ev, v3(p[0] as f64, p[1] as f64, p[2] as f64), v3(n[0] as f64, n[1] as f64, n[2] as f64));
                 c.map(|v| {
-                    let v = if display {
-                        v
-                    } else {
-                        crate::render::srgb_encode(v)
-                    };
+                    let v = if display { v } else { crate::render::srgb_encode(v) };
                     (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
                 })
             },
@@ -540,11 +433,7 @@ pub fn fit_bounds(scene: &Scene) -> Option<(V3, V3)> {
     let mut r = 2.0;
     while r <= 64.0 {
         let step = 2.0 * r / N as f64;
-        let grid = Grid {
-            origin: v3(-r, -r, -r),
-            step,
-            n: [N + 1; 3],
-        };
+        let grid = Grid { origin: v3(-r, -r, -r), step, n: [N + 1; 3] };
         let found: Vec<Option<(V3, V3)>> = (0..=N)
             .into_par_iter()
             .map_init(
@@ -564,13 +453,9 @@ pub fn fit_bounds(scene: &Scene) -> Option<(V3, V3)> {
                 },
             )
             .collect();
-        let b = found
-            .into_iter()
-            .flatten()
-            .reduce(|a, b| (vmin(a.0, b.0), vmax(a.1, b.1)));
+        let b = found.into_iter().flatten().reduce(|a, b| (vmin(a.0, b.0), vmax(a.1, b.1)));
         if let Some((lo, hi)) = b {
-            let touches = [lo.x, lo.y, lo.z].iter().any(|v| *v <= -r + step * 0.5)
-                || [hi.x, hi.y, hi.z].iter().any(|v| *v >= r - step * 0.5);
+            let touches = [lo.x, lo.y, lo.z].iter().any(|v| *v <= -r + step * 0.5) || [hi.x, hi.y, hi.z].iter().any(|v| *v >= r - step * 0.5);
             if !touches || r >= 64.0 {
                 let pad = v3(step, step, step);
                 return Some((lo - pad, hi + pad));
@@ -584,13 +469,7 @@ pub fn fit_bounds(scene: &Scene) -> Option<(V3, V3)> {
 /// Exports the scene's surface to `path` (format from the settings). `progress` gets the share
 /// done and returns false to cancel. Returns the vertex and triangle counts and the number of
 /// loose pieces removed.
-pub fn export(
-    scene: &Scene,
-    settings: &MeshSettings,
-    field: Option<&mut dyn Field>,
-    path: &std::path::Path,
-    progress: &mut dyn FnMut(f32) -> bool,
-) -> Result<(usize, usize, usize), String> {
+pub fn export(scene: &Scene, settings: &MeshSettings, field: Option<&mut dyn Field>, path: &std::path::Path, progress: &mut dyn FnMut(f32) -> bool) -> Result<(usize, usize, usize), String> {
     let driven = crate::animation::still_scene(scene);
     let scene = driven.as_ref().unwrap_or(scene);
     let prog = Program::for_scene(scene);
@@ -603,10 +482,7 @@ pub fn export(
     };
     // The grid takes most of the time; refinement and colors the rest.
     let reduce = settings.reduce > 0.0 && settings.reduce < 100.0;
-    let extra = (settings.refine as u32
-        + (settings.colors && settings.format != MeshFormat::Stl) as u32) as f32
-        * 0.1
-        + if reduce { 0.3 } else { 0.0 };
+    let extra = (settings.refine as u32 + (settings.colors && settings.format != MeshFormat::Stl) as u32) as f32 * 0.1 + if reduce { 0.3 } else { 0.0 };
     let share = 1.0 / (1.0 + extra);
     let mut mesh = surface_nets(field, &grid, iso, &mut |f| progress(f * share))?;
     let (pieces, _) = remove_small_pieces(&mut mesh, settings.min_piece.max(0.0) / 100.0);
@@ -621,11 +497,8 @@ pub fn export(
         }
     }
     if reduce {
-        let target =
-            ((mesh.triangles.len() as f64 * settings.reduce / 100.0).round() as usize).max(4);
-        crate::mesh_simplify::decimate(&mut mesh, target, &mut |f| {
-            progress(share * (1.1 + 0.3 * f))
-        })?;
+        let target = ((mesh.triangles.len() as f64 * settings.reduce / 100.0).round() as usize).max(4);
+        crate::mesh_simplify::decimate(&mut mesh, target, &mut |f| progress(share * (1.1 + 0.3 * f)))?;
     }
     if settings.colors && settings.format != MeshFormat::Stl {
         mesh.colors = vertex_colors(&mesh, scene, &prog);
@@ -653,22 +526,11 @@ pub fn write(mesh: &Mesh, format: MeshFormat, path: &std::path::Path) -> std::io
 
 fn write_ply(m: &Mesh, w: &mut impl Write) -> std::io::Result<()> {
     let colors = !m.colors.is_empty();
-    write!(
-        w,
-        "ply\nformat binary_little_endian 1.0\ncomment RMandelbulb3D\nelement vertex {}\nproperty float x\nproperty float y\nproperty float z\nproperty float nx\nproperty float ny\nproperty float nz\n",
-        m.positions.len()
-    )?;
+    write!(w, "ply\nformat binary_little_endian 1.0\ncomment RMandelbulb3D\nelement vertex {}\nproperty float x\nproperty float y\nproperty float z\nproperty float nx\nproperty float ny\nproperty float nz\n", m.positions.len())?;
     if colors {
-        write!(
-            w,
-            "property uchar red\nproperty uchar green\nproperty uchar blue\n"
-        )?;
+        write!(w, "property uchar red\nproperty uchar green\nproperty uchar blue\n")?;
     }
-    write!(
-        w,
-        "element face {}\nproperty list uchar int vertex_indices\nend_header\n",
-        m.triangles.len()
-    )?;
+    write!(w, "element face {}\nproperty list uchar int vertex_indices\nend_header\n", m.triangles.len())?;
     for (i, (p, n)) in m.positions.iter().zip(&m.normals).enumerate() {
         for v in p.iter().chain(n) {
             w.write_all(&v.to_le_bytes())?;
@@ -687,24 +549,10 @@ fn write_ply(m: &Mesh, w: &mut impl Write) -> std::io::Result<()> {
 }
 
 fn write_obj(m: &Mesh, w: &mut impl Write) -> std::io::Result<()> {
-    writeln!(
-        w,
-        "# RMandelbulb3D mesh: {} vertices, {} triangles",
-        m.positions.len(),
-        m.triangles.len()
-    )?;
+    writeln!(w, "# RMandelbulb3D mesh: {} vertices, {} triangles", m.positions.len(), m.triangles.len())?;
     for (i, p) in m.positions.iter().enumerate() {
         match m.colors.get(i) {
-            Some(c) => writeln!(
-                w,
-                "v {} {} {} {:.4} {:.4} {:.4}",
-                p[0],
-                p[1],
-                p[2],
-                c[0] as f32 / 255.0,
-                c[1] as f32 / 255.0,
-                c[2] as f32 / 255.0
-            )?,
+            Some(c) => writeln!(w, "v {} {} {} {:.4} {:.4} {:.4}", p[0], p[1], p[2], c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0)?,
             None => writeln!(w, "v {} {} {}", p[0], p[1], p[2])?,
         }
     }
@@ -730,11 +578,7 @@ fn write_stl(m: &Mesh, w: &mut impl Write) -> std::io::Result<()> {
     };
     for t in &m.triangles {
         let n = (p(t[1]) - p(t[0])).cross(p(t[2]) - p(t[0]));
-        let n = if n.length() > 0.0 {
-            n.normalize()
-        } else {
-            V3::ZERO
-        };
+        let n = if n.length() > 0.0 { n.normalize() } else { V3::ZERO };
         for v in [n.x as f32, n.y as f32, n.z as f32] {
             w.write_all(&v.to_le_bytes())?;
         }
@@ -774,43 +618,25 @@ mod tests {
                 *edges.entry((t[k], t[(k + 1) % 3])).or_insert(0) += 1;
             }
         }
-        let bad: Vec<_> = edges
-            .iter()
-            .filter(|&(&(a, b), &n)| !(n == 1 && edges.get(&(b, a)) == Some(&1)))
-            .collect();
+        let bad: Vec<_> = edges.iter().filter(|&(&(a, b), &n)| !(n == 1 && edges.get(&(b, a)) == Some(&1))).collect();
         if !bad.is_empty() {
             let multi = bad.iter().filter(|(_, n)| **n > 1).count();
             let p = |i: u32| m.positions[i as usize];
-            eprintln!(
-                "{} bad edges of {}, {multi} used more than once; e.g. {:?} {:?}",
-                bad.len(),
-                edges.len(),
-                p(bad[0].0.0),
-                p(bad[0].0.1)
-            );
+            eprintln!("{} bad edges of {}, {multi} used more than once; e.g. {:?} {:?}", bad.len(), edges.len(), p(bad[0].0.0), p(bad[0].0.1));
         }
         bad.is_empty()
     }
 
     #[test]
     fn sphere_mesh_is_closed_round_and_faces_outward() {
-        let s = MeshSettings {
-            min: v3(-1.0, -1.0, -1.0),
-            max: v3(1.0, 1.0, 1.0),
-            resolution: 32,
-            ..MeshSettings::default()
-        };
+        let s = MeshSettings { min: v3(-1.0, -1.0, -1.0), max: v3(1.0, 1.0, 1.0), resolution: 32, ..MeshSettings::default() };
         let g = Grid::new(&s);
         let m = surface_nets(&mut Sphere(0.7), &g, 0.0, &mut |_| true).unwrap();
         assert!(m.triangles.len() > 1000);
         assert!(closed(&m));
         for (p, n) in m.positions.iter().zip(&m.normals) {
             let p = v3(p[0] as f64, p[1] as f64, p[2] as f64);
-            assert!(
-                (p.length() - 0.7).abs() < g.step * 0.6,
-                "vertex off the sphere: {}",
-                p.length()
-            );
+            assert!((p.length() - 0.7).abs() < g.step * 0.6, "vertex off the sphere: {}", p.length());
             assert!(p.normalize().dot(v3(n[0] as f64, n[1] as f64, n[2] as f64)) > 0.8);
         }
     }
@@ -822,8 +648,7 @@ mod tests {
         impl Field for Two {
             fn slice(&mut self, g: &Grid, z: usize, out: &mut [f32]) -> Result<(), String> {
                 for (i, v) in out.iter_mut().enumerate() {
-                    let p =
-                        g.origin + v3((i % g.n[0]) as f64, (i / g.n[0]) as f64, z as f64) * g.step;
+                    let p = g.origin + v3((i % g.n[0]) as f64, (i / g.n[0]) as f64, z as f64) * g.step;
                     let big = p.length() - 0.6;
                     let small = (p - v3(0.85, 0.0, 0.0)).length() - 0.1;
                     *v = big.min(small) as f32;
@@ -831,34 +656,21 @@ mod tests {
                 Ok(())
             }
         }
-        let s = MeshSettings {
-            min: v3(-1.0, -1.0, -1.0),
-            max: v3(1.0, 1.0, 1.0),
-            resolution: 48,
-            ..MeshSettings::default()
-        };
+        let s = MeshSettings { min: v3(-1.0, -1.0, -1.0), max: v3(1.0, 1.0, 1.0), resolution: 48, ..MeshSettings::default() };
         let mut m = surface_nets(&mut Two, &Grid::new(&s), 0.0, &mut |_| true).unwrap();
         let before = m.triangles.len();
         let (pieces, tris) = remove_small_pieces(&mut m, 0.1);
         assert_eq!(pieces, 1);
         assert!(tris > 0 && m.triangles.len() == before - tris);
         assert!(closed(&m));
-        assert!(
-            m.positions.iter().all(|p| (p[0] as f64) < 0.7),
-            "the small sphere is gone"
-        );
+        assert!(m.positions.iter().all(|p| (p[0] as f64) < 0.7), "the small sphere is gone");
         assert_eq!(m.normals.len(), m.positions.len());
     }
 
     #[test]
     fn surfaces_cut_by_the_box_are_closed() {
         // The sphere is larger than the box: the box faces close it.
-        let s = MeshSettings {
-            min: v3(-0.5, -0.5, -0.5),
-            max: v3(0.5, 0.5, 0.5),
-            resolution: 16,
-            ..MeshSettings::default()
-        };
+        let s = MeshSettings { min: v3(-0.5, -0.5, -0.5), max: v3(0.5, 0.5, 0.5), resolution: 16, ..MeshSettings::default() };
         let m = surface_nets(&mut Sphere(0.6), &Grid::new(&s), 0.0, &mut |_| true).unwrap();
         assert!(!m.triangles.is_empty() && closed(&m));
     }
@@ -869,11 +681,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rmb-mesh-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         for format in MeshFormat::ALL {
-            let s = MeshSettings {
-                resolution: 40,
-                format,
-                ..MeshSettings::default()
-            };
+            let s = MeshSettings { resolution: 40, format, ..MeshSettings::default() };
             let path = dir.join(format!("bulb.{}", format.extension()));
             let (v, t, _) = export(&scene, &s, None, &path, &mut |_| true).unwrap();
             assert!(v > 1000 && t > 2000, "{v} vertices, {t} triangles");

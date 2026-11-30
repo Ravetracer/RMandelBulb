@@ -18,11 +18,7 @@ pub enum JobWhat {
     /// The scene's view as one image; `tiles`: tile size (None: automatic, 0: off).
     Image { kind: ImageKind, tiles: Option<u32> },
     /// Frames `from..=to` of the scene's animation (`to` beyond the end: to the last frame).
-    Animation {
-        format: VideoFormat,
-        from: usize,
-        to: usize,
-    },
+    Animation { format: VideoFormat, from: usize, to: usize },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -31,12 +27,8 @@ pub enum JobState {
     #[default]
     Waiting,
     Running,
-    Done {
-        seconds: f64,
-    },
-    Failed {
-        error: String,
-    },
+    Done { seconds: f64 },
+    Failed { error: String },
     /// Skipped until it is set to waiting again.
     Paused,
 }
@@ -56,11 +48,7 @@ impl JobState {
 /// Seconds as h:mm:ss or m:ss.
 pub fn duration(s: f64) -> String {
     let s = s.max(0.0).round() as u64;
-    if s >= 3600 {
-        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
-    } else {
-        format!("{}:{:02}", s / 60, s % 60)
-    }
+    if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -84,21 +72,7 @@ pub struct QueueJob {
 
 impl Default for QueueJob {
     fn default() -> Self {
-        QueueJob {
-            id: 0,
-            name: String::new(),
-            scene_file: None,
-            scene: None,
-            what: JobWhat::Image {
-                kind: ImageKind::Png8,
-                tiles: None,
-            },
-            width: 0,
-            height: 0,
-            samples: 64,
-            output: PathBuf::new(),
-            state: JobState::Waiting,
-        }
+        QueueJob { id: 0, name: String::new(), scene_file: None, scene: None, what: JobWhat::Image { kind: ImageKind::Png8, tiles: None }, width: 0, height: 0, samples: 64, output: PathBuf::new(), state: JobState::Waiting }
     }
 }
 
@@ -124,27 +98,15 @@ impl QueueJob {
 
     /// One line describing the job: "1920 × 1080, 128 samples, MP4, frames 0-240, film.mp4".
     pub fn summary(&self) -> String {
-        let size = if self.width == 0 && self.height == 0 {
-            "scene size".to_string()
-        } else {
-            format!("{} × {}", self.width, self.height)
-        };
+        let size = if self.width == 0 && self.height == 0 { "scene size".to_string() } else { format!("{} × {}", self.width, self.height) };
         let what = match self.what {
             JobWhat::Image { kind, .. } => kind.label().to_string(),
             JobWhat::Animation { format, from, to } => {
-                let to = if to == usize::MAX {
-                    "end".to_string()
-                } else {
-                    to.to_string()
-                };
+                let to = if to == usize::MAX { "end".to_string() } else { to.to_string() };
                 format!("{}, frames {from}-{to}", format.label())
             }
         };
-        let out = self
-            .output
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let out = self.output.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         format!("{size}, {} samples, {what}, {out}", self.samples)
     }
 
@@ -152,45 +114,15 @@ impl QueueJob {
     /// to the file (or in `out_dir`).
     pub fn for_file(path: &Path, out_dir: Option<&Path>, samples: u32) -> Result<QueueJob, String> {
         let scene = crate::io::load(path)?;
-        let animated = scene
-            .animation
-            .as_ref()
-            .is_some_and(|a| !a.keyframes.is_empty());
-        let stem = path
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "render".into());
-        let dir = out_dir
-            .map(Path::to_path_buf)
-            .or_else(|| path.parent().map(Path::to_path_buf))
-            .unwrap_or_default();
+        let animated = scene.animation.as_ref().is_some_and(|a| !a.keyframes.is_empty());
+        let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "render".into());
+        let dir = out_dir.map(Path::to_path_buf).or_else(|| path.parent().map(Path::to_path_buf)).unwrap_or_default();
         let (what, output) = if animated {
-            (
-                JobWhat::Animation {
-                    format: VideoFormat::Mp4,
-                    from: 0,
-                    to: usize::MAX,
-                },
-                dir.join(format!("{stem}.mp4")),
-            )
+            (JobWhat::Animation { format: VideoFormat::Mp4, from: 0, to: usize::MAX }, dir.join(format!("{stem}.mp4")))
         } else {
-            (
-                JobWhat::Image {
-                    kind: ImageKind::Png8,
-                    tiles: None,
-                },
-                dir.join(format!("{stem}.png")),
-            )
+            (JobWhat::Image { kind: ImageKind::Png8, tiles: None }, dir.join(format!("{stem}.png")))
         };
-        Ok(QueueJob {
-            id: new_id(),
-            name: stem,
-            scene_file: Some(path.to_path_buf()),
-            what,
-            samples,
-            output,
-            ..Default::default()
-        })
+        Ok(QueueJob { id: new_id(), name: stem, scene_file: Some(path.to_path_buf()), what, samples, output, ..Default::default() })
     }
 }
 
@@ -198,10 +130,7 @@ impl QueueJob {
 pub fn new_id() -> u64 {
     use std::sync::atomic::{AtomicU64, Ordering};
     static LAST: AtomicU64 = AtomicU64::new(0);
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_micros() as u64)
-        .unwrap_or(1);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_micros() as u64).unwrap_or(1);
     let mut prev = LAST.load(Ordering::Relaxed);
     loop {
         let next = now.max(prev + 1);
@@ -221,8 +150,7 @@ pub struct Queue {
 impl Queue {
     pub fn load(path: &Path) -> Result<Queue, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let mut q: Queue =
-            serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut q: Queue = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
         // A job that was running when the program stopped starts again.
         for j in &mut q.jobs {
             if j.state == JobState::Running {
@@ -237,9 +165,7 @@ impl Queue {
             std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
         }
         let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, serde_json::to_string_pretty(self).unwrap_or_default())
-            .and_then(|_| std::fs::rename(&tmp, path))
-            .map_err(|e| format!("{}: {e}", path.display()))
+        std::fs::write(&tmp, serde_json::to_string_pretty(self).unwrap_or_default()).and_then(|_| std::fs::rename(&tmp, path)).map_err(|e| format!("{}: {e}", path.display()))
     }
 
     /// Index of the next waiting job.
@@ -258,23 +184,8 @@ mod tests {
         let path = dir.join("queue.json");
         let mut q = Queue::default();
         let scene = Scene::default();
-        q.jobs.push(QueueJob {
-            id: new_id(),
-            name: "a".into(),
-            scene: Some(scene.to_json()),
-            state: JobState::Running,
-            ..Default::default()
-        });
-        q.jobs.push(QueueJob {
-            id: new_id(),
-            name: "b".into(),
-            what: JobWhat::Animation {
-                format: VideoFormat::PngSequence,
-                from: 0,
-                to: usize::MAX,
-            },
-            ..Default::default()
-        });
+        q.jobs.push(QueueJob { id: new_id(), name: "a".into(), scene: Some(scene.to_json()), state: JobState::Running, ..Default::default() });
+        q.jobs.push(QueueJob { id: new_id(), name: "b".into(), what: JobWhat::Animation { format: VideoFormat::PngSequence, from: 0, to: usize::MAX }, ..Default::default() });
         assert_ne!(q.jobs[0].id, q.jobs[1].id);
         q.save(&path).unwrap();
         let back = Queue::load(&path).unwrap();

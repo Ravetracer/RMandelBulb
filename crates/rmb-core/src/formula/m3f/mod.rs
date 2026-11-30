@@ -76,35 +76,17 @@ fn parse_num(s: &str) -> f64 {
 }
 
 fn ident_for(i: usize, name: &str) -> String {
-    let mut s: String = name
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() {
-                c.to_ascii_lowercase()
-            } else {
-                '_'
-            }
-        })
-        .collect();
+    let mut s: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
     while s.contains("__") {
         s = s.replace("__", "_");
     }
     let s = s.trim_matches('_');
-    if s.is_empty() {
-        format!("o{i}")
-    } else {
-        format!("o{i}_{s}")
-    }
+    if s.is_empty() { format!("o{i}") } else { format!("o{i}_{s}") }
 }
 
 impl M3f {
     pub fn parse(name: &str, text: &str) -> Result<M3f, String> {
-        let mut m = M3f {
-            name: name.to_string(),
-            de_scale: 1.0,
-            ade_scale: 1.0,
-            ..Default::default()
-        };
+        let mut m = M3f { name: name.to_string(), de_scale: 1.0, ade_scale: 1.0, ..Default::default() };
         let mut section = String::new();
         let mut code_hex = String::new();
         let mut desc = Vec::new();
@@ -142,24 +124,12 @@ impl M3f {
         }
         if code_hex.len() >= 2 {
             let n = code_hex.len() / 2 * 2;
-            m.code = (0..n)
-                .step_by(2)
-                .filter_map(|i| u8::from_str_radix(&code_hex[i..i + 2], 16).ok())
-                .collect();
+            m.code = (0..n).step_by(2).filter_map(|i| u8::from_str_radix(&code_hex[i..i + 2], 16).ok()).collect();
         }
         let d = desc.join("\n");
-        m.description = d
-            .trim()
-            .trim_start_matches("Description:")
-            .trim()
-            .to_string();
+        m.description = d.trim().trim_start_matches("Description:").trim().to_string();
         // A [SOURCE] section ends at the next section header; drop the header lines kept.
-        m.source = m
-            .source
-            .lines()
-            .filter(|l| !l.trim().starts_with('['))
-            .collect::<Vec<_>>()
-            .join("\n");
+        m.source = m.source.lines().filter(|l| !l.trim().starts_with('[')).collect::<Vec<_>>().join("\n");
         if m.code.is_empty() && !m.has_source {
             return Err("no [CODE] section".into());
         }
@@ -168,10 +138,7 @@ impl M3f {
 
     fn option_line(&mut self, line: &str) {
         let upper = line.to_uppercase();
-        let last = line
-            .rsplit(|c: char| c.is_whitespace() || c == '=')
-            .find(|s| !s.is_empty())
-            .unwrap_or("");
+        let last = line.rsplit(|c: char| c.is_whitespace() || c == '=').find(|s| !s.is_empty()).unwrap_or("");
         let key = upper.trim_start_matches('.');
         if key.starts_with("DEOPTION") {
             self.de_option = parse_num(last) as i32;
@@ -189,16 +156,11 @@ impl M3f {
             self.version = parse_num(last) as i32;
             return;
         }
-        if ["SSE", "SIPOW", "RSTOP", "DIFS"]
-            .iter()
-            .any(|k| key.starts_with(k))
-        {
+        if ["SSE", "SIPOW", "RSTOP", "DIFS"].iter().any(|k| key.starts_with(k)) {
             return;
         }
         let first = key.split_whitespace().next().unwrap_or("");
-        let Some(kind) = TYPE_NAMES.iter().position(|t| *t == first) else {
-            return;
-        };
+        let Some(kind) = TYPE_NAMES.iter().position(|t| *t == first) else { return };
         if self.options.len() >= 16 {
             return;
         }
@@ -209,12 +171,7 @@ impl M3f {
         let mut push = |kind: u8, name: String, default: f64| {
             let i = self.options.len();
             if i < 16 {
-                self.options.push(Opt {
-                    kind,
-                    ident: ident_for(i, &name),
-                    name,
-                    default,
-                });
+                self.options.push(Opt { kind, ident: ident_for(i, &name), name, default });
             }
         };
         match kind {
@@ -245,19 +202,12 @@ impl M3f {
 
     fn constant_line(&mut self, line: &str) {
         let upper = line.trim_start_matches('.').to_uppercase();
-        let last = line
-            .rsplit(|c: char| c.is_whitespace() || c == '=')
-            .find(|s| !s.is_empty())
-            .unwrap_or("0");
+        let last = line.rsplit(|c: char| c.is_whitespace() || c == '=').find(|s| !s.is_empty()).unwrap_or("0");
         if line.starts_with('.')
             && let Some((lhs, _)) = line.split_once('=')
             && let Some(name) = lhs.split_whitespace().nth(1)
         {
-            let v = if upper.starts_with("INT") {
-                parse_int(last) as f64
-            } else {
-                parse_num(last)
-            };
+            let v = if upper.starts_with("INT") { parse_int(last) as f64 } else { parse_num(last) };
             self.named_constants.push((name.to_string(), v));
         }
         let mut slot = [0u8; 8];
@@ -353,11 +303,7 @@ pub fn parameter_memory(m: &M3f, values: &[f64]) -> Result<Vec<(i64, SlotKind, f
         }
     }
     for (k, s) in used.iter().enumerate() {
-        let _ = writeln!(
-            src,
-            "        let s{k} = {}",
-            s.expr.as_deref().unwrap_or("0.0")
-        );
+        let _ = writeln!(src, "        let s{k} = {}", s.expr.as_deref().unwrap_or("0.0"));
     }
     src.push_str("    }\n    iter { }\n}\n");
     let defs = crate::formula::lang::parse_library(&src).map_err(|e| e.to_string())?;
@@ -365,23 +311,8 @@ pub fn parameter_memory(m: &M3f, values: &[f64]) -> Result<Vec<(i64, SlotKind, f
     let cpu = crate::formula::cpu::CpuFormula::compile(def);
     let consts = cpu.constants(values);
     let n = m.options.len();
-    let pos = |k: usize| {
-        def.derived
-            .iter()
-            .position(|d| *d == format!("s{k}"))
-            .map(|p| n + p)
-    };
-    Ok(used
-        .iter()
-        .enumerate()
-        .map(|(k, s)| {
-            (
-                s.offset,
-                s.kind,
-                pos(k).and_then(|p| consts.get(p)).copied().unwrap_or(0.0),
-            )
-        })
-        .collect())
+    let pos = |k: usize| def.derived.iter().position(|d| *d == format!("s{k}")).map(|p| n + p);
+    Ok(used.iter().enumerate().map(|(k, s)| (s.offset, s.kind, pos(k).and_then(|p| consts.get(p)).copied().unwrap_or(0.0))).collect())
 }
 
 /// A value the formula code finds in its parameter memory below the parameter pointer.
@@ -407,41 +338,18 @@ pub enum SlotKind {
 /// Rebuilds Mandelbulb3D's `FillCustomVBufWithVars`: where each option value (or the values
 /// derived from it) lies below the parameter pointer.
 pub(crate) fn memory_layout(opts: &[Opt]) -> Vec<MemSlot> {
-    let mut slots = vec![MemSlot {
-        offset: -8,
-        kind: SlotKind::F64,
-        expr: Some("0.5".into()),
-        prelude: Vec::new(),
-    }];
+    let mut slots = vec![MemSlot { offset: -8, kind: SlotKind::F64, expr: Some("0.5".into()), prelude: Vec::new() }];
     let mut p: i64 = -8;
     let mut preludes: Vec<(i64, Vec<String>)> = Vec::new();
-    let id = |i: usize| {
-        opts.get(i)
-            .map(|o| o.ident.clone())
-            .unwrap_or_else(|| "0.0".into())
-    };
+    let id = |i: usize| opts.get(i).map(|o| o.ident.clone()).unwrap_or_else(|| "0.0".into());
     let mut push = |p: &mut i64, size: u8, kind: SlotKind, expr: Option<String>| {
         *p -= size as i64;
-        slots.push(MemSlot {
-            offset: *p,
-            kind,
-            expr,
-            prelude: Vec::new(),
-        });
+        slots.push(MemSlot { offset: *p, kind, expr, prelude: Vec::new() });
     };
     let rot = |a: String, b: String, c: String| -> [String; 9] {
-        let (sx, cx) = (
-            format!("sin({a} * pi / 180.0)"),
-            format!("cos({a} * pi / 180.0)"),
-        );
-        let (sy, cy) = (
-            format!("sin({b} * pi / 180.0)"),
-            format!("cos({b} * pi / 180.0)"),
-        );
-        let (sz, cz) = (
-            format!("sin({c} * pi / 180.0)"),
-            format!("cos({c} * pi / 180.0)"),
-        );
+        let (sx, cx) = (format!("sin({a} * pi / 180.0)"), format!("cos({a} * pi / 180.0)"));
+        let (sy, cy) = (format!("sin({b} * pi / 180.0)"), format!("cos({b} * pi / 180.0)"));
+        let (sz, cz) = (format!("sin({c} * pi / 180.0)"), format!("cos({c} * pi / 180.0)"));
         [
             format!("{cy} * {cz}"),
             format!("-{cy} * {sz}"),
@@ -472,11 +380,7 @@ pub(crate) fn memory_layout(opts: &[Opt]) -> Vec<MemSlot> {
             }
             5 | 6 => {
                 let m = rot(v, id(i + 1), id(i + 2));
-                let (size, kind) = if opts[i].kind == 5 {
-                    (8, F64)
-                } else {
-                    (4, F32)
-                };
+                let (size, kind) = if opts[i].kind == 5 { (8, F64) } else { (4, F32) };
                 for e in m {
                     push(&mut p, size, kind, Some(e));
                 }
@@ -484,12 +388,7 @@ pub(crate) fn memory_layout(opts: &[Opt]) -> Vec<MemSlot> {
             }
             7 => {
                 let prev = if i > 0 { id(i - 1) } else { "0.0".into() };
-                push(
-                    &mut p,
-                    8,
-                    F64,
-                    Some(format!("{prev} / sqr(max(1.0e-40, {v}))")),
-                );
+                push(&mut p, 8, F64, Some(format!("{prev} / sqr(max(1.0e-40, {v}))")));
                 push(&mut p, 8, F64, Some(format!("sqr(max(1.0e-40, {v}))")));
             }
             8 => {
@@ -515,24 +414,12 @@ pub(crate) fn memory_layout(opts: &[Opt]) -> Vec<MemSlot> {
                 }
                 i += 5;
             }
-            13 => push(
-                &mut p,
-                8,
-                F64,
-                Some(format!(
-                    "1.0 / sel(abs({v}) < 1.0e-40, sel({v} < 0.0, -1.0e-40, 1.0e-40), {v})"
-                )),
-            ),
+            13 => push(&mut p, 8, F64, Some(format!("1.0 / sel(abs({v}) < 1.0e-40, sel({v} < 0.0, -1.0e-40, 1.0e-40), {v})"))),
             14 => {
                 push(&mut p, 8, F64, Some(v.clone()));
                 push(&mut p, 8, F64, Some(v));
             }
-            15 => push(
-                &mut p,
-                8,
-                F64,
-                Some(format!("1.0 / max(1.0e-40, sqr({v}))")),
-            ),
+            15 => push(&mut p, 8, F64, Some(format!("1.0 / max(1.0e-40, sqr({v}))"))),
             16 | 17 => {
                 for _ in 0..(if opts[i].kind == 17 { 4 } else { 2 }) {
                     push(&mut p, 4, F32, Some(v.clone()));
@@ -584,36 +471,12 @@ pub(crate) fn memory_layout(opts: &[Opt]) -> Vec<MemSlot> {
 fn rot4d(opt: usize, angles: &[String]) -> (Vec<String>, Vec<String>) {
     const I1: [usize; 6] = [1, 0, 0, 0, 1, 2];
     const I2: [usize; 6] = [2, 2, 1, 3, 3, 3];
-    let mut cur: Vec<Vec<String>> = (0..4)
-        .map(|r| {
-            (0..4)
-                .map(|c| {
-                    if r == c {
-                        "1.0".to_string()
-                    } else {
-                        "0.0".to_string()
-                    }
-                })
-                .collect()
-        })
-        .collect();
+    let mut cur: Vec<Vec<String>> = (0..4).map(|r| (0..4).map(|c| if r == c { "1.0".to_string() } else { "0.0".to_string() }).collect()).collect();
     let mut lines = Vec::new();
     for (st, a) in angles.iter().enumerate() {
         let s = format!("sin({a} * pi / 180.0)");
         let c = format!("cos({a} * pi / 180.0)");
-        let mut rot: Vec<Vec<String>> = (0..4)
-            .map(|r| {
-                (0..4)
-                    .map(|k| {
-                        if r == k {
-                            "1.0".to_string()
-                        } else {
-                            "0.0".to_string()
-                        }
-                    })
-                    .collect()
-            })
-            .collect();
+        let mut rot: Vec<Vec<String>> = (0..4).map(|r| (0..4).map(|k| if r == k { "1.0".to_string() } else { "0.0".to_string() }).collect()).collect();
         rot[I1[st]][I1[st]] = c.clone();
         rot[I2[st]][I2[st]] = c;
         rot[I1[st]][I2[st]] = format!("-{s}");
@@ -623,23 +486,10 @@ fn rot4d(opt: usize, angles: &[String]) -> (Vec<String>, Vec<String>) {
             for col in 0..4 {
                 let terms: Vec<String> = (0..4)
                     .filter(|&k| rot[r][k] != "0.0" && cur[k][col] != "0.0")
-                    .map(|k| {
-                        if rot[r][k] == "1.0" {
-                            cur[k][col].clone()
-                        } else {
-                            format!("({}) * {}", rot[r][k], cur[k][col])
-                        }
-                    })
+                    .map(|k| if rot[r][k] == "1.0" { cur[k][col].clone() } else { format!("({}) * {}", rot[r][k], cur[k][col]) })
                     .collect();
                 let name = format!("q{opt}_{st}_{r}{col}");
-                lines.push(format!(
-                    "let {name} = {}",
-                    if terms.is_empty() {
-                        "0.0".to_string()
-                    } else {
-                        terms.join(" + ")
-                    }
-                ));
+                lines.push(format!("let {name} = {}", if terms.is_empty() { "0.0".to_string() } else { terms.join(" + ") }));
                 next[r][col] = name;
             }
         }
@@ -656,6 +506,7 @@ pub struct Translated {
 
 /// Translates a parsed `.m3f` into formula-language source.
 pub fn translate(m: &M3f) -> Result<Translated, String> {
+
     if m.de_option > 22 {
         return Err(format!("unknown DE option {}", m.de_option));
     }
@@ -680,30 +531,15 @@ pub fn translate(m: &M3f) -> Result<Translated, String> {
         20..=22 => "difs",
         _ => "numeric",
     };
-    let first_line = m
-        .description
-        .lines()
-        .map(str::trim)
-        .find(|l| !l.is_empty())
-        .unwrap_or("")
-        .replace('"', "'");
+    let first_line = m.description.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").replace('"', "'");
     let _ = writeln!(s, "formula \"{}\" {{", m.name);
     let _ = writeln!(s, "    category \"{category}\"");
-    let _ = writeln!(
-        s,
-        "    description \"Mandelbulb3D formula {}. {}\"",
-        m.name,
-        first_line.chars().take(200).collect::<String>()
-    );
+    let _ = writeln!(s, "    description \"Mandelbulb3D formula {}. {}\"", m.name, first_line.chars().take(200).collect::<String>());
     let _ = writeln!(s, "    de {de}");
     if m.de_option < 0 || matches!(m.de_option, 21 | 22) {
         s.push_str("    transform\n");
     }
-    let scale = if de == "linear" {
-        m.ade_scale
-    } else {
-        m.de_scale
-    };
+    let scale = if de == "linear" { m.ade_scale } else { m.de_scale };
     if scale.is_finite() && scale > 0.0 && scale != 1.0 {
         let _ = writeln!(s, "    descale {}", crate::formula::wgsl::lit(scale));
     }
@@ -718,15 +554,7 @@ pub fn translate(m: &M3f) -> Result<Translated, String> {
             _ => ("", d - span, d + span),
         };
         let label = o.name.replace('"', "'");
-        let _ = writeln!(
-            s,
-            "    param {} \"{}\" = {} [{}, {}] {kind}",
-            o.ident,
-            label,
-            num(d),
-            num(lo),
-            num(hi)
-        );
+        let _ = writeln!(s, "    param {} \"{}\" = {} [{}, {}] {kind}", o.ident, label, num(d), num(lo), num(hi));
     }
     s.push_str(&body);
     s.push_str("}\n");
@@ -741,9 +569,6 @@ fn num(v: f64) -> String {
 pub fn translate_file(path: &std::path::Path) -> Result<Translated, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let text: String = bytes.iter().map(|&b| b as char).collect();
-    let name = path
-        .file_stem()
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_default();
+    let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
     translate(&M3f::parse(&name, &text)?)
 }

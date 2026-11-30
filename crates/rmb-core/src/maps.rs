@@ -107,25 +107,16 @@ pub fn set_dirs(dirs: Vec<PathBuf>) {
 
 /// All folders searched for maps, in order.
 pub fn search_dirs() -> Vec<PathBuf> {
-    let mut d = dirs_lock()
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
+    let mut d = dirs_lock().read().unwrap_or_else(|e| e.into_inner()).clone();
     if let Some(e) = std::env::var_os(DIR_ENV) {
         d.push(PathBuf::from(e));
     }
-    if let Some(exe_dir) = std::env::current_exe()
-        .ok()
-        .and_then(|e| e.parent().map(|p| p.to_path_buf()))
-    {
+    if let Some(exe_dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())) {
         d.push(exe_dir.join("maps"));
         d.push(exe_dir.join("M3Maps"));
     }
     // Development: Mandelbulb3D's source tree next to the repository.
-    d.push(PathBuf::from(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../../mb3d/M3Maps"
-    )));
+    d.push(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../mb3d/M3Maps")));
     d
 }
 
@@ -133,31 +124,19 @@ pub fn search_dirs() -> Vec<PathBuf> {
 /// (Mandelbulb3D's `FindHeightMap`).
 pub fn find(n: i32) -> Option<PathBuf> {
     const EXT: [&str; 5] = ["jpg", "jpeg", "png", "bmp", "pgm"];
-    let ok = |p: &std::path::Path| {
-        p.extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| EXT.contains(&e.to_ascii_lowercase().as_str()))
-    };
+    let ok = |p: &std::path::Path| p.extension().and_then(|e| e.to_str()).is_some_and(|e| EXT.contains(&e.to_ascii_lowercase().as_str()));
     let num = n.to_string();
     for dir in search_dirs() {
-        let Ok(rd) = std::fs::read_dir(&dir) else {
-            continue;
-        };
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
         let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| ok(p)).collect();
         files.sort();
-        let stem = |p: &PathBuf| {
-            p.file_stem()
-                .map(|s| s.to_string_lossy().to_string())
-                .unwrap_or_default()
-        };
+        let stem = |p: &PathBuf| p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
         if let Some(p) = files.iter().find(|p| stem(p) == num) {
             return Some(p.clone());
         }
         if let Some(p) = files.iter().find(|p| {
             let s = stem(p);
-            s.len() > num.len()
-                && s.starts_with(&num)
-                && !s[num.len()..].starts_with(|c: char| c.is_ascii_digit())
+            s.len() > num.len() && s.starts_with(&num) && !s[num.len()..].starts_with(|c: char| c.is_ascii_digit())
         }) {
             return Some(p.clone());
         }
@@ -179,16 +158,8 @@ fn load_path(path: &std::path::Path, n: i32) -> Option<Map> {
     }
     let pixels = img.pixels().map(|p| [p[2], p[1], p[0]]).collect();
     // Only images that use their alpha channel keep it.
-    let alpha = has_alpha
-        .then(|| img.pixels().map(|p| p[3]).collect::<Vec<u8>>())
-        .filter(|a| a.iter().any(|v| *v < 255));
-    Some(Map {
-        number: n,
-        width,
-        height,
-        pixels,
-        alpha,
-    })
+    let alpha = has_alpha.then(|| img.pixels().map(|p| p[3]).collect::<Vec<u8>>()).filter(|a| a.iter().any(|v| *v < 255));
+    Some(Map { number: n, width, height, pixels, alpha })
 }
 
 /// Map `n`, loaded on first use (None if there is no such file).
@@ -197,32 +168,18 @@ pub fn get(n: i32) -> Option<Arc<Map>> {
         return m.clone();
     }
     let m = load(n).map(Arc::new);
-    cache()
-        .write()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(n, m.clone());
+    cache().write().unwrap_or_else(|e| e.into_inner()).insert(n, m.clone());
     m
 }
 
 /// A background image prepared like Mandelbulb3D's LoadLightMap (`smooth`: soften the image,
 /// `spherical`: "convert to spherical", `fit_border`: blend the left and right borders) and its
 /// 16 × 8 copy for ambient light (MakeSmallLMimage). Cached.
-pub fn background(
-    name: &str,
-    smooth: bool,
-    spherical: bool,
-    fit_border: bool,
-) -> Option<(Arc<Map>, Arc<Map>)> {
+pub fn background(name: &str, smooth: bool, spherical: bool, fit_border: bool) -> Option<(Arc<Map>, Arc<Map>)> {
     type Prepared = RwLock<HashMap<(String, bool, bool, bool, u64), Option<(Arc<Map>, Arc<Map>)>>>;
     static PREPARED: OnceLock<Prepared> = OnceLock::new();
     let cache = PREPARED.get_or_init(|| RwLock::new(HashMap::new()));
-    let key = (
-        name.to_string(),
-        smooth,
-        spherical,
-        fit_border,
-        generation(),
-    );
+    let key = (name.to_string(), smooth, spherical, fit_border, generation());
     if let Some(m) = cache.read().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return m.clone();
     }
@@ -234,21 +191,14 @@ pub fn background(
         } else {
             &m
         };
-        let mut big = if spherical {
-            src.to_spherical()
-        } else {
-            src.clone()
-        };
+        let mut big = if spherical { src.to_spherical() } else { src.clone() };
         if fit_border {
             big.fit_border();
         }
         let small = Arc::new(big.ambient_map());
         (Arc::new(big), small)
     });
-    cache
-        .write()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(key, m.clone());
+    cache.write().unwrap_or_else(|e| e.into_inner()).insert(key, m.clone());
     m
 }
 
@@ -264,17 +214,9 @@ fn smooth_line(line: &mut [[u8; 3]], extra: [u8; 3]) {
     let orig = line.to_vec();
     let at = |i: usize| if i == n { extra } else { orig[i % n] };
     for i in 0..n {
-        let t = [
-            orig[(i + n - 2) % n],
-            orig[(i + n - 1) % n],
-            orig[i],
-            at(i + 1),
-            if i == n - 1 { line[0] } else { at(i + 2) },
-        ];
+        let t = [orig[(i + n - 2) % n], orig[(i + n - 1) % n], orig[i], at(i + 1), if i == n - 1 { line[0] } else { at(i + 2) }];
         line[i] = [0, 1, 2].map(|c| {
-            let v = (t[0][c] as f64 + t[4][c] as f64) * -0.05
-                + (t[1][c] as f64 + t[3][c] as f64) * 0.25
-                + t[2][c] as f64 * 0.6;
+            let v = (t[0][c] as f64 + t[4][c] as f64) * -0.05 + (t[1][c] as f64 + t[3][c] as f64) * 0.25 + t[2][c] as f64 * 0.6;
             // Delphi's Round: halves to even.
             v.round_ties_even().clamp(0.0, 255.0) as u8
         });
@@ -301,13 +243,7 @@ impl Map {
         for y in 0..h {
             smooth_line(&mut px[y * w..(y + 1) * w], self.pixels[y * w]);
         }
-        Map {
-            number: self.number,
-            width: self.width,
-            height: self.height,
-            pixels: px,
-            alpha: self.alpha.clone(),
-        }
+        Map { number: self.number, width: self.width, height: self.height, pixels: px, alpha: self.alpha.clone() }
     }
 
     /// Mandelbulb3D's "convert to spherical" (SmoothLightMap): every row is squeezed toward the
@@ -326,27 +262,14 @@ impl Map {
                 let i = s2.trunc() as usize;
                 let f = s2 - i as f64;
                 let (ff, fff) = (f * f, f * f * f);
-                let wt = [
-                    3.0 * ff - 2.0 * f - fff,
-                    3.0 * (fff - 2.0 * ff - f + 2.0),
-                    3.0 * (ff + 2.0 * f - fff),
-                    fff - f,
-                ];
+                let wt = [3.0 * ff - 2.0 * f - fff, 3.0 * (fff - 2.0 * ff - f + 2.0), 3.0 * (ff + 2.0 * f - fff), fff - f];
                 out[y * w + x] = [0, 1, 2].map(|c| {
-                    let v: f64 = (0..4)
-                        .map(|k| self.pixels[y * w + (i + k) % w][c] as f64 * wt[k])
-                        .sum();
+                    let v: f64 = (0..4).map(|k| self.pixels[y * w + (i + k) % w][c] as f64 * wt[k]).sum();
                     (v / 6.0).round().clamp(0.0, 255.0) as u8
                 });
             }
         }
-        Map {
-            number: self.number,
-            width: self.width,
-            height: self.height,
-            pixels: out,
-            alpha: None,
-        }
+        Map { number: self.number, width: self.width, height: self.height, pixels: out, alpha: None }
     }
 
     /// Blends the six outer columns of each side into each other (FitLMborder), so the
@@ -361,13 +284,7 @@ impl Map {
             let s1 = 1.0 - s2;
             for y in 0..h {
                 let (a, b) = (self.pixels[y * w + x], self.pixels[y * w + w - 1 - x]);
-                let mix = |p: f64, q: f64| {
-                    [0, 1, 2].map(|c| {
-                        (a[c] as f64 * p + b[c] as f64 * q)
-                            .round()
-                            .clamp(0.0, 255.0) as u8
-                    })
-                };
+                let mix = |p: f64, q: f64| [0, 1, 2].map(|c| (a[c] as f64 * p + b[c] as f64 * q).round().clamp(0.0, 255.0) as u8);
                 self.pixels[y * w + x] = mix(s1, s2);
                 self.pixels[y * w + w - 1 - x] = mix(s2, s1);
             }
@@ -420,12 +337,7 @@ impl Map {
         }
         // Rows near the poles cover less of the sphere: average them over more columns.
         for y in 0..H {
-            let wd = if y == 0 || y >= H - 1 {
-                W as f64
-            } else {
-                2.0 * W as f64 / ((y as f64 * std::f64::consts::PI / (H - 1) as f64).sin() + 1.0)
-                    - W as f64
-            };
+            let wd = if y == 0 || y >= H - 1 { W as f64 } else { 2.0 * W as f64 / ((y as f64 * std::f64::consts::PI / (H - 1) as f64).sin() + 1.0) - W as f64 };
             if wd > 0.5 {
                 let b = wd.round() as i64;
                 let n = -(b / 2);
@@ -443,16 +355,7 @@ impl Map {
                 }
             }
         }
-        Map {
-            number: self.number,
-            width: W as u32,
-            height: H as u32,
-            pixels: small
-                .iter()
-                .map(|p| p.map(|v| v.clamp(0.0, 255.0) as u8))
-                .collect(),
-            alpha: None,
-        }
+        Map { number: self.number, width: W as u32, height: H as u32, pixels: small.iter().map(|p| p.map(|v| v.clamp(0.0, 255.0) as u8)).collect(), alpha: None }
     }
 
     /// Like [`Map::sample_panorama`], clamped in both directions (images in screen
@@ -488,19 +391,9 @@ pub fn get_file(name: &str) -> Option<Arc<Map>> {
         return m.clone();
     }
     let p = std::path::Path::new(name);
-    let path = if p.is_file() {
-        Some(p.to_path_buf())
-    } else {
-        search_dirs()
-            .into_iter()
-            .map(|d| d.join(name))
-            .find(|f| f.is_file())
-    };
+    let path = if p.is_file() { Some(p.to_path_buf()) } else { search_dirs().into_iter().map(|d| d.join(name)).find(|f| f.is_file()) };
     let m = path.and_then(|p| load_path(&p, -1)).map(Arc::new);
-    files
-        .write()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(key, m.clone());
+    files.write().unwrap_or_else(|e| e.into_inner()).insert(key, m.clone());
     m
 }
 
@@ -519,10 +412,7 @@ pub fn get_any(name: &str) -> Option<Arc<Map>> {
 impl Map {
     /// RGB (0..1, display values) at `u`, `v` in 0..1, tiled in both directions.
     pub fn rgb_tiled(&self, u: f64, v: f64) -> [f64; 3] {
-        let s = self.sample(
-            (u - u.floor()) * self.width as f64,
-            (v - v.floor()) * self.height as f64,
-        );
+        let s = self.sample((u - u.floor()) * self.width as f64, (v - v.floor()) * self.height as f64);
         [s[2], s[1], s[0]]
     }
 
@@ -554,18 +444,13 @@ pub fn rotation_matrix(deg: [f64; 3]) -> [[f64; 3]; 3] {
 pub fn panorama_uv(m: &[[f64; 3]; 3], d: [f64; 3]) -> (f64, f64) {
     let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-30);
     let v = [0, 1, 2].map(|j| (m[0][j] * d[0] + m[1][j] * d[1] + m[2][j] * d[2]) / l);
-    (
-        v[0].atan2(v[2]) * (-0.5 / std::f64::consts::PI) + 0.5,
-        0.5 - v[1].clamp(-1.0, 1.0).asin() / std::f64::consts::PI,
-    )
+    (v[0].atan2(v[2]) * (-0.5 / std::f64::consts::PI) + 0.5, 0.5 - v[1].clamp(-1.0, 1.0).asin() / std::f64::consts::PI)
 }
 
 /// Channel `ch` (0..2) of map `n` at `u`, `v` (0..1, tiled): Mandelbulb3D's direct lookup
 /// (`GetMapPixelDirectXYspline`). Missing maps give 0.
 pub fn sample_xy(n: f64, u: f64, v: f64, ch: f64) -> f64 {
-    let Some(m) = get(n.round() as i32) else {
-        return 0.0;
-    };
+    let Some(m) = get(n.round() as i32) else { return 0.0 };
     let frac = |t: f64| t - t.floor();
     m.sample(frac(u) * m.width as f64, frac(v) * m.height as f64)[channel(ch)]
 }
@@ -573,28 +458,16 @@ pub fn sample_xy(n: f64, u: f64, v: f64, ch: f64) -> f64 {
 /// Channel `ch` of map `n` in the direction (`x`, `y`, `z`): Mandelbulb3D's spherical lookup
 /// (`GetMapPixelSphereSpline`).
 pub fn sample_sphere(n: f64, x: f64, y: f64, z: f64, ch: f64) -> f64 {
-    let Some(m) = get(n.round() as i32) else {
-        return 0.0;
-    };
+    let Some(m) = get(n.round() as i32) else { return 0.0 };
     let (u, v) = sphere_uv(x, y, z);
-    m.sample(
-        (u * m.width as f64).clamp(0.0, m.width as f64),
-        (v * m.height as f64).clamp(0.0, m.height as f64),
-    )[channel(ch)]
+    m.sample((u * m.width as f64).clamp(0.0, m.width as f64), (v * m.height as f64).clamp(0.0, m.height as f64))[channel(ch)]
 }
 
 /// Map coordinates (0..1) of a direction.
 pub fn sphere_uv(x: f64, y: f64, z: f64) -> (f64, f64) {
     let l = (x * x + y * y + z * z).sqrt();
-    let (dx, dy, dz) = if l > 0.0 {
-        (x / l, y / l, z / l)
-    } else {
-        (0.0, 0.0, 0.0)
-    };
-    (
-        dx.atan2(dy) * (-0.5 / std::f64::consts::PI) + 0.5,
-        0.5 - dz.clamp(-1.0, 1.0).asin() / std::f64::consts::PI,
-    )
+    let (dx, dy, dz) = if l > 0.0 { (x / l, y / l, z / l) } else { (0.0, 0.0, 0.0) };
+    (dx.atan2(dy) * (-0.5 / std::f64::consts::PI) + 0.5, 0.5 - dz.clamp(-1.0, 1.0).asin() / std::f64::consts::PI)
 }
 
 fn channel(ch: f64) -> usize {
@@ -614,13 +487,7 @@ mod tests {
 
     #[test]
     fn constant_map_samples_constant() {
-        let m = Map {
-            number: 1,
-            width: 4,
-            height: 3,
-            pixels: vec![[10, 20, 30]; 12],
-            alpha: None,
-        };
+        let m = Map { number: 1, width: 4, height: 3, pixels: vec![[10, 20, 30]; 12], alpha: None };
         let v = m.sample(3.7, 0.2);
         assert!((v[0] - 10.0 / 255.0).abs() < 1e-12 && (v[2] - 30.0 / 255.0).abs() < 1e-12);
     }
@@ -629,27 +496,13 @@ mod tests {
     fn smoothing_spreads_a_pixel_with_mb3d_weights() {
         let mut pixels = vec![[0u8; 3]; 64];
         pixels[4 * 8 + 4] = [200, 100, 0];
-        let m = Map {
-            number: 1,
-            width: 8,
-            height: 8,
-            pixels,
-            alpha: None,
-        }
-        .smoothed();
+        let m = Map { number: 1, width: 8, height: 8, pixels, alpha: None }.smoothed();
         let at = |x: usize, y: usize| m.pixels[y * 8 + x][0];
         // 200 · 0.6 · 0.6 = 72, 200 · 0.6 · 0.25 = 30, 200 · 0.25 · 0.25 = 12.5 → 12 (halves to even).
         assert_eq!((at(4, 4), at(5, 4), at(4, 3), at(5, 5)), (72, 30, 30, 12));
         // Negative lobes clip at 0.
         assert_eq!(at(6, 4), 0);
-        let flat = Map {
-            number: 1,
-            width: 5,
-            height: 4,
-            pixels: vec![[10, 20, 30]; 20],
-            alpha: None,
-        }
-        .smoothed();
+        let flat = Map { number: 1, width: 5, height: 4, pixels: vec![[10, 20, 30]; 20], alpha: None }.smoothed();
         assert!(flat.pixels.iter().all(|p| *p == [10, 20, 30]));
     }
 }

@@ -37,31 +37,18 @@ pub enum LightShape {
     Directional,
     Point,
     /// Shines into the cone around `axis` (unit, away from the light).
-    Spot {
-        axis: V3,
-        cos_outer: f64,
-        cos_inner: f64,
-    },
+    Spot { axis: V3, cos_outer: f64, cos_inner: f64 },
     /// Rectangle around the center with the half extents `u`, `v`, emitting toward `n`.
-    Area {
-        n: V3,
-        u: V3,
-        v: V3,
-    },
+    Area { n: V3, u: V3, v: V3 },
     /// Tube from `point` to `end`.
-    Line {
-        end: V3,
-    },
+    Line { end: V3 },
 }
 
 impl FrameLight {
     /// Area and line lights take two random numbers per shading point (soft shadows build up
     /// over the samples).
     pub fn sampled(&self) -> bool {
-        matches!(
-            self.shape,
-            LightShape::Area { .. } | LightShape::Line { .. }
-        )
+        matches!(self.shape, LightShape::Area { .. } | LightShape::Line { .. })
     }
 
     /// From the shading point `p`: direction toward the light (for area and line lights toward
@@ -73,22 +60,15 @@ impl FrameLight {
             let dist = d2.sqrt();
             (v * (1.0 / dist), d2, dist)
         };
-        let Some(c) = self.point else {
-            return (self.dir, 1.0, max_distance);
-        };
+        let Some(c) = self.point else { return (self.dir, 1.0, max_distance) };
         match self.shape {
             LightShape::Directional | LightShape::Point => {
                 let (l, d2, dist) = toward(c);
                 (l, 1.0 / d2, dist)
             }
-            LightShape::Spot {
-                axis,
-                cos_outer,
-                cos_inner,
-            } => {
+            LightShape::Spot { axis, cos_outer, cos_inner } => {
                 let (l, d2, dist) = toward(c);
-                let x = ((-l.dot(axis) - cos_outer) / (cos_inner - cos_outer).max(1e-9))
-                    .clamp(0.0, 1.0);
+                let x = ((-l.dot(axis) - cos_outer) / (cos_inner - cos_outer).max(1e-9)).clamp(0.0, 1.0);
                 (l, x * x * (3.0 - 2.0 * x) / d2, dist)
             }
             LightShape::Area { n, u, v } => {
@@ -118,16 +98,7 @@ pub struct Glow {
 /// light added, the share of the pixel that stays and the fog amount at the light (what the
 /// glow covers turns into that much fog; Mandelbulb3D's visible lights).
 #[allow(clippy::too_many_arguments)]
-pub fn light_glow(
-    li: &FrameLight,
-    g: &Glow,
-    o: V3,
-    d: V3,
-    hit_t: Option<f64>,
-    fog: &crate::scene::Fog,
-    near: f64,
-    far: f64,
-) -> Option<([f64; 3], f64, f64)> {
+pub fn light_glow(li: &FrameLight, g: &Glow, o: V3, d: V3, hit_t: Option<f64>, fog: &crate::scene::Fog, near: f64, far: f64) -> Option<([f64; 3], f64, f64)> {
     // Area lights show as their glowing rectangle (front side), covering what is behind.
     if let (Some(c), LightShape::Area { n, u, v }) = (li.point, li.shape) {
         let den = d.dot(n);
@@ -139,9 +110,7 @@ pub fn light_glow(
             return None;
         }
         let q = o + d * t - c;
-        if (q.dot(u) / u.dot(u).max(1e-30)).abs() > 1.0
-            || (q.dot(v) / v.dot(v).max(1e-30)).abs() > 1.0
-        {
+        if (q.dot(u) / u.dot(u).max(1e-30)).abs() > 1.0 || (q.dot(v) / v.dot(v).max(1e-30)).abs() > 1.0 {
             return None;
         }
         let fl = fog.amount(t, near, far);
@@ -187,15 +156,7 @@ pub fn light_glow(
     let fl = fog.amount(t_light, near, far);
     let flux = flux * (1.0 - fl * 0.9);
     let add = g.color.map(|c| c * flux);
-    Some((
-        add,
-        if g.additive {
-            1.0
-        } else {
-            transp.clamp(0.0, 1.0)
-        },
-        fl.max(0.0),
-    ))
+    Some((add, if g.additive { 1.0 } else { transp.clamp(0.0, 1.0) }, fl.max(0.0)))
 }
 
 /// The point of the segment `a`..`b` nearest to the ray from `o` along the unit `d`.
@@ -204,11 +165,7 @@ pub fn nearest_on_segment(a: V3, b: V3, o: V3, d: V3) -> V3 {
     let w = a - o;
     let (ee, ed) = (e.dot(e), e.dot(d));
     let den = ee - ed * ed;
-    let s = if den.abs() < 1e-12 * ee.max(1e-30) {
-        0.5
-    } else {
-        ((ed * w.dot(d) - w.dot(e)) / den).clamp(0.0, 1.0)
-    };
+    let s = if den.abs() < 1e-12 * ee.max(1e-30) { 0.5 } else { ((ed * w.dot(d) - w.dot(e)) / den).clamp(0.0, 1.0) };
     a + e * s
 }
 
@@ -252,21 +209,13 @@ pub struct ViewFrame {
 impl ViewFrame {
     pub fn new(scene: &Scene) -> ViewFrame {
         let v = &scene.view;
-        let convergence = if v.convergence > 0.0 {
-            v.convergence
-        } else {
-            scene.dof.focus_distance.max(1e-30)
-        };
+        let convergence = if v.convergence > 0.0 { v.convergence } else { scene.dof.focus_distance.max(1e-30) };
         let stereo = v.stereo != crate::scene::StereoMode::Off;
         ViewFrame {
             projection: v.projection,
             fisheye_half: (v.fisheye_fov.clamp(1.0, 360.0) * 0.5).to_radians(),
             stereo: v.stereo,
-            half_eye: if stereo {
-                0.5 * v.eye_ratio.max(0.0) * convergence
-            } else {
-                0.0
-            },
+            half_eye: if stereo { 0.5 * v.eye_ratio.max(0.0) * convergence } else { 0.0 },
             convergence,
             swap: v.swap_eyes,
             anaglyph_color: v.anaglyph_color,
@@ -275,11 +224,7 @@ impl ViewFrame {
 
     /// Images rendered per sample: 2 for anaglyphs (both eyes mixed in every pixel).
     pub fn eye_count(&self) -> u32 {
-        if self.stereo == crate::scene::StereoMode::Anaglyph {
-            2
-        } else {
-            1
-        }
+        if self.stereo == crate::scene::StereoMode::Anaglyph { 2 } else { 1 }
     }
 
     /// Width and height of one eye's image.
@@ -320,24 +265,14 @@ impl ViewFrame {
 
     /// Ray origin and unit direction through the screen point (`sx`, `sy`) of one eye's image
     /// (`aspect`: width / height of that image); None outside the image of a fisheye circle.
-    pub fn ray(
-        &self,
-        cam: &crate::scene::Camera,
-        sx: f64,
-        sy: f64,
-        aspect: f64,
-        eye: f64,
-    ) -> Option<(V3, V3)> {
+    pub fn ray(&self, cam: &crate::scene::Camera, sx: f64, sy: f64, aspect: f64, eye: f64) -> Option<(V3, V3)> {
         use crate::scene::Projection;
         use std::f64::consts::{FRAC_PI_2, PI};
         // Direction in camera coordinates (right, up, forward) and the eyes' axis.
         let (l, side) = match self.projection {
             Projection::Perspective => {
                 let t = cam.tan_half_fov();
-                (
-                    v3(sx * t * aspect, sy * t, 1.0).normalize(),
-                    v3(1.0, 0.0, 0.0),
-                )
+                (v3(sx * t * aspect, sy * t, 1.0).normalize(), v3(1.0, 0.0, 0.0))
             }
             Projection::Fisheye | Projection::FisheyeCircle => {
                 let (x, y) = (sx * aspect, sy);
@@ -346,30 +281,16 @@ impl ViewFrame {
                 if (self.projection == Projection::FisheyeCircle && r > 1.0) || theta > PI {
                     return None;
                 }
-                let s = if r > 1e-12 {
-                    theta.sin() / r
-                } else {
-                    self.fisheye_half
-                };
+                let s = if r > 1e-12 { theta.sin() / r } else { self.fisheye_half };
                 (v3(x * s, y * s, theta.cos()), v3(1.0, 0.0, 0.0))
             }
             Projection::Panorama | Projection::HalfPanorama => {
-                let lon = sx
-                    * if self.projection == Projection::Panorama {
-                        PI
-                    } else {
-                        FRAC_PI_2
-                    };
+                let lon = sx * if self.projection == Projection::Panorama { PI } else { FRAC_PI_2 };
                 let lat = sy * FRAC_PI_2;
                 // The eyes turn with the view direction; their distance fades out toward the
                 // poles (from 60° to 80°), where the turning eyes would twist the image.
-                let fade = ((lat.cos() - 80f64.to_radians().cos())
-                    / (60f64.to_radians().cos() - 80f64.to_radians().cos()))
-                .clamp(0.0, 1.0);
-                (
-                    v3(lat.cos() * lon.sin(), lat.sin(), lat.cos() * lon.cos()),
-                    v3(lon.cos(), 0.0, -lon.sin()) * fade,
-                )
+                let fade = ((lat.cos() - 80f64.to_radians().cos()) / (60f64.to_radians().cos() - 80f64.to_radians().cos())).clamp(0.0, 1.0);
+                (v3(lat.cos() * lon.sin(), lat.sin(), lat.cos() * lon.cos()), v3(lon.cos(), 0.0, -lon.sin()) * fade)
             }
         };
         let world = |a: V3| cam.right * a.x + cam.up * a.y + cam.forward * a.z;
@@ -379,11 +300,7 @@ impl ViewFrame {
         }
         // Both eyes look at the point the center ray meets at the convergence distance (on a
         // plane for the perspective, a sphere otherwise): no vertical parallax.
-        let reach = if self.projection == Projection::Perspective {
-            self.convergence / l.z
-        } else {
-            self.convergence
-        };
+        let reach = if self.projection == Projection::Perspective { self.convergence / l.z } else { self.convergence };
         let target = cam.position + d * reach;
         let o = cam.position + world(side) * (eye * self.half_eye);
         Some((o, (target - o).normalize()))
@@ -391,11 +308,7 @@ impl ViewFrame {
 
     /// Combines the two anaglyph images of a sample (linear colors).
     pub fn anaglyph(&self, left: [f64; 3], right: [f64; 3]) -> [f64; 3] {
-        let r = if self.anaglyph_color {
-            left[0]
-        } else {
-            0.299 * left[0] + 0.587 * left[1] + 0.114 * left[2]
-        };
+        let r = if self.anaglyph_color { left[0] } else { 0.299 * left[0] + 0.587 * left[1] + 0.114 * left[2] };
         [r, right[1], right[2]]
     }
 }
@@ -413,9 +326,7 @@ impl Frame {
     pub fn new(scene: &Scene, width: u32, height: u32) -> Frame {
         let tan_half = scene.camera.tan_half_fov();
         // Only the sky lights the scene: the sun (light 1) stays, the other lights are left out.
-        let sky_only = scene.background.mode == crate::scene::BackgroundMode::Sky
-            && scene.sky.sun_light
-            && scene.sky.sky_only;
+        let sky_only = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.sun_light && scene.sky.sky_only;
         let lights = scene
             .lighting
             .lights
@@ -433,11 +344,7 @@ impl Frame {
                 specular: l.specular,
                 shadows: l.shadows,
                 // Area and line lights get their soft shadows from sampling.
-                softness: if matches!(l.kind, LightKind::Area | LightKind::Line) {
-                    0.0
-                } else {
-                    l.softness
-                },
+                softness: if matches!(l.kind, LightKind::Area | LightKind::Line) { 0.0 } else { l.softness },
                 diffuse: l.diffuse,
                 occlusion: l.occlusion.clamp(0.0, 1.0),
                 glow: l.visible.then(|| Glow {
@@ -448,28 +355,20 @@ impl Frame {
                         1.0 - l.glow_size.to_radians().cos()
                     },
                     color: l.color.map(|c| c as f64 * l.glow_intensity),
-                    additive: matches!(
-                        l.glow_shape,
-                        crate::scene::GlowShape::Soft | crate::scene::GlowShape::Sharp
-                    ),
+                    additive: matches!(l.glow_shape, crate::scene::GlowShape::Soft | crate::scene::GlowShape::Sharp),
                 }),
             })
             .collect();
         // A lightning strike lights the scene (after the user's lights, while there is room).
         let mut lights: Vec<FrameLight> = lights;
-        if let Some((a, b, color)) =
-            crate::storm::StormFrame::for_scene(scene).and_then(|f| f.scene_light)
+        if let Some((a, b, color)) = crate::storm::StormFrame::for_scene(scene).and_then(|f| f.scene_light)
             && lights.len() < crate::scene::MAX_LIGHTS
         {
             let line = (b - a).length() > 1e-9;
             lights.push(FrameLight {
                 dir: crate::math::v3(0.0, 0.0, 1.0),
                 point: Some(a),
-                shape: if line {
-                    LightShape::Line { end: b }
-                } else {
-                    LightShape::Point
-                },
+                shape: if line { LightShape::Line { end: b } } else { LightShape::Point },
                 color,
                 specular: 1.0,
                 shadows: true,
@@ -509,11 +408,7 @@ impl Frame {
             step_sub,
             march_step,
             lights,
-            ambient_up: if scene.lighting.ambient_camera_relative {
-                scene.camera.up
-            } else {
-                v3(0.0, 0.0, 1.0)
-            },
+            ambient_up: if scene.lighting.ambient_camera_relative { scene.camera.up } else { v3(0.0, 0.0, 1.0) },
             view,
         }
     }
@@ -522,18 +417,9 @@ impl Frame {
 /// An area light's facing direction and its half-width and half-height axes.
 pub fn area_axes(l: &crate::scene::Light) -> (V3, V3, V3) {
     let aim = (l.target - l.position).normalize();
-    let side = if aim.z.abs() < 0.99 {
-        aim.cross(v3(0.0, 0.0, 1.0))
-    } else {
-        aim.cross(v3(1.0, 0.0, 0.0))
-    }
-    .normalize();
+    let side = if aim.z.abs() < 0.99 { aim.cross(v3(0.0, 0.0, 1.0)) } else { aim.cross(v3(1.0, 0.0, 0.0)) }.normalize();
     let up = side.cross(aim).normalize();
-    (
-        aim,
-        side * (0.5 * l.width.max(0.0)),
-        up * (0.5 * l.height.max(0.0)),
-    )
+    (aim, side * (0.5 * l.width.max(0.0)), up * (0.5 * l.height.max(0.0)))
 }
 
 /// The shape of a light for shading.
@@ -545,11 +431,7 @@ fn light_shape(l: &crate::scene::Light) -> LightShape {
         LightKind::Spot => {
             let outer = l.cone_angle.clamp(0.1, 179.0).to_radians();
             let inner = outer * (1.0 - l.cone_softness.clamp(0.0, 1.0));
-            LightShape::Spot {
-                axis: aim,
-                cos_outer: outer.cos(),
-                cos_inner: inner.cos(),
-            }
+            LightShape::Spot { axis: aim, cos_outer: outer.cos(), cos_inner: inner.cos() }
         }
         LightKind::Area => {
             let (n, u, v) = area_axes(l);
@@ -581,11 +463,7 @@ pub fn rough_tables() -> &'static [[f64; 128]; 4] {
         for k in 0..4 {
             let tmp: Vec<f64> = base[k].iter().map(|v| v.max(0.0).sqrt()).collect();
             for (j, o) in out[k].iter_mut().enumerate() {
-                let e: f64 = (0..=60)
-                    .map(|i| (j as i64 + i - 30).unsigned_abs() as usize)
-                    .filter(|l| *l < 128)
-                    .map(|l| tmp[l])
-                    .sum();
+                let e: f64 = (0..=60).map(|i| (j as i64 + i - 30).unsigned_abs() as usize).filter(|l| *l < 128).map(|l| tmp[l]).sum();
                 *o = (e * 0.011 + (e * 0.007).powi(2)).powi(2);
             }
         }
@@ -610,11 +488,7 @@ pub fn rough_diffuse(k: usize, ndl: f64) -> f64 {
 
 /// Linear color to its display (sRGB encoded) value, kept as a float above 1.
 pub fn to_display(v: f32) -> f32 {
-    if v <= 0.003_130_8 {
-        v.max(0.0) * 12.92
-    } else {
-        1.055 * v.powf(1.0 / 2.4) - 0.055
-    }
+    if v <= 0.003_130_8 { v.max(0.0) * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }
 }
 
 /// The scene as the shading sees it: with `post.display_space` all colors are converted to
@@ -625,17 +499,8 @@ pub fn shading_scene(scene: &Scene) -> Cow<'_, Scene> {
     }
     let mut s = scene.clone();
     let c = |x: &mut [f32; 3]| *x = x.map(to_display);
-    let objects = s
-        .objects
-        .iter_mut()
-        .flat_map(|o| o.material.gradient.iter_mut());
-    for st in s
-        .material
-        .gradient
-        .iter_mut()
-        .chain(s.material.interior.iter_mut())
-        .chain(objects)
-    {
+    let objects = s.objects.iter_mut().flat_map(|o| o.material.gradient.iter_mut());
+    for st in s.material.gradient.iter_mut().chain(s.material.interior.iter_mut()).chain(objects) {
         c(&mut st.color);
         c(&mut st.specular);
     }
@@ -654,47 +519,29 @@ pub fn shading_scene(scene: &Scene) -> Cow<'_, Scene> {
 }
 
 /// The background image of `scene` (loaded on first use) and its rotation matrix.
-pub fn background_image(
-    scene: &Scene,
-) -> Option<(std::sync::Arc<crate::maps::Map>, [[f64; 3]; 3])> {
+pub fn background_image(scene: &Scene) -> Option<(std::sync::Arc<crate::maps::Map>, [[f64; 3]; 3])> {
     background_maps(scene).map(|(m, _, r)| (m, r))
 }
 
 /// The background image as prepared for rendering, its 16 × 8 ambient copy and its rotation.
-pub type BackgroundMaps = (
-    std::sync::Arc<crate::maps::Map>,
-    std::sync::Arc<crate::maps::Map>,
-    [[f64; 3]; 3],
-);
+pub type BackgroundMaps = (std::sync::Arc<crate::maps::Map>, std::sync::Arc<crate::maps::Map>, [[f64; 3]; 3]);
 
 pub fn background_maps(scene: &Scene) -> Option<BackgroundMaps> {
     let b = &scene.background;
     if b.image.trim().is_empty() {
         return None;
     }
-    crate::maps::background(
-        b.image.trim(),
-        b.image_smooth,
-        b.image_spherical,
-        b.image_fit_border,
-    )
-    .map(|(m, s)| (m, s, crate::maps::rotation_matrix(b.image_rotation)))
+    crate::maps::background(b.image.trim(), b.image_smooth, b.image_spherical, b.image_fit_border).map(|(m, s)| (m, s, crate::maps::rotation_matrix(b.image_rotation)))
 }
 
 /// sRGB value (0..1) to linear light.
 pub fn srgb_decode(v: f64) -> f64 {
-    if v <= 0.04045 {
-        v / 12.92
-    } else {
-        ((v + 0.055) / 1.055).powf(2.4)
-    }
+    if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
 }
 
 /// Hash of an integer lattice point to 0..1 (same bits on the GPU: march.wgsl `hash3`).
 pub fn hash3(x: i32, y: i32, z: i32) -> f32 {
-    let mut h = (x as u32).wrapping_mul(0x8da6_b343)
-        ^ (y as u32).wrapping_mul(0xd816_3841)
-        ^ (z as u32).wrapping_mul(0xcb1a_b31f);
+    let mut h = (x as u32).wrapping_mul(0x8da6_b343) ^ (y as u32).wrapping_mul(0xd816_3841) ^ (z as u32).wrapping_mul(0xcb1a_b31f);
     h ^= h >> 16;
     h = h.wrapping_mul(0x7feb_352d);
     h ^= h >> 15;
@@ -768,9 +615,7 @@ pub fn value_noise(p: [f64; 3]) -> f64 {
     let f = [0, 1, 2].map(|k| p[k] - i[k]);
     let u = f.map(|t| t * t * (3.0 - 2.0 * t));
     let (x, y, z) = (i[0] as i32, i[1] as i32, i[2] as i32);
-    let h = |dx: i32, dy: i32, dz: i32| {
-        hash3(x.wrapping_add(dx), y.wrapping_add(dy), z.wrapping_add(dz)) as f64
-    };
+    let h = |dx: i32, dy: i32, dz: i32| hash3(x.wrapping_add(dx), y.wrapping_add(dy), z.wrapping_add(dz)) as f64;
     let lerp = |a: f64, b: f64, t: f64| a + (b - a) * t;
     let x00 = lerp(h(0, 0, 0), h(1, 0, 0), u[0]);
     let x10 = lerp(h(0, 1, 0), h(1, 1, 0), u[0]);
@@ -786,13 +631,10 @@ pub fn shimmer(m: &crate::scene::Material, p: V3) -> f64 {
         return 1.0;
     }
     let g = m.shimmer_size.max(1e-9);
-    let (step, f) = (
-        m.shimmer_phase.floor(),
-        m.shimmer_phase - m.shimmer_phase.floor(),
-    );
+    let (step, f) = (m.shimmer_phase.floor(), m.shimmer_phase - m.shimmer_phase.floor());
     let pattern = |k: f64| {
         let q = [p.x / g + k * 7.31, p.y / g - k * 3.17, p.z / g + k * 5.53];
-        (value_noise(q) * 2.0 + value_noise(q.map(|v| v * 2.07))) / 3.0
+        (value_noise(q) * 2.0 + value_noise(q.map(|v| v * 2.07)) ) / 3.0
     };
     let t = f * f * (3.0 - 2.0 * f);
     let n = pattern(step) + (pattern(step + 1.0) - pattern(step)) * t;
@@ -803,11 +645,7 @@ pub fn shimmer(m: &crate::scene::Material, p: V3) -> f64 {
 /// `grain`-sized blobs, shifted by `offset`, cut so that about `cover` of space is filled.
 pub fn steam_density(p: V3, grain: f64, offset: [f64; 3], cover: f64) -> f64 {
     let g = grain.max(1e-9);
-    let mut q = [
-        (p.x + offset[0]) / g,
-        (p.y + offset[1]) / g,
-        (p.z + offset[2]) / g,
-    ];
+    let mut q = [(p.x + offset[0]) / g, (p.y + offset[1]) / g, (p.z + offset[2]) / g];
     let (mut n, mut amp) = (0.0, 0.5);
     for _ in 0..4 {
         n += value_noise(q) * amp;
@@ -823,22 +661,14 @@ pub fn steam_density(p: V3, grain: f64, offset: [f64; 3], cover: f64) -> f64 {
 /// Linear light (clamped to 0..1) to an sRGB value.
 pub fn srgb_encode(v: f64) -> f64 {
     let v = v.clamp(0.0, 1.0);
-    if v <= 0.0031308 {
-        v * 12.92
-    } else {
-        1.055 * v.powf(1.0 / 2.4) - 0.055
-    }
+    if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }
 }
 
 /// Distance from the camera where primary rays start: the near distance; inside rendering
 /// needs a positive one (the step size grows with the distance).
 pub fn start_distance(scene: &Scene) -> f64 {
     let n = scene.march.near.max(0.0);
-    if scene.fractal.inside {
-        n.max(scene.march.max_distance * 1.0e-4)
-    } else {
-        n
-    }
+    if scene.fractal.inside { n.max(scene.march.max_distance * 1.0e-4) } else { n }
 }
 
 /// Below this surface threshold relative to the size of the coordinates (see [`zoom_ratio`];
@@ -898,12 +728,7 @@ pub fn shifted_scene(scene: &Scene, r: V3) -> Scene {
     use crate::texture::{Mapping, Space, TextureLayer};
     let shift_layers = |layers: &mut Vec<TextureLayer>, world_only: bool| {
         for l in layers.iter_mut() {
-            if (world_only && l.space != Space::World)
-                || !matches!(
-                    l.mapping,
-                    Mapping::Triplanar | Mapping::PlanarXY | Mapping::PlanarXZ | Mapping::PlanarYZ
-                )
-            {
+            if (world_only && l.space != Space::World) || !matches!(l.mapping, Mapping::Triplanar | Mapping::PlanarXY | Mapping::PlanarXZ | Mapping::PlanarYZ) {
                 continue;
             }
             let d = crate::texture::rotate(&crate::maps::rotation_matrix(l.rotation), r) * l.scale;
@@ -931,17 +756,9 @@ pub fn shifted_scene(scene: &Scene, r: V3) -> Scene {
     s.cut.y.position -= r.y;
     s.cut.z.position -= r.z;
     let m = &mut s.material;
-    m.color_center = [
-        m.color_center[0] - r.x,
-        m.color_center[1] - r.y,
-        m.color_center[2] - r.z,
-    ];
+    m.color_center = [m.color_center[0] - r.x, m.color_center[1] - r.y, m.color_center[2] - r.z];
     // The steam noise is sampled at the world position plus the offset.
-    m.steam_offset = [
-        m.steam_offset[0] + r.x,
-        m.steam_offset[1] + r.y,
-        m.steam_offset[2] + r.z,
-    ];
+    m.steam_offset = [m.steam_offset[0] + r.x, m.steam_offset[1] + r.y, m.steam_offset[2] + r.z];
     shift_layers(&mut m.layers, false);
     s
 }
@@ -962,12 +779,7 @@ const R2: [u32; 2] = [3242174889, 2447445414];
 
 impl Rng {
     pub fn new(px: u32, py: u32, sample: u32) -> Rng {
-        Rng {
-            state: pcg(px ^ pcg(py ^ pcg(sample))),
-            pixel: pcg(px ^ pcg(py ^ 0x5bd1_e995)),
-            sample,
-            n: 0,
-        }
+        Rng { state: pcg(px ^ pcg(py ^ pcg(sample))), pixel: pcg(px ^ pcg(py ^ 0x5bd1_e995)), sample, n: 0 }
     }
 
     /// The next number in 0..1. The first `LD_DRAWS` of a sample follow the R2 sequence over
@@ -984,6 +796,7 @@ impl Rng {
         unit(self.state)
     }
 }
+
 
 /// Chromatic aberration on a linear RGB image (3 floats per pixel): red sampled `amount`
 /// percent farther from the center, blue as much closer (bilinear; display.wgsl does the same).
@@ -1007,16 +820,13 @@ pub fn chromatic_aberration(color: &mut [f32], width: u32, height: u32, amount: 
     };
     let (cx, cy) = (0.5 * (w as f64 - 1.0), 0.5 * (h as f64 - 1.0));
     use rayon::prelude::*;
-    color
-        .par_chunks_mut(w * 3)
-        .enumerate()
-        .for_each(|(y, row)| {
-            for x in 0..w {
-                let (dx, dy) = (x as f64 - cx, y as f64 - cy);
-                row[x * 3] = sample(cx + dx * (1.0 + k), cy + dy * (1.0 + k), 0);
-                row[x * 3 + 2] = sample(cx + dx * (1.0 - k), cy + dy * (1.0 - k), 2);
-            }
-        });
+    color.par_chunks_mut(w * 3).enumerate().for_each(|(y, row)| {
+        for x in 0..w {
+            let (dx, dy) = (x as f64 - cx, y as f64 - cy);
+            row[x * 3] = sample(cx + dx * (1.0 + k), cy + dy * (1.0 + k), 0);
+            row[x * 3 + 2] = sample(cx + dx * (1.0 - k), cy + dy * (1.0 - k), 2);
+        }
+    });
 }
 
 /// Filmic curve (Narkowicz ACES fit).
@@ -1031,10 +841,7 @@ fn luma(c: [f64; 3]) -> f64 {
 /// White balance factors of `post` (temperature: red against blue, tint: green), scaled so
 /// that gray keeps its brightness (display.wgsl `white_balance`).
 pub fn white_balance(post: &crate::scene::Post) -> [f64; 3] {
-    let (t, g) = (
-        post.temperature.clamp(-1.0, 1.0),
-        post.tint.clamp(-1.0, 1.0),
-    );
+    let (t, g) = (post.temperature.clamp(-1.0, 1.0), post.tint.clamp(-1.0, 1.0));
     let f = [1.0 + 0.3 * t, 1.0 - 0.3 * g, 1.0 - 0.3 * t];
     let l = luma(f).max(1e-6);
     f.map(|x| x / l)
@@ -1052,14 +859,8 @@ fn split_tone(c: [f64; 3], post: &crate::scene::Post) -> [f64; 3] {
         let lc = luma(col).max(1e-3);
         col.map(|x| 1.0 + (x / lc - 1.0) * w)
     };
-    let ts = tone(
-        post.shadow_color,
-        post.shadow_amount.clamp(0.0, 1.0) * (1.0 - l) * (1.0 - l),
-    );
-    let th = tone(
-        post.highlight_color,
-        post.highlight_amount.clamp(0.0, 1.0) * l * l,
-    );
+    let ts = tone(post.shadow_color, post.shadow_amount.clamp(0.0, 1.0) * (1.0 - l) * (1.0 - l));
+    let th = tone(post.highlight_color, post.highlight_amount.clamp(0.0, 1.0) * l * l);
     [0, 1, 2].map(|k| c[k] * ts[k] * th[k])
 }
 
@@ -1076,11 +877,7 @@ pub fn post_process(c: [f64; 3], post: &crate::scene::Post, u: f64, v: f64) -> [
     c = c.map(|x| luma + (x - luma) * post.saturation);
     c = split_tone(c, post);
     // Display space: the values are already gamma encoded.
-    let g = if post.display_space {
-        2.2 / post.gamma.max(0.1)
-    } else {
-        1.0 / post.gamma.max(0.1)
-    };
+    let g = if post.display_space { 2.2 / post.gamma.max(0.1) } else { 1.0 / post.gamma.max(0.1) };
     let (du, dv) = (u - 0.5, v - 0.5);
     let vig = (1.0 - post.vignette * (du * du + dv * dv) * 2.0).max(0.0);
     c.map(|x| {
@@ -1102,10 +899,7 @@ mod tests {
         // Plain perspective: the camera's own rays.
         let v = ViewFrame::new(&s);
         let (o, d) = v.ray(&cam, 0.3, -0.2, 1.6, 0.0).unwrap();
-        assert!(
-            (o - cam.position).length() < 1e-12
-                && (d - cam.ray_dir(0.3, -0.2, 1.6)).length() < 1e-12
-        );
+        assert!((o - cam.position).length() < 1e-12 && (d - cam.ray_dir(0.3, -0.2, 1.6)).length() < 1e-12);
         // Panorama: the image center looks forward, the left edge backward, the top up.
         s.view.projection = Projection::Panorama;
         let v = ViewFrame::new(&s);
@@ -1133,17 +927,9 @@ mod tests {
         assert!(((or - ol).length() - 3.0 / 30.0).abs() < 1e-9);
     }
 
-    fn frame_light(
-        kind: crate::scene::LightKind,
-        edit: impl Fn(&mut crate::scene::Light),
-    ) -> FrameLight {
+    fn frame_light(kind: crate::scene::LightKind, edit: impl Fn(&mut crate::scene::Light)) -> FrameLight {
         let mut s = Scene::default();
-        let mut l = crate::scene::Light {
-            kind,
-            position: v3(0.0, 0.0, 4.0),
-            target: V3::ZERO,
-            ..Default::default()
-        };
+        let mut l = crate::scene::Light { kind, position: v3(0.0, 0.0, 4.0), target: V3::ZERO, ..Default::default() };
         edit(&mut l);
         s.lighting.lights = vec![l];
         Frame::new(&s, 64, 64).lights[0]
@@ -1157,9 +943,7 @@ mod tests {
         let r = s.camera.position;
         let sh = shifted_scene(&s, r);
         assert!(sh.camera.position.length() < 1e-12);
-        assert!(
-            (sh.lighting.lights[0].position - (s.lighting.lights[0].position - r)).length() < 1e-12
-        );
+        assert!((sh.lighting.lights[0].position - (s.lighting.lights[0].position - r)).length() < 1e-12);
         assert!((sh.material.color_center[0] - (0.5 - r.x)).abs() < 1e-12);
         // Auto: single precision for the default view, double close to the surface.
         let prog = crate::Program::for_scene(&s);
@@ -1195,10 +979,7 @@ mod tests {
         let classic = mean(&s);
         s.lighting.render_mode = crate::scene::RenderMode::PathTraced;
         let path = mean(&s);
-        assert!(
-            path > classic + 1.0,
-            "classic {classic}, path traced {path}"
-        );
+        assert!(path > classic + 1.0, "classic {classic}, path traced {path}");
     }
 
     #[test]
@@ -1210,11 +991,7 @@ mod tests {
             l.cone_softness = 0.2;
         });
         let (dir, a, dist) = spot.sample(V3::ZERO, 0.5, 0.5, 100.0);
-        assert!(
-            (dir - v3(0.0, 0.0, 1.0)).length() < 1e-12
-                && (a - 1.0 / 16.0).abs() < 1e-12
-                && (dist - 4.0).abs() < 1e-12
-        );
+        assert!((dir - v3(0.0, 0.0, 1.0)).length() < 1e-12 && (a - 1.0 / 16.0).abs() < 1e-12 && (dist - 4.0).abs() < 1e-12);
         assert_eq!(spot.sample(v3(3.0, 0.0, 0.0), 0.5, 0.5, 100.0).1, 0.0);
         // Area: lights the side it faces only; samples spread over the rectangle.
         let area = frame_light(LightKind::Area, |l| {
@@ -1223,30 +1000,15 @@ mod tests {
         });
         assert!(area.sample(V3::ZERO, 0.5, 0.5, 100.0).1 > 0.0);
         assert_eq!(area.sample(v3(0.0, 0.0, 8.0), 0.5, 0.5, 100.0).1, 0.0);
-        let (a, b) = (
-            area.sample(V3::ZERO, 0.0, 0.5, 100.0).0,
-            area.sample(V3::ZERO, 1.0, 0.5, 100.0).0,
-        );
+        let (a, b) = (area.sample(V3::ZERO, 0.0, 0.5, 100.0).0, area.sample(V3::ZERO, 1.0, 0.5, 100.0).0);
         assert!((a - b).length() > 0.4, "corners in different directions");
         // Line: from one end to the other.
         let line = frame_light(LightKind::Line, |l| l.target = v3(4.0, 0.0, 4.0));
         let (d0, _, _) = line.sample(v3(0.0, 0.0, 0.0), 0.0, 0.0, 100.0);
         let (d1, _, _) = line.sample(v3(0.0, 0.0, 0.0), 1.0, 0.0, 100.0);
-        assert!(
-            (d0 - v3(0.0, 0.0, 1.0)).length() < 1e-12
-                && (d1 - v3(1.0, 0.0, 1.0).normalize()).length() < 1e-12
-        );
+        assert!((d0 - v3(0.0, 0.0, 1.0)).length() < 1e-12 && (d1 - v3(1.0, 0.0, 1.0).normalize()).length() < 1e-12);
         // The tube glows where the ray passes closest.
-        assert!(
-            (nearest_on_segment(
-                v3(0.0, 0.0, 4.0),
-                v3(4.0, 0.0, 4.0),
-                v3(2.0, -5.0, 4.0),
-                v3(0.0, 1.0, 0.0)
-            ) - v3(2.0, 0.0, 4.0))
-            .length()
-                < 1e-12
-        );
+        assert!((nearest_on_segment(v3(0.0, 0.0, 4.0), v3(4.0, 0.0, 4.0), v3(2.0, -5.0, 4.0), v3(0.0, 1.0, 0.0)) - v3(2.0, 0.0, 4.0)).length() < 1e-12);
     }
 
     #[test]
@@ -1263,16 +1025,10 @@ mod tests {
             occlusion: 0.0,
             glow: None,
         };
-        let g = Glow {
-            shape: GlowShape::Soft,
-            r2: 0.25,
-            color: [1.0; 3],
-            additive: true,
-        };
+        let g = Glow { shape: GlowShape::Soft, r2: 0.25, color: [1.0; 3], additive: true };
         let fog = Fog::default();
         let (o, d) = (V3::ZERO, v3(0.0, 1.0, 0.0));
-        let (add, keep, _) =
-            light_glow(&li, &g, o, d, None, &fog, 0.0, 100.0).expect("glow on the axis");
+        let (add, keep, _) = light_glow(&li, &g, o, d, None, &fog, 0.0, 100.0).expect("glow on the axis");
         assert!(add[0] > 1.0 && keep == 1.0);
         // A surface in front of the light hides it; one behind does not.
         assert!(light_glow(&li, &g, o, d, Some(2.0), &fog, 0.0, 100.0).is_none());

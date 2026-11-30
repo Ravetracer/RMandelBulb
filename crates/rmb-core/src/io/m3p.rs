@@ -8,13 +8,10 @@
 //! The MB3D camera (rays starting on a pixel grid plane) becomes a pinhole camera at the
 //! point where the MB3D rays converge. Shading follows MB3D (see `docs/mb3d-notes.md`).
 
-use crate::formula::lang::DeKind;
 use crate::gradient::srgb_to_linear;
 use crate::math::{V3, v3};
-use crate::scene::{
-    AoMode, BackgroundMode, ColorMode, ColorStop, CombineMode, DeCombine, DiffuseCurve, FogMode,
-    GlowShape, Light, LightKind, Post, Scene, Slot,
-};
+use crate::formula::lang::DeKind;
+use crate::scene::{AoMode, BackgroundMode, ColorMode, ColorStop, CombineMode, DeCombine, DiffuseCurve, FogMode, GlowShape, Light, LightKind, Post, Scene, Slot};
 
 /// Result of an import: the scene and what could not be converted.
 pub struct Import {
@@ -25,18 +22,7 @@ pub struct Import {
 const HEADER: usize = 840;
 const SLOT: usize = 188;
 const ALPHABET: &[u8; 64] = b"./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-const INTERNAL: [&str; 10] = [
-    "Integer Power",
-    "Real Power",
-    "Quaternion",
-    "Tricorn",
-    "Amazing Box",
-    "Bulbox",
-    "Folding Int Pow",
-    "test",
-    "testIFS",
-    "Aexion C",
-];
+const INTERNAL: [&str; 10] = ["Integer Power", "Real Power", "Quaternion", "Tricorn", "Amazing Box", "Bulbox", "Folding Int Pow", "test", "testIFS", "Aexion C"];
 
 struct Rd<'a>(&'a [u8]);
 
@@ -77,17 +63,10 @@ impl Rd<'_> {
         m as f64 * 10f64.powi(e.clamp(-25, 25) as i32 - 1)
     }
     fn rgb(&self, off: usize) -> [f32; 3] {
-        [
-            srgb_to_linear(self.u8(off)),
-            srgb_to_linear(self.u8(off + 1)),
-            srgb_to_linear(self.u8(off + 2)),
-        ]
+        [srgb_to_linear(self.u8(off)), srgb_to_linear(self.u8(off + 1)), srgb_to_linear(self.u8(off + 2))]
     }
     fn cstr(&self, off: usize, len: usize) -> String {
-        let b: Vec<u8> = (0..len)
-            .map(|i| self.u8(off + i))
-            .take_while(|c| *c != 0)
-            .collect();
+        let b: Vec<u8> = (0..len).map(|i| self.u8(off + i)).take_while(|c| *c != 0).collect();
         String::from_utf8_lossy(&b).trim().to_string()
     }
 }
@@ -101,25 +80,12 @@ pub fn looks_like_text(t: &str) -> bool {
 pub fn decode_text(t: &str) -> Result<(Vec<u8>, String), String> {
     let t = t.trim_start();
     let open = t.find('{').ok_or("no '{' in the Mandelbulb3D text")?;
-    let version: f64 = t[..open]
-        .trim_start_matches("Mandelbulb3D")
-        .trim_start_matches(['v', 'V'])
-        .trim()
-        .parse()
-        .unwrap_or(0.0);
+    let version: f64 = t[..open].trim_start_matches("Mandelbulb3D").trim_start_matches(['v', 'V']).trim().parse().unwrap_or(0.0);
     if version < 16.0 {
-        return Err(format!(
-            "Mandelbulb3D text version {version} is too old (16 or newer needed)"
-        ));
+        return Err(format!("Mandelbulb3D text version {version} is too old (16 or newer needed)"));
     }
-    let close = t[open + 1..]
-        .find('}')
-        .map(|i| open + 1 + i)
-        .ok_or("no '}' in the Mandelbulb3D text")?;
-    let chars: Vec<u8> = t[open + 1..close]
-        .bytes()
-        .filter(|c| !c.is_ascii_whitespace())
-        .collect();
+    let close = t[open + 1..].find('}').map(|i| open + 1 + i).ok_or("no '}' in the Mandelbulb3D text")?;
+    let chars: Vec<u8> = t[open + 1..close].bytes().filter(|c| !c.is_ascii_whitespace()).collect();
     let mut out = Vec::with_capacity(chars.len() / 4 * 3);
     for g in chars.chunks(4) {
         if g.len() < 4 {
@@ -134,24 +100,13 @@ pub fn decode_text(t: &str) -> Result<(Vec<u8>, String), String> {
             }
         }
         if ok {
-            out.extend_from_slice(&[
-                (n & 255) as u8,
-                ((n >> 8) & 255) as u8,
-                ((n >> 16) & 255) as u8,
-            ]);
+            out.extend_from_slice(&[(n & 255) as u8, ((n >> 8) & 255) as u8, ((n >> 16) & 255) as u8]);
         }
     }
     let rest = &t[close + 1..];
     let title = rest
         .find("{Titel:")
-        .map(|i| {
-            rest[i + 7..]
-                .split(['}', '\r', '\n'])
-                .next()
-                .unwrap_or("")
-                .trim()
-                .to_string()
-        })
+        .map(|i| rest[i + 7..].split(['}', '\r', '\n']).next().unwrap_or("").trim().to_string())
         .unwrap_or_default();
     Ok((out, title))
 }
@@ -173,19 +128,13 @@ pub fn import_binary(b: &[u8]) -> Result<Import, String> {
     let mand_id = r.i32(0);
     if b.len() < 100 || !(20..=45).contains(&mand_id) {
         return Err(if (0..20).contains(&mand_id) {
-            format!(
-                "Mandelbulb3D parameter version {mand_id} is too old (version 20 or newer needed)"
-            )
+            format!("Mandelbulb3D parameter version {mand_id} is too old (version 20 or newer needed)")
         } else {
             "not a Mandelbulb3D parameter file".into()
         });
     }
     // Version 45 (a test build) has 8 more header bytes and 8 formula slots.
-    let (shift, n_slots) = if mand_id == 45 {
-        (8usize, 8usize)
-    } else {
-        (0, 6)
-    };
+    let (shift, n_slots) = if mand_id == 45 { (8usize, 8usize) } else { (0, 6) };
     let light = 432 + shift;
     let addon = HEADER + shift;
     let mut warnings = Vec::new();
@@ -210,21 +159,9 @@ pub fn import_binary(b: &[u8]) -> Result<Import, String> {
     if mand_id > 43 && r.u8(18) & 1 != 0 {
         let q = [rows[0][0], rows[0][1], rows[0][2], rows[1][0]];
         rows = [
-            [
-                1.0 - 2.0 * (q[1] * q[1] + q[2] * q[2]),
-                2.0 * (q[0] * q[1] + q[2] * q[3]),
-                2.0 * (q[0] * q[2] - q[1] * q[3]),
-            ],
-            [
-                2.0 * (q[0] * q[1] - q[2] * q[3]),
-                1.0 - 2.0 * (q[0] * q[0] + q[2] * q[2]),
-                2.0 * (q[2] * q[1] + q[0] * q[3]),
-            ],
-            [
-                2.0 * (q[0] * q[2] + q[1] * q[3]),
-                2.0 * (q[1] * q[2] - q[0] * q[3]),
-                1.0 - 2.0 * (q[0] * q[0] + q[1] * q[1]),
-            ],
+            [1.0 - 2.0 * (q[1] * q[1] + q[2] * q[2]), 2.0 * (q[0] * q[1] + q[2] * q[3]), 2.0 * (q[0] * q[2] - q[1] * q[3])],
+            [2.0 * (q[0] * q[1] - q[2] * q[3]), 1.0 - 2.0 * (q[0] * q[0] + q[2] * q[2]), 2.0 * (q[2] * q[1] + q[0] * q[3])],
+            [2.0 * (q[0] * q[2] + q[1] * q[3]), 2.0 * (q[1] * q[2] - q[0] * q[3]), 1.0 - 2.0 * (q[0] * q[0] + q[1] * q[1])],
         ];
     }
     let r0 = V3::from_array(rows[0]).normalize();
@@ -258,11 +195,7 @@ pub fn import_binary(b: &[u8]) -> Result<Import, String> {
     f.bailout = r.f64(92).abs().max(1.0);
     f.julia = r.u8(190) != 0;
     f.julia_c = [r.f64(191), r.f64(199), r.f64(207), r.f64(215)];
-    f.rotation_4d = [
-        r.f64(60).to_degrees(),
-        r.f64(68).to_degrees(),
-        r.f64(76).to_degrees(),
-    ];
+    f.rotation_4d = [r.f64(60).to_degrees(), r.f64(68).to_degrees(), r.f64(76).to_degrees()];
     s.march.detail = r.f32(177).max(0.001);
     let step = r.f32(182);
     s.march.step = if step > 1e-4 { step.min(1.0) } else { 0.5 };
@@ -283,11 +216,7 @@ pub fn import_binary(b: &[u8]) -> Result<Import, String> {
         .map(|i| {
             let o = addon + 8 + i * SLOT;
             let fnr = r.i32(o + 4);
-            let name = if (0..10).contains(&fnr) {
-                INTERNAL[fnr as usize].to_string()
-            } else {
-                r.cstr(o + 12, 32)
-            };
+            let name = if (0..10).contains(&fnr) { INTERNAL[fnr as usize].to_string() } else { r.cstr(o + 12, 32) };
             let n_opt = (r.i32(o + 8).clamp(0, 16)) as usize;
             let mut values: Vec<f64> = (0..n_opt).map(|k| r.f64(o + 60 + k * 8)).collect();
             // Bulbox got a second threshold later; old files use the first one for both
@@ -312,11 +241,7 @@ pub fn import_binary(b: &[u8]) -> Result<Import, String> {
     if mand_id < 42 && (0..n_slots).all(|i| i < 6) {
         let vol = r.u8(343).min(5) as u32;
         let j = (0..6).rev().find(|&k| raw[k].0 != 0).unwrap_or(0);
-        hyb1 = if hybrid_type != 0 {
-            0
-        } else {
-            j as u32 | (vol << 4)
-        };
+        hyb1 = if hybrid_type != 0 { 0 } else { j as u32 | (vol << 4) };
         hyb2 = 0x151;
         if hybrid_type == 2 {
             hyb2 = 1 | ((j as u32) << 4) | (vol.max(1) << 8);
@@ -339,11 +264,7 @@ pub fn import_binary(b: &[u8]) -> Result<Import, String> {
             hyb2 = j as u32 | ((j as u32) << 4) | ((j as u32) << 8);
         }
     }
-    let (start2, end2, repeat2) = (
-        (hyb2 & 15) as usize,
-        ((hyb2 >> 4) & 15) as usize,
-        ((hyb2 >> 8) & 15) as usize,
-    );
+    let (start2, end2, repeat2) = ((hyb2 & 15) as usize, ((hyb2 >> 4) & 15) as usize, ((hyb2 >> 8) & 15) as usize);
     // Inside rendering: 1 = inside, 2 = inside and outside (decided below by the camera).
     let inside_mode = (r.u8(addon + 2) >> 1) & 3;
     let end1 = (hyb1 & 15) as usize;
@@ -366,10 +287,7 @@ pub fn import_binary(b: &[u8]) -> Result<Import, String> {
     }
     // Formulas that set other slots' iteration counts (_Cond*) may switch on slots with 0
     // iterations: keep those slots.
-    let keep_zero = hybrid_type != 1
-        && raw.iter().any(|r| {
-            r.0 > 0 && r.1 >= 0 && lib.find_alias(&r.2).is_some_and(|f| f.def.sets_counts)
-        });
+    let keep_zero = hybrid_type != 1 && raw.iter().any(|r| r.0 > 0 && r.1 >= 0 && lib.find_alias(&r.2).is_some_and(|f| f.def.sets_counts));
     for (i, (its, fnr, name, values)) in raw.into_iter().enumerate() {
         if hybrid_type == 1 && (i > 1 || fnr < 0) {
             continue;
@@ -383,23 +301,11 @@ pub fn import_binary(b: &[u8]) -> Result<Import, String> {
         if hybrid_type == 2 && i > end1 && (i < start2 || i > end2) {
             continue;
         }
-        let iterations = if hybrid_type == 1 {
-            1
-        } else {
-            its.min(1000) as u32
-        };
-        let mut slot = Slot {
-            formula: name.clone(),
-            iterations,
-            ..Slot::default()
-        };
+        let iterations = if hybrid_type == 1 { 1 } else { its.min(1000) as u32 };
+        let mut slot = Slot { formula: name.clone(), iterations, ..Slot::default() };
         match lib.find_alias(&name) {
             Some(fm) => {
-                let alias = fm
-                    .def
-                    .aliases
-                    .iter()
-                    .find(|a| a.name.eq_ignore_ascii_case(&name));
+                let alias = fm.def.aliases.iter().find(|a| a.name.eq_ignore_ascii_case(&name));
                 let idents: Vec<String> = match alias {
                     Some(a) if !a.params.is_empty() => a.params.clone(),
                     _ => fm.def.params.iter().map(|p| p.ident.clone()).collect(),
@@ -411,12 +317,7 @@ pub fn import_binary(b: &[u8]) -> Result<Import, String> {
                 }
                 slot.formula = fm.def.name.clone();
                 if !fm.def.transform && its > 0 {
-                    color_info.push((
-                        its as f64,
-                        fm.def.de,
-                        values.first().copied().unwrap_or(0.0),
-                        name.to_lowercase(),
-                    ));
+                    color_info.push((its as f64, fm.def.de, values.first().copied().unwrap_or(0.0), name.to_lowercase()));
                 }
             }
             None => missing.push(name),
@@ -433,19 +334,13 @@ pub fn import_binary(b: &[u8]) -> Result<Import, String> {
         for (ident, v) in slot.params.iter_mut() {
             if ident.starts_with("slot") {
                 let mb3d = (v.round().clamp(1.0, 6.0) as usize) - 1;
-                *v = numbers
-                    .iter()
-                    .position(|i| *i == mb3d)
-                    .map_or(0.0, |k| (k + 1) as f64);
+                *v = numbers.iter().position(|i| *i == mb3d).map_or(0.0, |k| (k + 1) as f64);
             }
         }
     }
     drop(lib);
     if !missing.is_empty() {
-        warnings.push(format!(
-            "formulas not available yet: {}",
-            missing.join(", ")
-        ));
+        warnings.push(format!("formulas not available yet: {}", missing.join(", ")));
     }
     if slots.is_empty() {
         warnings.push("no usable formula; using the default Mandelbulb".into());
@@ -471,21 +366,11 @@ pub fn import_binary(b: &[u8]) -> Result<Import, String> {
                 f.combine = Some(DeCombine {
                     mode,
                     start,
-                    repeat_from: slots
-                        .iter()
-                        .position(|(i, _)| *i >= repeat2.max(start2))
-                        .unwrap_or(start)
-                        .max(start),
-                    max_iterations: if max2 > 0 {
-                        max2.min(10_000) as u32
-                    } else {
-                        f.max_iterations
-                    },
+                    repeat_from: slots.iter().position(|(i, _)| *i >= repeat2.max(start2)).unwrap_or(start).max(start),
+                    max_iterations: if max2 > 0 { max2.min(10_000) as u32 } else { f.max_iterations },
                     smooth: comb_smooth.abs().max(1e-6),
                     // sFmixPow (f32 at 104), 2 before version 39.
-                    mix_pow: Some(r.f32(104))
-                        .filter(|v| v.is_finite() && *v != 0.0 && mand_id >= 39)
-                        .unwrap_or(2.0),
+                    mix_pow: Some(r.f32(104)).filter(|v| v.is_finite() && *v != 0.0 && mand_id >= 39).unwrap_or(2.0),
                 });
             } else {
                 warnings.push("DE combination without a second formula chain imported as an alternating hybrid".into());
@@ -512,11 +397,7 @@ pub fn import_binary(b: &[u8]) -> Result<Import, String> {
         let limiter = if mand_id < 23 { 1.0 } else { r.f32(242) };
         let prog = crate::fractal::Program::for_scene(&s);
         let pure_difs = prog.difs && prog.part2.as_ref().is_none_or(|p| p.difs);
-        let k = if pure_difs {
-            2.0
-        } else {
-            (s.march.step + 0.001).sqrt() * limiter.max(0.01)
-        };
+        let k = if pure_difs { 2.0 } else { (s.march.step + 0.001).sqrt() * limiter.max(0.01) };
         s.march.step_limit = s.march.detail.max(0.4) * k;
         // iOptions bit 2: steps minus the threshold (StepSubDEstop).
         s.march.step_sub = r.u16(16) & 4 != 0;
@@ -524,14 +405,7 @@ pub fn import_binary(b: &[u8]) -> Result<Import, String> {
 
     // ---- cutting planes: the half-space between camera and plane is removed
     let cut = r.u8(176);
-    for (axis, (plane, pos_off)) in [
-        (&mut s.cut.x, 346),
-        (&mut s.cut.y, 354),
-        (&mut s.cut.z, 362),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    for (axis, (plane, pos_off)) in [(&mut s.cut.x, 346), (&mut s.cut.y, 354), (&mut s.cut.z, 362)].into_iter().enumerate() {
         if cut & (1 << axis) != 0 {
             plane.enabled = true;
             plane.position = r.f64(pos_off);
@@ -586,23 +460,10 @@ pub fn import_binary(b: &[u8]) -> Result<Import, String> {
         let hs_calculated = hs_enabled && hs_flags & (4 << i) != 0;
         let mut l = Light {
             color,
-            diffuse: [
-                DiffuseCurve::Lambert,
-                DiffuseCurve::Squared,
-                DiffuseCurve::Wrap,
-                DiffuseCurve::WrapSquared,
-            ][((func >> 4) & 3) as usize],
-            occlusion: if hs_enabled && !hs_calculated {
-                1.0
-            } else {
-                diffuse_shadowing
-            },
+            diffuse: [DiffuseCurve::Lambert, DiffuseCurve::Squared, DiffuseCurve::Wrap, DiffuseCurve::WrapSquared][((func >> 4) & 3) as usize],
+            occlusion: if hs_enabled && !hs_calculated { 1.0 } else { diffuse_shadowing },
             intensity: (lamp * s_diff * light_scale).clamp(0.0, 20.0),
-            kind: if point {
-                LightKind::Point
-            } else {
-                LightKind::Directional
-            },
+            kind: if point { LightKind::Point } else { LightKind::Directional },
             position: v3(r.d7(lo + 9), r.d7(lo + 17), r.d7(lo + 25)),
             shadows: hs_calculated,
             softness: 0.02,
@@ -630,19 +491,12 @@ pub fn import_binary(b: &[u8]) -> Result<Import, String> {
                 let k = lamp * 1.3 * light_scale * light_scale;
                 (800.0 * (bytes * k + 128.0 * lamp) * 1e-8, k)
             } else {
-                (
-                    800.0 * (bytes * light_scale + 128.0) * lamp * 1e-8,
-                    lamp * light_scale,
-                )
+                (800.0 * (bytes * light_scale + 128.0) * lamp * 1e-8, lamp * light_scale)
             };
             if vis == 8 {
                 r2 *= 5.0;
             }
-            l.glow_size = if point {
-                r2.max(0.0).sqrt()
-            } else {
-                (1.0 - r2.clamp(0.0, 2.0)).acos().to_degrees()
-            };
+            l.glow_size = if point { r2.max(0.0).sqrt() } else { (1.0 - r2.clamp(0.0, 2.0)).acos().to_degrees() };
             l.glow_intensity = glow;
         }
         // Specular strength relative to the diffuse one (set after the shininess is known).
@@ -674,11 +528,7 @@ pub fn import_binary(b: &[u8]) -> Result<Import, String> {
     s.lighting.ambient = soft((tb(8) & 0xFFF) as f64 / 90.0) * light_scale;
     s.lighting.ambient_camera_relative = tb_options & 0x2000_0000 == 0;
     let ao_flags = r.u8(149);
-    s.lighting.ao_mode = if ao_flags & 1 != 0 {
-        AoMode::Raytraced
-    } else {
-        AoMode::Off
-    };
+    s.lighting.ao_mode = if ao_flags & 1 != 0 { AoMode::Raytraced } else { AoMode::Off };
     s.lighting.ao_strength = ((tb(11) & 0xFF) as f64 / 53.0).clamp(0.0, 4.0);
     // MB3D's ambient shadow reaches far: the screen-space kinds search up to about half the image,
     // DEAO rays up to DEAOmaxL (374) times half the image diagonal. As a share of the distance:
@@ -696,22 +546,12 @@ pub fn import_binary(b: &[u8]) -> Result<Import, String> {
     let mut stops: Vec<ColorStop> = (0..10)
         .map(|k| {
             let o = light + 260 + k * 10;
-            ColorStop {
-                pos: r.u16(o) as f64 / 32767.0,
-                color: r.rgb(o + 2),
-                specular: r.rgb(o + 6),
-                transparency: r.u8(o + 9) as f32 / 255.0,
-                emission: 0.0,
-            }
+            ColorStop { pos: r.u16(o) as f64 / 32767.0, color: r.rgb(o + 2), specular: r.rgb(o + 6), transparency: r.u8(o + 9) as f32 / 255.0, emission: 0.0 }
         })
         .collect();
     stops.sort_by(|a, b| a.pos.total_cmp(&b.pos));
     // Cycling colors wrap from the last stop to the first, else the last color stays.
-    let end = if cycling {
-        stops.first().cloned()
-    } else {
-        stops.last().cloned()
-    };
+    let end = if cycling { stops.first().cloned() } else { stops.last().cloned() };
     if let Some(end) = end {
         stops.push(ColorStop { pos: 1.0, ..end });
     }
@@ -758,13 +598,7 @@ pub fn import_binary(b: &[u8]) -> Result<Import, String> {
     } else {
         // Mandelbulb3D's color index (CalcThread, CalcColors):
         //   index = 32767 - (smooth its + col_plus + var_mul * ln(threshold)) * 32767 / (max its + 1)
-        let max_its = s
-            .fractal
-            .combine
-            .as_ref()
-            .map_or(s.fractal.max_iterations, |c| {
-                c.max_iterations.max(s.fractal.max_iterations)
-            });
+        let max_its = s.fractal.combine.as_ref().map_or(s.fractal.max_iterations, |c| c.max_iterations.max(s.fractal.max_iterations));
         let m = 32767.0 / (max_its as f64 + 1.0);
         let (mut y1, mut z1, mut box_sum, mut box_its) = (0.0, 0.0, 0.0, 0.0);
         for (its, de, first, name) in &color_info {
@@ -785,11 +619,7 @@ pub fn import_binary(b: &[u8]) -> Result<Import, String> {
             }
         }
         let var_mul = if z1 > 1e-3 { y1 / z1 } else { 0.6 };
-        let col_plus = if box_its > 0.0 {
-            (box_sum / box_its).powf(0.25) * 40.0 - 49.0
-        } else {
-            0.0
-        } + max_its as f64 * 0.1;
+        let col_plus = if box_its > 0.0 { (box_sum / box_its).powf(0.25) * 40.0 - 49.0 } else { 0.0 } + max_its as f64 * 0.1;
         s.material.color_mode = ColorMode::IterationsRatio;
         s.material.color_scale = -m / span;
         s.material.color_offset = (32767.0 - c_start - m * col_plus) / span;
@@ -805,33 +635,12 @@ pub fn import_binary(b: &[u8]) -> Result<Import, String> {
     if map_nr != 0 {
         let cm = &mut s.material.color_map;
         cm.image = map_nr.to_string();
-        cm.mode = [
-            crate::scene::MapMode::Orbit,
-            crate::scene::MapMode::Normal,
-            crate::scene::MapMode::Wrap,
-            crate::scene::MapMode::Triplanar,
-        ][(r.u8(light + 68 + 32 + 24) & 3) as usize];
+        cm.mode = [crate::scene::MapMode::Orbit, crate::scene::MapMode::Normal, crate::scene::MapMode::Wrap, crate::scene::MapMode::Triplanar][(r.u8(light + 68 + 32 + 24) & 3) as usize];
         let ex2 = r.u8(light + 68 + 64 + 16) as i32 - 30;
-        cm.scale = if cm.mode == crate::scene::MapMode::Orbit {
-            1.05f64.powi(ex2)
-        } else {
-            1.2f64.powi(ex2)
-        };
-        let (a, b, c) = (
-            ((tb(7) >> 12) & 0xFF) as f64,
-            ((tb(7) >> 20) & 0xFF) as f64,
-            ((tb(8) >> 20) & 0xFF) as f64,
-        );
+        cm.scale = if cm.mode == crate::scene::MapMode::Orbit { 1.05f64.powi(ex2) } else { 1.2f64.powi(ex2) };
+        let (a, b, c) = (((tb(7) >> 12) & 0xFF) as f64, ((tb(7) >> 20) & 0xFF) as f64, ((tb(8) >> 20) & 0xFF) as f64);
         cm.offset = [a / 256.0, b / 256.0];
-        cm.rotation = if cm.mode == crate::scene::MapMode::Orbit {
-            [0.0, 0.0, (c - 128.0) * 360.0 / 256.0]
-        } else {
-            [
-                180.0 - a * 180.0 / 128.0,
-                b * 180.0 / 128.0,
-                c * 180.0 / 128.0,
-            ]
-        };
+        cm.rotation = if cm.mode == crate::scene::MapMode::Orbit { [0.0, 0.0, (c - 128.0) * 360.0 / 256.0] } else { [180.0 - a * 180.0 / 128.0, b * 180.0 / 128.0, c * 180.0 / 128.0] };
         cm.luminance_only = add_options & 4 != 0;
         if crate::maps::get_any(&cm.image).is_none() {
             warnings.push(format!("color map {map_nr} not found (set the Mandelbulb3D maps folder in the preferences); the gradient is used"));
@@ -879,16 +688,11 @@ pub fn import_binary(b: &[u8]) -> Result<Import, String> {
     let off = (base - ((tb(3) & 0xFFFF) as f64).sqrt() * 11.313708) * off_mul * 0.28;
     // Depth term (sShadZmul · zPos, TBpos[3] >> 16): zPos is the distance from the mid plane,
     // about t - vp_off + z_start - z_mid here.
-    let zmul = off_mul * 0.7 / (z_end - z_start).abs().max(1e-30)
-        * (128.0 - ((tb(3) >> 16) as f64).max(0.0).sqrt() * 11.313708);
+    let zmul = off_mul * 0.7 / (z_end - z_start).abs().max(1e-30) * (128.0 - ((tb(3) >> 16) as f64).max(0.0).sqrt() * 11.313708);
     s.fog.glow = gr * s.march.max_steps as f64;
     s.fog.glow_offset = (off + zmul * (z_start - z_mid - vp_off)).max(0.0);
     s.fog.glow_offset_depth = zmul;
-    s.fog.glow_color = [
-        srgb_to_linear(r.u8(light + 55)),
-        srgb_to_linear(r.u8(light + 59)),
-        srgb_to_linear(r.u8(light + 63)),
-    ];
+    s.fog.glow_color = [srgb_to_linear(r.u8(light + 55)), srgb_to_linear(r.u8(light + 59)), srgb_to_linear(r.u8(light + 63))];
     s.fog.glow_color2 = r.rgb(light + 4);
     s.fog.glow_mix_steps = if mix_mul > 0.0 { 1.0 / mix_mul } else { 0.0 };
     // Dynamic fog on iteration N: only ray steps whose estimate stopped after N iterations count.
@@ -920,11 +724,7 @@ pub fn import_binary(b: &[u8]) -> Result<Import, String> {
         let (z1, z2) = (r.f32(164) * width as f64, r.f32(410 + shift) * width as f64);
         let (lo, hi) = (z1.min(z2), z1.max(z2));
         let w = (1.0 + lo * pa) / (1.0 + hi * pa);
-        let sharp = if z2 > 0.0 {
-            (w * hi + lo) / (1.0 + w)
-        } else {
-            z1
-        };
+        let sharp = if z2 > 0.0 { (w * hi + lo) / (1.0 + w) } else { z1 };
         // Blur radius factor per pass (1 to 4 passes); the passes add up like independent blurs.
         let ap0 = r.f32(172).clamp(0.0001, 2.0);
         let ap = match (r.u8(181) >> 1) & 3 {
@@ -945,32 +745,18 @@ pub fn import_binary(b: &[u8]) -> Result<Import, String> {
             .map(|k| {
                 let o = light + 360 + k * 6;
                 let spec = srgb_to_linear(r.u8(o + 5));
-                ColorStop {
-                    pos: r.u16(o) as f64 / 32767.0,
-                    color: r.rgb(o + 2),
-                    specular: [spec; 3],
-                    transparency: 0.0,
-                    emission: 0.0,
-                }
+                ColorStop { pos: r.u16(o) as f64 / 32767.0, color: r.rgb(o + 2), specular: [spec; 3], transparency: 0.0, emission: 0.0 }
             })
             .collect();
         istops.sort_by(|a, b| a.pos.total_cmp(&b.pos));
-        let end = if cycling {
-            istops.first().cloned()
-        } else {
-            istops.last().cloned()
-        };
+        let end = if cycling { istops.first().cloned() } else { istops.last().cloned() };
         if let Some(end) = end {
             istops.push(ColorStop { pos: 1.0, ..end });
         }
         let s4 = ((tb_options & 0x7F) as f64).powi(4);
         let e4 = (((tb_options >> 7) & 0x7F) as f64).powi(4);
         let k = 0.000158025;
-        let span = if ((e4 - s4) * k).abs() < 1e-10 {
-            1e-10
-        } else {
-            (e4 - s4) * k
-        };
+        let span = if ((e4 - s4) * k).abs() < 1e-10 { 1e-10 } else { (e4 - s4) * k };
         s.material.interior = istops;
         s.material.interior_scale = 0.5 * 32767.0 / span;
         s.material.interior_offset = -0.5 * s4 * k / span;
@@ -1000,19 +786,12 @@ pub fn import_binary(b: &[u8]) -> Result<Import, String> {
         if sr & 2 != 0 {
             s.material.transmission = true;
             // In-and-outside rendering refracts nothing (CalcSRT).
-            s.material.refraction_index = if inside_mode == 2 {
-                1.0
-            } else {
-                r.f32(116).clamp(1.0, 5.0)
-            };
+            s.material.refraction_index = if inside_mode == 2 { 1.0 } else { r.f32(116).clamp(1.0, 5.0) };
             s.material.scattering = r.f32(120).clamp(0.0, 10000.0);
             s.material.absorption = r.f32(370).clamp(0.0, 1.0e6);
         }
         if sr & 4 != 0 {
-            warnings.push(
-                "reflections and transmission only on dIFS formulas are shown on all surfaces"
-                    .into(),
-            );
+            warnings.push("reflections and transmission only on dIFS formulas are shown on all surfaces".into());
         }
     }
 
@@ -1045,30 +824,18 @@ pub fn import_binary(b: &[u8]) -> Result<Import, String> {
 
     // ---- notes: authors
     if mand_id >= 41 {
-        let authors: Vec<String> = [382, 396]
-            .iter()
-            .map(|o| decode_author(&r, *o))
-            .filter(|a| !a.is_empty())
-            .collect();
+        let authors: Vec<String> = [382, 396].iter().map(|o| decode_author(&r, *o)).filter(|a| !a.is_empty()).collect();
         if !authors.is_empty() {
             s.notes = format!("Authors: {}", authors.join(", "));
         }
     }
     let version = r.f32(424 + shift);
-    s.notes = format!(
-        "{}\nImported from Mandelbulb3D (parameter version {mand_id}, program {version:.2})",
-        s.notes
-    )
-    .trim()
-    .to_string();
+    s.notes = format!("{}\nImported from Mandelbulb3D (parameter version {mand_id}, program {version:.2})", s.notes).trim().to_string();
     // Monte Carlo settings (every file has them; MB3D's defaults: depth 3, diffusity 0, soft
     // shadow radius 1): the bounces for path tracing, the rest as a note when changed.
     // Older parameter versions have other data there.
     let (mc_depth, mc_diff, mc_soft) = (r.u8(186), r.u8(125) as f64 / 100.0, r.short_float(224));
-    let mc_valid = mand_id >= 44
-        && (2..=31).contains(&mc_depth)
-        && mc_diff <= 2.5
-        && (0.0..=20.0).contains(&mc_soft);
+    let mc_valid = mand_id >= 44 && (2..=31).contains(&mc_depth) && mc_diff <= 2.5 && (0.0..=20.0).contains(&mc_soft);
     if mc_valid {
         s.lighting.path_bounces = (mc_depth as u32 - 1).clamp(1, 16);
     }
@@ -1109,9 +876,7 @@ mod tests {
 
     #[test]
     fn imports_sample_parameters() {
-        let Ok(rd) = std::fs::read_dir(sample_dir()) else {
-            return;
-        };
+        let Ok(rd) = std::fs::read_dir(sample_dir()) else { return };
         let mut ok = 0;
         for e in rd.flatten() {
             let p = e.path();

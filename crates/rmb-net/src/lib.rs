@@ -20,10 +20,7 @@ pub const PROTOCOL: u32 = 3;
 
 /// This machine's name (shown in the client lists).
 pub fn host_name() -> String {
-    sysinfo::System::host_name()
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "this machine".into())
+    sysinfo::System::host_name().ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "this machine".into())
 }
 
 /// Version string clients and servers must share (same program version, same protocol).

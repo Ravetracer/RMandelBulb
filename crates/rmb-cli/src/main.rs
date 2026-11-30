@@ -108,11 +108,7 @@ fn main() -> ExitCode {
             Ok(())
         }
         Some("-V" | "--version" | "version") => {
-            println!(
-                "rmb-cli {} (network protocol {})",
-                env!("CARGO_PKG_VERSION"),
-                rmb_net::PROTOCOL
-            );
+            println!("rmb-cli {} (network protocol {})", env!("CARGO_PKG_VERSION"), rmb_net::PROTOCOL);
             Ok(())
         }
         Some("-h" | "--help" | "help") | None => {
@@ -156,33 +152,10 @@ struct Opts {
 }
 
 fn parse(args: &[String]) -> Result<Opts, String> {
-    let mut o = Opts {
-        input: None,
-        output: None,
-        width: None,
-        height: None,
-        samples: 64,
-        cpu: false,
-        threads: None,
-        denoise: None,
-        fps: None,
-        from: None,
-        to: None,
-        ffmpeg: None,
-        audio: None,
-        audio_offset: None,
-        shutter: None,
-        sixteen: false,
-        exr: false,
-        tiles: None,
-    };
+    let mut o = Opts { input: None, output: None, width: None, height: None, samples: 64, cpu: false, threads: None, denoise: None, fps: None, from: None, to: None, ffmpeg: None, audio: None, audio_offset: None, shutter: None, sixteen: false, exr: false, tiles: None };
     let mut it = args.iter().peekable();
     while let Some(a) = it.next() {
-        let mut val = |name: &str| {
-            it.next()
-                .cloned()
-                .ok_or_else(|| format!("{name} needs a value"))
-        };
+        let mut val = |name: &str| it.next().cloned().ok_or_else(|| format!("{name} needs a value"));
         match a.as_str() {
             "-o" => o.output = Some(PathBuf::from(val("-o")?)),
             "-W" => o.width = Some(val("-W")?.parse().map_err(|_| "bad width")?),
@@ -194,24 +167,14 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             "--exr" => o.exr = true,
             "--tiles" => {
                 let v = val("--tiles")?;
-                o.tiles = Some(if v == "off" {
-                    0
-                } else {
-                    v.parse().map_err(|_| "bad tile size")?
-                });
+                o.tiles = Some(if v == "off" { 0 } else { v.parse().map_err(|_| "bad tile size")? });
             }
             "--fps" => o.fps = Some(val("--fps")?.parse().map_err(|_| "bad frame rate")?),
             "--from" => o.from = Some(val("--from")?.parse().map_err(|_| "bad frame number")?),
             "--to" => o.to = Some(val("--to")?.parse().map_err(|_| "bad frame number")?),
             "--ffmpeg" => o.ffmpeg = Some(PathBuf::from(val("--ffmpeg")?)),
             "--audio" => o.audio = Some(Some(PathBuf::from(val("--audio")?))),
-            "--audio-offset" => {
-                o.audio_offset = Some(
-                    val("--audio-offset")?
-                        .parse()
-                        .map_err(|_| "bad audio offset")?,
-                )
-            }
+            "--audio-offset" => o.audio_offset = Some(val("--audio-offset")?.parse().map_err(|_| "bad audio offset")?),
             "--no-audio" => o.audio = Some(None),
             "--shutter" => o.shutter = Some(val("--shutter")?.parse().map_err(|_| "bad shutter")?),
             "--denoise" => {
@@ -237,30 +200,15 @@ fn mesh(args: &[String], voxels: bool) -> Result<(), String> {
     let (mut input, mut output, mut bounds, mut cpu) = (None, None, None, false);
     let mut it = args.iter();
     while let Some(a) = it.next() {
-        let mut val = |name: &str| {
-            it.next()
-                .cloned()
-                .ok_or_else(|| format!("{name} needs a value"))
-        };
+        let mut val = |name: &str| it.next().cloned().ok_or_else(|| format!("{name} needs a value"));
         match a.as_str() {
             "-o" => output = Some(PathBuf::from(val("-o")?)),
             "-r" => s.resolution = val("-r")?.parse().map_err(|_| "bad resolution")?,
-            "--thickness" => {
-                s.thickness = val("--thickness")?.parse().map_err(|_| "bad thickness")?
-            }
+            "--thickness" => s.thickness = val("--thickness")?.parse().map_err(|_| "bad thickness")?,
             "--box" => {
-                let v: Vec<f64> = val("--box")?
-                    .split(',')
-                    .map(|x| x.trim().parse::<f64>())
-                    .collect::<Result<_, _>>()
-                    .map_err(|_| "bad box")?;
-                let [x0, y0, z0, x1, y1, z1] = v[..] else {
-                    return Err("--box needs six numbers".into());
-                };
-                bounds = Some((
-                    rmb_core::math::v3(x0, y0, z0),
-                    rmb_core::math::v3(x1, y1, z1),
-                ));
+                let v: Vec<f64> = val("--box")?.split(',').map(|x| x.trim().parse::<f64>()).collect::<Result<_, _>>().map_err(|_| "bad box")?;
+                let [x0, y0, z0, x1, y1, z1] = v[..] else { return Err("--box needs six numbers".into()) };
+                bounds = Some((rmb_core::math::v3(x0, y0, z0), rmb_core::math::v3(x1, y1, z1)));
             }
             "--no-colors" => {
                 s.colors = false;
@@ -268,15 +216,8 @@ fn mesh(args: &[String], voxels: bool) -> Result<(), String> {
             }
             "--hollow" if voxels => vs.hollow = true,
             "--no-refine" => s.refine = false,
-            "--min-piece" => {
-                s.min_piece = val("--min-piece")?.parse().map_err(|_| "bad piece size")?
-            }
-            "--reduce" => {
-                s.reduce = val("--reduce")?
-                    .parse::<f64>()
-                    .map_err(|_| "bad --reduce percentage")?
-                    .clamp(0.1, 100.0)
-            }
+            "--min-piece" => s.min_piece = val("--min-piece")?.parse().map_err(|_| "bad piece size")?,
+            "--reduce" => s.reduce = val("--reduce")?.parse::<f64>().map_err(|_| "bad --reduce percentage")?.clamp(0.1, 100.0),
             "--y-up" => s.y_up = true,
             "--cpu" => cpu = true,
             o if o.starts_with('-') => return Err(format!("unknown option '{o}'")),
@@ -288,47 +229,28 @@ fn mesh(args: &[String], voxels: bool) -> Result<(), String> {
     for e in rmb_core::compose::load_models(&scene) {
         eprintln!("warning: 3D model not loaded: {e}");
     }
-    let output = output.unwrap_or_else(|| {
-        if voxels {
-            input.with_extension("")
-        } else {
-            input.with_extension("ply")
-        }
-    });
+    let output = output.unwrap_or_else(|| if voxels { input.with_extension("") } else { input.with_extension("ply") });
     if voxels {
-        let vox = output
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("vox"));
-        vs.format = if vox {
-            VoxelFormat::MagicaVoxel
-        } else {
-            VoxelFormat::PngStack
-        };
+        let vox = output.extension().is_some_and(|e| e.eq_ignore_ascii_case("vox"));
+        vs.format = if vox { VoxelFormat::MagicaVoxel } else { VoxelFormat::PngStack };
     } else {
-        s.format =
-            MeshFormat::of_path(&output).ok_or("the output must end in .ply, .obj or .stl")?;
+        s.format = MeshFormat::of_path(&output).ok_or("the output must end in .ply, .obj or .stl")?;
     }
     let (lo, hi) = match bounds {
         Some(b) => b,
-        None => rmb_core::mesh_export::fit_bounds(&scene)
-            .ok_or("no surface found within ±64; give --box")?,
+        None => rmb_core::mesh_export::fit_bounds(&scene).ok_or("no surface found within ±64; give --box")?,
     };
     (s.min, s.max) = (lo, hi);
     if voxels {
         s = rmb_core::voxel_export::limited(&s, &vs);
     }
     let g = rmb_core::mesh_export::Grid::new(&s);
-    eprintln!(
-        "box ({:.4}, {:.4}, {:.4}) .. ({:.4}, {:.4}, {:.4}), grid {} × {} × {}",
-        lo.x, lo.y, lo.z, hi.x, hi.y, hi.z, g.n[0], g.n[1], g.n[2]
-    );
+    eprintln!("box ({:.4}, {:.4}, {:.4}) .. ({:.4}, {:.4}, {:.4}), grid {} × {} × {}", lo.x, lo.y, lo.z, hi.x, hi.y, hi.z, g.n[0], g.n[1], g.n[2]);
     let start = std::time::Instant::now();
     let mut gpu = if cpu {
         None
     } else {
-        match rmb_gpu::GpuContext::new_headless()
-            .and_then(|ctx| rmb_gpu::GridField::new(ctx, &scene, g))
-        {
+        match rmb_gpu::GpuContext::new_headless().and_then(|ctx| rmb_gpu::GridField::new(ctx, &scene, g)) {
             Ok(f) => Some(f),
             Err(e) => {
                 eprintln!("GPU not available ({e}), using the CPU");
@@ -337,9 +259,7 @@ fn mesh(args: &[String], voxels: bool) -> Result<(), String> {
         }
     };
     let mut last = -1i32;
-    let field = gpu
-        .as_mut()
-        .map(|f| f as &mut dyn rmb_core::mesh_export::Field);
+    let field = gpu.as_mut().map(|f| f as &mut dyn rmb_core::mesh_export::Field);
     let mut report = |f: f32| {
         let pc = (f * 100.0) as i32;
         if pc != last {
@@ -349,29 +269,15 @@ fn mesh(args: &[String], voxels: bool) -> Result<(), String> {
         true
     };
     let summary = if voxels {
-        let (n, files) =
-            rmb_core::voxel_export::export(&scene, &s, &vs, field, &output, &mut report)?;
-        format!(
-            "{n} voxels in {} file{}",
-            files.len(),
-            if files.len() == 1 { "" } else { "s" }
-        )
+        let (n, files) = rmb_core::voxel_export::export(&scene, &s, &vs, field, &output, &mut report)?;
+        format!("{n} voxels in {} file{}", files.len(), if files.len() == 1 { "" } else { "s" })
     } else {
-        let (v, t, pieces) =
-            rmb_core::mesh_export::export(&scene, &s, field, &output, &mut report)?;
-        let removed = if pieces > 0 {
-            format!(", {pieces} loose pieces removed")
-        } else {
-            String::new()
-        };
+        let (v, t, pieces) = rmb_core::mesh_export::export(&scene, &s, field, &output, &mut report)?;
+        let removed = if pieces > 0 { format!(", {pieces} loose pieces removed") } else { String::new() };
         format!("{v} vertices, {t} triangles{removed}")
     };
     eprintln!();
-    println!(
-        "{} ({summary}, {:.1} s)",
-        output.display(),
-        start.elapsed().as_secs_f64()
-    );
+    println!("{} ({summary}, {:.1} s)", output.display(), start.elapsed().as_secs_f64());
     Ok(())
 }
 
@@ -381,47 +287,21 @@ fn mesh(args: &[String], voxels: bool) -> Result<(), String> {
 fn batch(args: &[String]) -> Result<(), String> {
     use rmb_core::queue::{JobState, Queue, QueueJob};
     let o = parse(args)?;
-    let inputs: Vec<PathBuf> = args
-        .iter()
-        .filter(|a| !a.starts_with('-'))
-        .map(PathBuf::from)
-        .filter(|p| p.is_file())
-        .collect();
+    let inputs: Vec<PathBuf> = args.iter().filter(|a| !a.starts_with('-')).map(PathBuf::from).filter(|p| p.is_file()).collect();
     if inputs.is_empty() {
         return Err("no queue file or scenes given".into());
     }
-    let queue_file = (inputs.len() == 1
-        && inputs[0]
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("json")))
-    .then(|| inputs[0].clone());
+    let queue_file = (inputs.len() == 1 && inputs[0].extension().is_some_and(|e| e.eq_ignore_ascii_case("json"))).then(|| inputs[0].clone());
     let mut queue = match &queue_file {
         Some(f) => Queue::load(f)?,
         None => {
-            let samples = if args.iter().any(|a| a == "-s") {
-                o.samples
-            } else {
-                128
-            };
-            Queue {
-                jobs: inputs
-                    .iter()
-                    .map(|p| QueueJob::for_file(p, o.output.as_deref(), samples))
-                    .collect::<Result<_, _>>()?,
-            }
+            let samples = if args.iter().any(|a| a == "-s") { o.samples } else { 128 };
+            Queue { jobs: inputs.iter().map(|p| QueueJob::for_file(p, o.output.as_deref(), samples)).collect::<Result<_, _>>()? }
         }
     };
-    let ctx = if o.cpu {
-        None
-    } else {
-        Some(rmb_gpu::GpuContext::new_headless()?)
-    };
+    let ctx = if o.cpu { None } else { Some(rmb_gpu::GpuContext::new_headless()?) };
     let ffmpeg = rmb_core::video::ffmpeg_program(o.ffmpeg.as_deref());
-    let total = queue
-        .jobs
-        .iter()
-        .filter(|j| j.state == JobState::Waiting)
-        .count();
+    let total = queue.jobs.iter().filter(|j| j.state == JobState::Waiting).count();
     let (mut n, mut failed) = (0, 0);
     let start = std::time::Instant::now();
     while let Some(i) = queue.next_waiting() {
@@ -448,9 +328,7 @@ fn batch(args: &[String]) -> Result<(), String> {
         queue.jobs[i].state = match r {
             Ok(summary) => {
                 eprintln!("  {summary}");
-                JobState::Done {
-                    seconds: t0.elapsed().as_secs_f64(),
-                }
+                JobState::Done { seconds: t0.elapsed().as_secs_f64() }
             }
             Err(e) => {
                 eprintln!("  failed: {e}");
@@ -462,21 +340,8 @@ fn batch(args: &[String]) -> Result<(), String> {
             queue.save(f)?;
         }
     }
-    eprintln!(
-        "{n} job{} in {}{}",
-        if n == 1 { "" } else { "s" },
-        rmb_core::queue::duration(start.elapsed().as_secs_f64()),
-        if failed > 0 {
-            format!(", {failed} failed")
-        } else {
-            String::new()
-        }
-    );
-    if failed > 0 {
-        Err(format!("{failed} job(s) failed"))
-    } else {
-        Ok(())
-    }
+    eprintln!("{n} job{} in {}{}", if n == 1 { "" } else { "s" }, rmb_core::queue::duration(start.elapsed().as_secs_f64()), if failed > 0 { format!(", {failed} failed") } else { String::new() });
+    if failed > 0 { Err(format!("{failed} job(s) failed")) } else { Ok(()) }
 }
 
 fn load(o: &Opts) -> Result<rmb_core::Scene, String> {
@@ -513,10 +378,7 @@ fn image_size(o: &Opts, scene: &rmb_core::Scene) -> (u32, u32) {
 fn animate(args: &[String]) -> Result<(), String> {
     let o = parse(args)?;
     let scene = load(&o)?;
-    let mut anim = scene
-        .animation
-        .clone()
-        .ok_or("the scene has no animation")?;
+    let mut anim = scene.animation.clone().ok_or("the scene has no animation")?;
     if let Some(fps) = o.fps {
         anim.fps = fps;
     }
@@ -530,28 +392,17 @@ fn animate(args: &[String]) -> Result<(), String> {
         anim.shutter = sh;
     }
     // Audio-reactive drivers: the sound's levels.
-    if anim.ensure_audio_levels(
-        o.input.as_ref().and_then(|p| p.parent()),
-        &rmb_core::video::ffmpeg_program(o.ffmpeg.as_deref()),
-    )? {
+    if anim.ensure_audio_levels(o.input.as_ref().and_then(|p| p.parent()), &rmb_core::video::ffmpeg_program(o.ffmpeg.as_deref()))? {
         eprintln!("analysed the sound for the drivers");
     }
     let plan = rmb_core::animation::AnimationPlan::new(&anim)?;
     let (w, h) = image_size(&o, &scene);
     let last = plan.frame_count() - 1;
-    let (from, to) = (
-        o.from.unwrap_or(0).min(last),
-        o.to.unwrap_or(last).min(last),
-    );
+    let (from, to) = (o.from.unwrap_or(0).min(last), o.to.unwrap_or(last).min(last));
     if from > to {
         return Err("--from is after --to".into());
     }
-    let out = o.output.clone().unwrap_or_else(|| {
-        o.input
-            .as_ref()
-            .map(|p| p.with_extension("mp4"))
-            .unwrap_or_else(|| "animation.mp4".into())
-    });
+    let out = o.output.clone().unwrap_or_else(|| o.input.as_ref().map(|p| p.with_extension("mp4")).unwrap_or_else(|| "animation.mp4".into()));
     let mut format = rmb_core::video::VideoFormat::from_path(&out);
     // Image folders: 16-bit PNG or EXR on request.
     if format.is_images() {
@@ -563,36 +414,20 @@ fn animate(args: &[String]) -> Result<(), String> {
     }
     let ffmpeg = rmb_core::video::ffmpeg_program(o.ffmpeg.as_deref());
     if format.needs_ffmpeg() && !rmb_core::video::ffmpeg_available(&ffmpeg) {
-        return Err(format!(
-            "{} needs ffmpeg, which was not found (install it or give --ffmpeg)",
-            format.label()
-        ));
+        return Err(format!("{} needs ffmpeg, which was not found (install it or give --ffmpeg)", format.label()));
     }
-    let ctx = if o.cpu {
-        None
-    } else {
-        Some(rmb_gpu::GpuContext::new_headless()?)
-    };
+    let ctx = if o.cpu { None } else { Some(rmb_gpu::GpuContext::new_headless()?) };
     if let Some(c) = &ctx {
         eprintln!("GPU: {}", c.adapter_name);
     }
     // A sound given on the command line is relative to the working folder, the scene's to the
     // scene file.
-    let base = if matches!(o.audio, Some(Some(_))) {
-        None
-    } else {
-        o.input.as_ref().and_then(|p| p.parent())
-    };
+    let base = if matches!(o.audio, Some(Some(_))) { None } else { o.input.as_ref().and_then(|p| p.parent()) };
     let audio = anim.audio_track(from, base);
     if let Some(a) = audio.as_ref().filter(|_| !format.has_audio()) {
-        eprintln!(
-            "note: {} has no sound; {} left out",
-            format.label(),
-            a.path.display()
-        );
+        eprintln!("note: {} has no sound; {} left out", format.label(), a.path.display());
     }
-    let mut sink =
-        rmb_core::video::VideoSink::new(&out, format, w, h, plan.fps(), &ffmpeg, audio.as_ref())?;
+    let mut sink = rmb_core::video::VideoSink::new(&out, format, w, h, plan.fps(), &ffmpeg, audio.as_ref())?;
     let start = std::time::Instant::now();
     let cancel = std::sync::atomic::AtomicBool::new(false);
     let mut last_pct = u32::MAX;
@@ -624,12 +459,7 @@ fn animate(args: &[String]) -> Result<(), String> {
     result?;
     sink.finish()?;
     let n = to + 1 - from;
-    eprintln!(
-        "{} ({n} frames, {w} x {h}, {} samples, {:.1} s)",
-        out.display(),
-        o.samples,
-        start.elapsed().as_secs_f64()
-    );
+    eprintln!("{} ({n} frames, {w} x {h}, {} samples, {:.1} s)", out.display(), o.samples, start.elapsed().as_secs_f64());
     Ok(())
 }
 
@@ -638,18 +468,10 @@ fn render(args: &[String]) -> Result<(), String> {
     let mut scene = load(&o)?;
     override_denoise(&o, &mut scene.post);
     let (w, h) = image_size(&o, &scene);
-    let out = o.output.clone().unwrap_or_else(|| {
-        o.input
-            .as_ref()
-            .map(|p| p.with_extension("png"))
-            .unwrap_or_else(|| "out.png".into())
-    });
+    let out = o.output.clone().unwrap_or_else(|| o.input.as_ref().map(|p| p.with_extension("png")).unwrap_or_else(|| "out.png".into()));
     let prog = rmb_core::Program::for_scene(&scene);
     if !prog.missing.is_empty() {
-        eprintln!(
-            "warning: formulas not available: {}",
-            prog.missing.join(", ")
-        );
+        eprintln!("warning: formulas not available: {}", prog.missing.join(", "));
     }
     let start = std::time::Instant::now();
     let kind = rmb_core::io::image::ImageKind::of_path(&out, o.sixteen);
@@ -660,48 +482,27 @@ fn render(args: &[String]) -> Result<(), String> {
     };
     if let (Some(t), false) = (tile, o.cpu) {
         let ctx = rmb_gpu::GpuContext::new_headless()?;
-        eprintln!(
-            "GPU: {}, tiles of {t} px ({} × {})",
-            ctx.adapter_name,
-            w.div_ceil(t.clamp(64, 16384)),
-            h.div_ceil(t.clamp(64, 16384))
-        );
+        eprintln!("GPU: {}, tiles of {t} px ({} × {})", ctx.adapter_name, w.div_ceil(t.clamp(64, 16384)), h.div_ceil(t.clamp(64, 16384)));
         let mut last = 0;
-        let (image, denoised) = rmb_gpu::render_tiled_hdr(
-            ctx,
-            &scene,
-            w,
-            h,
-            o.samples,
-            t,
-            kind == rmb_core::io::image::ImageKind::Exr,
-            |p| {
-                let pct = (p * 100.0) as u32;
-                if pct != last {
-                    last = pct;
-                    eprint!("\r{pct:3}%");
-                }
-                true
-            },
-        )?;
+        let (image, denoised) = rmb_gpu::render_tiled_hdr(ctx, &scene, w, h, o.samples, t, kind == rmb_core::io::image::ImageKind::Exr, |p| {
+            let pct = (p * 100.0) as u32;
+            if pct != last {
+                last = pct;
+                eprint!("\r{pct:3}%");
+            }
+            true
+        })?;
         eprintln!();
         rmb_core::io::image::save_render_ex(&out, image, &scene, kind, true)?;
         if scene.post.denoise {
             eprintln!("{}", denoised.describe());
         }
-        eprintln!(
-            "{} ({w} x {h}, {} samples, {:.1} s)",
-            out.display(),
-            o.samples,
-            start.elapsed().as_secs_f64()
-        );
+        eprintln!("{} ({w} x {h}, {} samples, {:.1} s)", out.display(), o.samples, start.elapsed().as_secs_f64());
         return Ok(());
     }
     let image = if o.cpu {
         if let Some(t) = o.threads {
-            let _ = rayon::ThreadPoolBuilder::new()
-                .num_threads(t)
-                .build_global();
+            let _ = rayon::ThreadPoolBuilder::new().num_threads(t).build_global();
         }
         let ss = scene.post.output_scale();
         let mut r = rmb_core::render::cpu::CpuRenderer::new(scene.clone(), w * ss, h * ss);
@@ -710,11 +511,7 @@ fn render(args: &[String]) -> Result<(), String> {
             eprint!("\rsample {}/{}", i + 1, o.samples);
         }
         eprintln!();
-        if ss > 1 {
-            r.hdr_image().finish_supersampled(&scene.post)
-        } else {
-            r.hdr_image()
-        }
+        if ss > 1 { r.hdr_image().finish_supersampled(&scene.post) } else { r.hdr_image() }
     } else {
         let ctx = rmb_gpu::GpuContext::new_headless()?;
         eprintln!("GPU: {}", ctx.adapter_name);
@@ -734,12 +531,7 @@ fn render(args: &[String]) -> Result<(), String> {
     if scene.post.denoise {
         eprintln!("{}", denoised.describe());
     }
-    eprintln!(
-        "{} ({w} x {h}, {} samples, {:.1} s)",
-        out.display(),
-        o.samples,
-        start.elapsed().as_secs_f64()
-    );
+    eprintln!("{} ({w} x {h}, {} samples, {:.1} s)", out.display(), o.samples, start.elapsed().as_secs_f64());
     Ok(())
 }
 
@@ -757,24 +549,11 @@ fn info(args: &[String]) -> Result<(), String> {
     let s = load(&o)?;
     println!("Image      {} x {}", s.width, s.height);
     let c = &s.camera;
-    println!(
-        "Camera     position ({:.6}, {:.6}, {:.6}), fov {:.1}",
-        c.position.x, c.position.y, c.position.z, c.fov
-    );
-    println!(
-        "Iteration  max {} bailout {} julia {}",
-        s.fractal.max_iterations, s.fractal.bailout, s.fractal.julia
-    );
+    println!("Camera     position ({:.6}, {:.6}, {:.6}), fov {:.1}", c.position.x, c.position.y, c.position.z, c.fov);
+    println!("Iteration  max {} bailout {} julia {}", s.fractal.max_iterations, s.fractal.bailout, s.fractal.julia);
     for (i, sl) in s.fractal.slots.iter().enumerate() {
         let known = rmb_core::formula::find(&sl.formula).is_some();
-        println!(
-            "Slot {}     {} x{}{}  {:?}",
-            i + 1,
-            sl.formula,
-            sl.iterations,
-            if known { "" } else { "  (missing)" },
-            sl.params
-        );
+        println!("Slot {}     {} x{}{}  {:?}", i + 1, sl.formula, sl.iterations, if known { "" } else { "  (missing)" }, sl.params);
     }
     if !s.notes.is_empty() {
         println!("\n{}", s.notes);
@@ -788,11 +567,7 @@ fn formulas() {
         println!("{cat}");
         for f in lib.all().iter().filter(|f| f.def.category == cat) {
             let aliases: Vec<&str> = f.def.aliases.iter().map(|a| a.name.as_str()).collect();
-            let al = if aliases.is_empty() {
-                String::new()
-            } else {
-                format!("  [MB3D: {}]", aliases.join(", "))
-            };
+            let al = if aliases.is_empty() { String::new() } else { format!("  [MB3D: {}]", aliases.join(", ")) };
             println!("  {:<26}{}{al}", f.def.name, f.def.description);
         }
     }
@@ -816,12 +591,7 @@ fn m3f(args: &[String]) -> Result<(), String> {
     let mut files: Vec<PathBuf> = Vec::new();
     for input in &inputs {
         if input.is_dir() {
-            let mut f: Vec<PathBuf> = std::fs::read_dir(input)
-                .map_err(|e| e.to_string())?
-                .flatten()
-                .map(|e| e.path())
-                .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("m3f")))
-                .collect();
+            let mut f: Vec<PathBuf> = std::fs::read_dir(input).map_err(|e| e.to_string())?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("m3f"))).collect();
             f.sort();
             files.extend(f);
         } else {
@@ -832,19 +602,14 @@ fn m3f(args: &[String]) -> Result<(), String> {
     let (mut n_ok, mut n_fail) = (0, 0);
     let mut reasons: std::collections::BTreeMap<String, Vec<String>> = Default::default();
     for f in &files {
-        let name = f
-            .file_stem()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_default();
-        let res = rmb_core::formula::m3f::translate_file(f).and_then(|t| {
-            match rmb_core::formula::lang::parse_library(&t.source) {
-                Ok(_) => Ok(t.source),
-                Err(e) => {
-                    if verbose && files.len() == 1 {
-                        println!("{}", t.source);
-                    }
-                    Err(format!("generated source does not parse: {e}"))
+        let name = f.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        let res = rmb_core::formula::m3f::translate_file(f).and_then(|t| match rmb_core::formula::lang::parse_library(&t.source) {
+            Ok(_) => Ok(t.source),
+            Err(e) => {
+                if verbose && files.len() == 1 {
+                    println!("{}", t.source);
                 }
+                Err(format!("generated source does not parse: {e}"))
             }
         });
         match res {
@@ -867,18 +632,11 @@ fn m3f(args: &[String]) -> Result<(), String> {
             }
         }
     }
-    eprintln!(
-        "translated {n_ok} of {} formulas ({n_fail} failed)",
-        files.len()
-    );
+    eprintln!("translated {n_ok} of {} formulas ({n_fail} failed)", files.len());
     let mut rs: Vec<_> = reasons.into_iter().collect();
     rs.sort_by_key(|(_, v)| std::cmp::Reverse(v.len()));
     for (r, names) in rs.iter().take(40) {
-        eprintln!(
-            "{:4}  {r}  (e.g. {})",
-            names.len(),
-            names.iter().take(3).cloned().collect::<Vec<_>>().join(", ")
-        );
+        eprintln!("{:4}  {r}  (e.g. {})", names.len(), names.iter().take(3).cloned().collect::<Vec<_>>().join(", "));
     }
     if let Some(o) = output {
         let header = "// Generated by `rmb-cli m3f` from the Mandelbulb3D formula files (M3Formulas, GNU LGPL 2.1 or\n// later, by the Mandelbulb3D authors and formula contributors). Do not edit; regenerate.\n\n";

@@ -25,14 +25,7 @@ pub struct Document {
 
 impl Document {
     pub fn new(scene: Scene) -> Self {
-        Document {
-            saved: scene.clone(),
-            current: scene.clone(),
-            scene,
-            path: None,
-            undo: Vec::new(),
-            redo: Vec::new(),
-        }
+        Document { saved: scene.clone(), current: scene.clone(), scene, path: None, undo: Vec::new(), redo: Vec::new() }
     }
 
     /// Records an undo step if the scene changed since the last one.
@@ -58,16 +51,14 @@ impl Document {
     pub fn undo(&mut self) {
         self.commit();
         if let Some(s) = self.undo.pop() {
-            self.redo
-                .push(std::mem::replace(&mut self.current, s.clone()));
+            self.redo.push(std::mem::replace(&mut self.current, s.clone()));
             self.scene = s;
         }
     }
 
     pub fn redo(&mut self) {
         if let Some(s) = self.redo.pop() {
-            self.undo
-                .push(std::mem::replace(&mut self.current, s.clone()));
+            self.undo.push(std::mem::replace(&mut self.current, s.clone()));
             self.scene = s;
         }
     }
@@ -95,16 +86,7 @@ impl Document {
     }
 
     pub fn title(&self) -> String {
-        let name = self
-            .path
-            .as_ref()
-            .and_then(|p| p.file_name())
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_else(|| "Untitled".into());
-        if self.modified() {
-            format!("{name} •")
-        } else {
-            name
-        }
+        let name = self.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Untitled".into());
+        if self.modified() { format!("{name} •") } else { name }
     }
 }

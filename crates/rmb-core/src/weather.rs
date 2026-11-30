@@ -26,12 +26,7 @@ pub enum Precipitation {
 }
 
 impl Precipitation {
-    pub const ALL: [Precipitation; 4] = [
-        Precipitation::None,
-        Precipitation::Rain,
-        Precipitation::Snow,
-        Precipitation::Hail,
-    ];
+    pub const ALL: [Precipitation; 4] = [Precipitation::None, Precipitation::Rain, Precipitation::Snow, Precipitation::Hail];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -127,96 +122,16 @@ impl Default for Weather {
 
 /// Presets: name, precipitation, intensity, wind, wetness, snow cover, splashes, lens drops,
 /// mist.
-type WeatherPreset = (
-    &'static str,
-    Precipitation,
-    f64,
-    f64,
-    f64,
-    f64,
-    f64,
-    f64,
-    f64,
-);
+type WeatherPreset = (&'static str, Precipitation, f64, f64, f64, f64, f64, f64, f64);
 
 const PRESETS: &[WeatherPreset] = &[
-    (
-        "Clear",
-        Precipitation::None,
-        0.5,
-        0.2,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-    ),
-    (
-        "Drizzle",
-        Precipitation::Rain,
-        0.3,
-        0.1,
-        0.6,
-        0.0,
-        0.4,
-        0.3,
-        0.05,
-    ),
-    (
-        "Downpour",
-        Precipitation::Rain,
-        1.0,
-        0.35,
-        1.0,
-        0.0,
-        1.0,
-        0.8,
-        0.1,
-    ),
-    (
-        "Snowfall",
-        Precipitation::Snow,
-        0.5,
-        0.15,
-        0.0,
-        0.7,
-        0.0,
-        0.0,
-        0.03,
-    ),
-    (
-        "Blizzard",
-        Precipitation::Snow,
-        1.0,
-        1.2,
-        0.0,
-        1.0,
-        0.0,
-        0.0,
-        0.15,
-    ),
-    (
-        "Hailstorm",
-        Precipitation::Hail,
-        0.7,
-        0.3,
-        0.7,
-        0.15,
-        0.8,
-        0.4,
-        0.0,
-    ),
-    (
-        "Morning mist",
-        Precipitation::None,
-        0.5,
-        0.0,
-        0.3,
-        0.0,
-        0.0,
-        0.0,
-        0.35,
-    ),
+    ("Clear", Precipitation::None, 0.5, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0),
+    ("Drizzle", Precipitation::Rain, 0.3, 0.1, 0.6, 0.0, 0.4, 0.3, 0.05),
+    ("Downpour", Precipitation::Rain, 1.0, 0.35, 1.0, 0.0, 1.0, 0.8, 0.1),
+    ("Snowfall", Precipitation::Snow, 0.5, 0.15, 0.0, 0.7, 0.0, 0.0, 0.03),
+    ("Blizzard", Precipitation::Snow, 1.0, 1.2, 0.0, 1.0, 0.0, 0.0, 0.15),
+    ("Hailstorm", Precipitation::Hail, 0.7, 0.3, 0.7, 0.15, 0.8, 0.4, 0.0),
+    ("Morning mist", Precipitation::None, 0.5, 0.0, 0.3, 0.0, 0.0, 0.0, 0.35),
 ];
 
 impl Weather {
@@ -226,19 +141,9 @@ impl Weather {
 
     /// Sets a preset's precipitation (with its kind's size, speed and color), amounts and mist.
     pub fn apply_preset(&mut self, name: &str) -> bool {
-        let Some(p) = PRESETS.iter().find(|p| p.0 == name) else {
-            return false;
-        };
+        let Some(p) = PRESETS.iter().find(|p| p.0 == name) else { return false };
         self.set_kind(p.1);
-        (
-            self.intensity,
-            self.wind,
-            self.wetness,
-            self.snow_cover,
-            self.splashes,
-            self.lens_drops,
-            self.mist,
-        ) = (p.2, p.3, p.4, p.5, p.6, p.7, p.8);
+        (self.intensity, self.wind, self.wetness, self.snow_cover, self.splashes, self.lens_drops, self.mist) = (p.2, p.3, p.4, p.5, p.6, p.7, p.8);
         // Mist hugs the ground when it is the main thing; with precipitation it is a light haze.
         self.mist_height = if p.1 == Precipitation::None { 0.5 } else { 1.5 };
         true
@@ -254,10 +159,7 @@ impl Weather {
 
     /// Whether anything of the weather shows (GPU switch `WEATHER`).
     pub fn active(&self) -> bool {
-        (self.precipitation != Precipitation::None && self.intensity > 0.0)
-            || self.mist > 0.0
-            || self.snow_cover > 0.0
-            || self.wetness > 0.0
+        (self.precipitation != Precipitation::None && self.intensity > 0.0) || self.mist > 0.0 || self.snow_cover > 0.0 || self.wetness > 0.0
     }
 }
 
@@ -375,42 +277,21 @@ impl WeatherFrame {
         let a = w.wind_direction.to_radians();
         let fall = v3(a.cos() * w.wind, a.sin() * w.wind, -1.0).normalize();
         let c = w.color.map(|v| v as f64);
-        let haze_top = if scene.sky.clouds.enabled {
-            scene.sky.clouds.base
-        } else {
-            20.0
-        };
+        let haze_top = if scene.sky.clouds.enabled { scene.sky.clouds.base } else { 20.0 };
         let mist_c = w.mist_color.map(|v| v as f64);
         Some(WeatherFrame {
             kind: if falling { kind } else { Precipitation::None },
-            share: if falling {
-                w.intensity.clamp(0.0, 1.0) * kind_share(kind)
-            } else {
-                0.0
-            },
+            share: if falling { w.intensity.clamp(0.0, 1.0) * kind_share(kind) } else { 0.0 },
             radius,
             cell,
             fall,
             // A rain drop moves this far while the shutter is open (1/50 s), but stays in its cell.
-            streak: if kind == Precipitation::Rain {
-                (w.speed * 0.02).min(cell * 0.6)
-            } else {
-                0.0
-            },
+            streak: if kind == Precipitation::Rain { (w.speed * 0.02).min(cell * 0.6) } else { 0.0 },
             offset: fall * (w.speed * w.time),
             reach: w.reach.max(0.0),
             light: [0, 1, 2].map(|k| c[k] * light[k]),
             opacity: kind_opacity(kind),
-            haze: if falling {
-                HAZE * w.intensity.clamp(0.0, 1.0)
-                    * if kind == Precipitation::Snow {
-                        2.0
-                    } else {
-                        1.0
-                    }
-            } else {
-                0.0
-            },
+            haze: if falling { HAZE * w.intensity.clamp(0.0, 1.0) * if kind == Precipitation::Snow { 2.0 } else { 1.0 } } else { 0.0 },
             haze_top,
             haze_light: [0, 1, 2].map(|k| c[k] * light[k] * 0.8),
             mist: w.mist.max(0.0),
@@ -421,16 +302,8 @@ impl WeatherFrame {
             snow_cover: w.snow_cover.clamp(0.0, 1.0),
             snow_color: w.snow_color.map(|v| v as f64),
             snow_slope: w.snow_slope.clamp(0.0, 1.0),
-            splashes: if kind == Precipitation::Rain || kind == Precipitation::Hail {
-                w.splashes.clamp(0.0, 1.0) * w.intensity.clamp(0.0, 1.0)
-            } else {
-                0.0
-            },
-            lens_drops: if kind == Precipitation::Rain || kind == Precipitation::Hail {
-                w.lens_drops.clamp(0.0, 1.0) * w.intensity.clamp(0.0, 1.0)
-            } else {
-                0.0
-            },
+            splashes: if kind == Precipitation::Rain || kind == Precipitation::Hail { w.splashes.clamp(0.0, 1.0) * w.intensity.clamp(0.0, 1.0) } else { 0.0 },
+            lens_drops: if kind == Precipitation::Rain || kind == Precipitation::Hail { w.lens_drops.clamp(0.0, 1.0) * w.intensity.clamp(0.0, 1.0) } else { 0.0 },
             ripple_cell: radius * RIPPLE_CELL,
             time: w.time,
             origin: V3::from_array(w.origin),
@@ -441,19 +314,12 @@ impl WeatherFrame {
 /// The particle of grid cell `c`, if any: its center (grid coordinates, before the fall
 /// offset).
 fn particle(f: &WeatherFrame, c: [i32; 3]) -> Option<V3> {
-    let h =
-        |k: i32| crate::render::hash3(c[0].wrapping_add(k.wrapping_mul(7919)), c[1], c[2]) as f64;
+    let h = |k: i32| crate::render::hash3(c[0].wrapping_add(k.wrapping_mul(7919)), c[1], c[2]) as f64;
     if h(0) >= f.share {
         return None;
     }
     // Well inside its cell (with its streak), so walking the cells finds it.
-    Some(
-        v3(
-            c[0] as f64 + 0.2 + 0.6 * h(1),
-            c[1] as f64 + 0.2 + 0.6 * h(2),
-            c[2] as f64 + 0.2 + 0.6 * h(3),
-        ) * f.cell,
-    )
+    Some(v3(c[0] as f64 + 0.2 + 0.6 * h(1), c[1] as f64 + 0.2 + 0.6 * h(2), c[2] as f64 + 0.2 + 0.6 * h(3)) * f.cell)
 }
 
 /// Closest approach of the ray part `o + d s` (0..`t_end`) to the segment a..b: (distance, s).
@@ -463,22 +329,10 @@ fn ray_segment(o: V3, d: V3, t_end: f64, a: V3, b: V3) -> (f64, f64) {
     let (dd, de, ee) = (d.dot(d), d.dot(e), e.dot(e));
     let (dw, ew) = (d.dot(w), e.dot(w));
     let den = dd * ee - de * de;
-    let mut s = if den > 1e-12 {
-        ((de * ew - ee * dw) / den).clamp(0.0, t_end)
-    } else {
-        (-dw / dd.max(1e-12)).clamp(0.0, t_end)
-    };
-    let u = if ee > 1e-12 {
-        ((de * s + ew) / ee).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
+    let mut s = if den > 1e-12 { ((de * ew - ee * dw) / den).clamp(0.0, t_end) } else { (-dw / dd.max(1e-12)).clamp(0.0, t_end) };
+    let u = if ee > 1e-12 { ((de * s + ew) / ee).clamp(0.0, 1.0) } else { 0.0 };
     s = ((de * u - dw) / dd.max(1e-12)).clamp(0.0, t_end);
-    let u = if ee > 1e-12 {
-        ((de * s + ew) / ee).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
+    let u = if ee > 1e-12 { ((de * s + ew) / ee).clamp(0.0, 1.0) } else { 0.0 };
     ((o + d * s - (a + e * u)).length(), s)
 }
 
@@ -493,16 +347,8 @@ pub fn particles(f: &WeatherFrame, o: V3, d: V3, t_end: f64, pixel: f64) -> (f64
     // Grid coordinates: world minus the fallen way.
     let g = o + f.origin - f.offset;
     let inv = 1.0 / f.cell;
-    let mut c = [
-        (g.x * inv).floor() as i32,
-        (g.y * inv).floor() as i32,
-        (g.z * inv).floor() as i32,
-    ];
-    let step = [
-        d.x.signum() as i32,
-        d.y.signum() as i32,
-        d.z.signum() as i32,
-    ];
+    let mut c = [(g.x * inv).floor() as i32, (g.y * inv).floor() as i32, (g.z * inv).floor() as i32];
+    let step = [d.x.signum() as i32, d.y.signum() as i32, d.z.signum() as i32];
     let next = |gc: f64, dc: f64, ci: i32| -> f64 {
         if dc.abs() < 1e-12 {
             return f64::MAX;
@@ -510,16 +356,8 @@ pub fn particles(f: &WeatherFrame, o: V3, d: V3, t_end: f64, pixel: f64) -> (f64
         let edge = (ci as f64 + if dc > 0.0 { 1.0 } else { 0.0 }) * f.cell;
         (edge - gc) / dc
     };
-    let mut tn = [
-        next(g.x, d.x, c[0]),
-        next(g.y, d.y, c[1]),
-        next(g.z, d.z, c[2]),
-    ];
-    let dt = [
-        f.cell / d.x.abs().max(1e-12),
-        f.cell / d.y.abs().max(1e-12),
-        f.cell / d.z.abs().max(1e-12),
-    ];
+    let mut tn = [next(g.x, d.x, c[0]), next(g.y, d.y, c[1]), next(g.z, d.z, c[2])];
+    let dt = [f.cell / d.x.abs().max(1e-12), f.cell / d.y.abs().max(1e-12), f.cell / d.z.abs().max(1e-12)];
     let mut t = 0.0;
     for _ in 0..MAX_CELLS {
         if t > t_max || keep < 0.01 {
@@ -529,11 +367,7 @@ pub fn particles(f: &WeatherFrame, o: V3, d: V3, t_end: f64, pixel: f64) -> (f64
             let half = f.fall * (f.streak * 0.5);
             let (dist, s) = ray_segment(g, d, t_max, p - half, p + half);
             let w = f.radius.max(pixel * s * 0.7);
-            let cover = if f.kind == Precipitation::Rain {
-                f.radius / w
-            } else {
-                (f.radius / w) * (f.radius / w)
-            };
+            let cover = if f.kind == Precipitation::Rain { f.radius / w } else { (f.radius / w) * (f.radius / w) };
             // Right in front of the lens a particle would be a big blob: it fades in from 20
             // to 60 radii (a camera blurs it away).
             let near = smoothstep(f.radius * 20.0, f.radius * 60.0, s);
@@ -546,13 +380,7 @@ pub fn particles(f: &WeatherFrame, o: V3, d: V3, t_end: f64, pixel: f64) -> (f64
             }
         }
         // Into the next cell.
-        let k = if tn[0] < tn[1] {
-            if tn[0] < tn[2] { 0 } else { 2 }
-        } else if tn[1] < tn[2] {
-            1
-        } else {
-            2
-        };
+        let k = if tn[0] < tn[1] { if tn[0] < tn[2] { 0 } else { 2 } } else if tn[1] < tn[2] { 1 } else { 2 };
         t = tn[k];
         c[k] += step[k];
         tn[k] += dt[k];
@@ -573,17 +401,9 @@ pub fn haze(f: &WeatherFrame, o: V3, d: V3, t_end: f64) -> (f64, [f64; 3]) {
     } else if oz > f.haze_top {
         t1 = if d.z < -1e-9 { t1.min(f64::MAX) } else { 0.0 };
     }
-    let t0 = if d.z < -1e-9 && oz > f.haze_top {
-        f.reach.max((f.haze_top - oz) / d.z)
-    } else {
-        f.reach
-    };
+    let t0 = if d.z < -1e-9 && oz > f.haze_top { f.reach.max((f.haze_top - oz) / d.z) } else { f.reach };
     let len = (t1 - t0).max(0.0);
-    let keep = if len >= 1e30 {
-        0.0
-    } else {
-        (-f.haze * len).exp()
-    };
+    let keep = if len >= 1e30 { 0.0 } else { (-f.haze * len).exp() };
     (keep, f.haze_light.map(|l| l * (1.0 - keep)))
 }
 
@@ -596,18 +416,10 @@ pub fn mist_depth(f: &WeatherFrame, o: V3, d: V3, t_end: f64) -> f64 {
     let e0 = (-(o.z + f.origin.z - f.mist_base) / h).min(60.0);
     let k = d.z / h;
     if k.abs() < 1e-9 {
-        return if t_end >= 1e30 {
-            f64::MAX
-        } else {
-            f.mist * e0.exp() * t_end
-        };
+        return if t_end >= 1e30 { f64::MAX } else { f.mist * e0.exp() * t_end };
     }
     if t_end >= 1e30 {
-        return if k > 0.0 {
-            f.mist * e0.exp() / k
-        } else {
-            f64::MAX
-        };
+        return if k > 0.0 { f.mist * e0.exp() / k } else { f64::MAX };
     }
     // ∫ ρ0 exp(e0 - k t) dt = ρ0 e^e0 (1 - e^(-k t_end)) / k, the exponents kept bounded.
     let tail = (-k * t_end).min(60.0);
@@ -668,9 +480,7 @@ pub fn ripples(f: &WeatherFrame, p: V3) -> (f64, f64, f64) {
     for dy in -1..=1 {
         for dx in -1..=1 {
             let (ix, iy) = (cx + dx, cy + dy);
-            let h = |k: i32| {
-                crate::render::hash3(ix.wrapping_add(k.wrapping_mul(7919)), iy, 0x0a1b) as f64
-            };
+            let h = |k: i32| crate::render::hash3(ix.wrapping_add(k.wrapping_mul(7919)), iy, 0x0a1b) as f64;
             if h(0) >= f.splashes {
                 continue;
             }
@@ -678,14 +488,8 @@ pub fn ripples(f: &WeatherFrame, p: V3) -> (f64, f64, f64) {
             let cycle = f.time / LIFE + h(1);
             let k = cycle.floor() as i32;
             let age = (cycle - cycle.floor()) * LIFE;
-            let hk = |j: i32| {
-                crate::render::hash3(ix.wrapping_add(j.wrapping_mul(104_729)), iy, k) as f64
-            };
-            let center = v3(
-                (ix as f64 + 0.2 + 0.6 * hk(1)) * rc,
-                (iy as f64 + 0.2 + 0.6 * hk(2)) * rc,
-                0.0,
-            );
+            let hk = |j: i32| crate::render::hash3(ix.wrapping_add(j.wrapping_mul(104_729)), iy, k) as f64;
+            let center = v3((ix as f64 + 0.2 + 0.6 * hk(1)) * rc, (iy as f64 + 0.2 + 0.6 * hk(2)) * rc, 0.0);
             let (ex, ey) = (q.x - center.x, q.y - center.y);
             let r = (ex * ex + ey * ey).sqrt();
             let ring = age / LIFE * rc * 0.9;
@@ -737,11 +541,7 @@ mod tests {
         let mut hits = Vec::new();
         let n = (f.reach / f.cell) as i32 + 2;
         let g = o - f.offset;
-        let c0 = [
-            (g.x / f.cell).floor() as i32,
-            (g.y / f.cell).floor() as i32,
-            (g.z / f.cell).floor() as i32,
-        ];
+        let c0 = [(g.x / f.cell).floor() as i32, (g.y / f.cell).floor() as i32, (g.z / f.cell).floor() as i32];
         for x in -n..=n {
             for y in -n..=n {
                 for z in -n..=n {
@@ -758,11 +558,7 @@ mod tests {
         }
         let (keep, _) = particles(&f, o, d, f64::MAX, pixel);
         assert!(!hits.is_empty(), "the test ray meets particles");
-        assert!(
-            (keep - brute).abs() < 0.02,
-            "walk {keep} vs scan {brute} ({} hits)",
-            hits.len()
-        );
+        assert!((keep - brute).abs() < 0.02, "walk {keep} vs scan {brute} ({} hits)", hits.len());
     }
 
     #[test]
@@ -772,17 +568,11 @@ mod tests {
         w.time = 2.0;
         let b = frame(w.clone());
         assert!((b.offset - a.offset).length() > 1.0);
-        assert!(
-            b.offset.z < 0.0 && b.offset.x.abs() + b.offset.y.abs() > 0.0,
-            "slanted by the wind: {:?}",
-            b.offset
-        );
+        assert!(b.offset.z < 0.0 && b.offset.x.abs() + b.offset.y.abs() > 0.0, "slanted by the wind: {:?}", b.offset);
         let count = |share: f64| {
             let mut f = frame(rain());
             f.share = share;
-            (0..4000)
-                .filter(|i| particle(&f, [i % 20, (i / 20) % 20, i / 400]).is_some())
-                .count()
+            (0..4000).filter(|i| particle(&f, [i % 20, (i / 20) % 20, i / 400]).is_some()).count()
         };
         assert!(count(1.0) > count(0.5) && count(0.5) > count(0.1));
         assert!((count(0.5) as f64 / 4000.0 - 0.5).abs() < 0.05);
@@ -790,12 +580,7 @@ mod tests {
 
     #[test]
     fn the_mist_depth_matches_numeric_integration() {
-        let mut w = Weather {
-            mist: 0.8,
-            mist_base: -1.0,
-            mist_height: 0.7,
-            ..Weather::default()
-        };
+        let mut w = Weather { mist: 0.8, mist_base: -1.0, mist_height: 0.7, ..Weather::default() };
         w.precipitation = Precipitation::None;
         let f = frame(w);
         let o = v3(0.0, 0.0, 0.2);
@@ -822,30 +607,13 @@ mod tests {
         let mut w = Weather::default();
         w.apply_preset("Snowfall");
         let f = frame(w);
-        let cover_up = (0..200)
-            .map(|i| snow(&f, v3(i as f64 * 0.137, 0.3, 0.0), v3(0.0, 0.0, 1.0)))
-            .sum::<f64>();
-        let cover_side = (0..200)
-            .map(|i| snow(&f, v3(i as f64 * 0.137, 0.3, 0.0), v3(1.0, 0.0, 0.0)))
-            .sum::<f64>();
-        let cover_down = (0..200)
-            .map(|i| snow(&f, v3(i as f64 * 0.137, 0.3, 0.0), v3(0.0, 0.0, -1.0)))
-            .sum::<f64>();
-        assert!(
-            cover_up > 50.0 && cover_side < cover_up * 0.2 && cover_down == 0.0,
-            "{cover_up} {cover_side} {cover_down}"
-        );
+        let cover_up = (0..200).map(|i| snow(&f, v3(i as f64 * 0.137, 0.3, 0.0), v3(0.0, 0.0, 1.0))).sum::<f64>();
+        let cover_side = (0..200).map(|i| snow(&f, v3(i as f64 * 0.137, 0.3, 0.0), v3(1.0, 0.0, 0.0))).sum::<f64>();
+        let cover_down = (0..200).map(|i| snow(&f, v3(i as f64 * 0.137, 0.3, 0.0), v3(0.0, 0.0, -1.0))).sum::<f64>();
+        assert!(cover_up > 50.0 && cover_side < cover_up * 0.2 && cover_down == 0.0, "{cover_up} {cover_side} {cover_down}");
         // Ripples: something moves on the water in the rain, nothing without splashes.
         let mut r = frame(rain());
-        let field = |f: &WeatherFrame| {
-            (0..400)
-                .map(|i| {
-                    ripples(f, v3((i % 20) as f64 * 0.013, (i / 20) as f64 * 0.013, 0.0))
-                        .0
-                        .abs()
-                })
-                .sum::<f64>()
-        };
+        let field = |f: &WeatherFrame| (0..400).map(|i| ripples(f, v3((i % 20) as f64 * 0.013, (i / 20) as f64 * 0.013, 0.0)).0.abs()).sum::<f64>();
         assert!(field(&r) > 0.1);
         let early = field(&r);
         r.time += 0.37;

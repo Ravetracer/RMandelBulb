@@ -66,18 +66,8 @@ impl CpuFormula {
     pub fn compile(f: &FormulaDef) -> Self {
         let n_const = f.constant_count();
         let count = STATE_COUNT + n_const + f.locals.len();
-        let iter_layout = Layout {
-            state: 0,
-            param: STATE_COUNT,
-            local: STATE_COUNT + n_const,
-            count,
-        };
-        let init_layout = Layout {
-            state: usize::MAX / 4,
-            param: 0,
-            local: n_const,
-            count: usize::MAX / 4,
-        };
+        let iter_layout = Layout { state: 0, param: STATE_COUNT, local: STATE_COUNT + n_const, count };
+        let init_layout = Layout { state: usize::MAX / 4, param: 0, local: n_const, count: usize::MAX / 4 };
         CpuFormula {
             closure: block(&f.iter, iter_layout),
             jit: OnceLock::new(),
@@ -111,13 +101,7 @@ impl CpuFormula {
     /// The native code of `iter`, compiled on the first call (None when disabled by
     /// `RMB_NO_JIT`, not supported on this host or failed).
     pub fn native(&self) -> Option<super::jit::JitFn> {
-        *self.jit.get_or_init(|| {
-            if super::jit::disabled() {
-                None
-            } else {
-                super::jit::compile(&self.iter_ast, self.iter_layout, self.iter_regs)
-            }
-        })
+        *self.jit.get_or_init(|| if super::jit::disabled() { None } else { super::jit::compile(&self.iter_ast, self.iter_layout, self.iter_regs) })
     }
 
     /// Parameters followed by the `init` constants computed from them.
@@ -212,11 +196,7 @@ fn stmt(s: &Stmt, l: Layout) -> StmtFn {
 
 /// The iteration count `setcount` stores: `clamp(round(n), 0, 1e9)` (NaN: 0).
 pub fn count_value(n: f64) -> f64 {
-    if n.is_nan() {
-        0.0
-    } else {
-        n.round_ties_even().clamp(0.0, 1.0e9)
-    }
+    if n.is_nan() { 0.0 } else { n.round_ties_even().clamp(0.0, 1.0e9) }
 }
 
 fn cond(e: &Expr, l: Layout) -> BoolFn {
@@ -227,11 +207,7 @@ fn cond(e: &Expr, l: Layout) -> BoolFn {
         }
         Expr::Bin(op @ (BinOp::And | BinOp::Or), a, b) => {
             let (a, b) = (cond(a, l), cond(b, l));
-            if *op == BinOp::And {
-                Box::new(move |r| a(r) && b(r))
-            } else {
-                Box::new(move |r| a(r) || b(r))
-            }
+            if *op == BinOp::And { Box::new(move |r| a(r) && b(r)) } else { Box::new(move |r| a(r) || b(r)) }
         }
         Expr::Bin(op, a, b) => {
             let (a, b) = (num(a, l), num(b, l));
@@ -304,9 +280,7 @@ fn call(f: Func, args: &[Expr], l: Layout) -> NumFn {
         return if f == MapXY {
             Box::new(move |r| crate::maps::sample_xy(a[0](r), a[1](r), a[2](r), a[3](r)))
         } else {
-            Box::new(move |r| {
-                crate::maps::sample_sphere(a[0](r), a[1](r), a[2](r), a[3](r), a[4](r))
-            })
+            Box::new(move |r| crate::maps::sample_sphere(a[0](r), a[1](r), a[2](r), a[3](r), a[4](r)))
         };
     }
     if f == Select {
@@ -333,15 +307,7 @@ fn call(f: Func, args: &[Expr], l: Layout) -> NumFn {
             Ceil => f64::ceil,
             Fract => |v| v - v.floor(),
             Round => f64::round_ties_even,
-            Sign => |v| {
-                if v > 0.0 {
-                    1.0
-                } else if v < 0.0 {
-                    -1.0
-                } else {
-                    0.0
-                }
-            },
+            Sign => |v| if v > 0.0 { 1.0 } else if v < 0.0 { -1.0 } else { 0.0 },
             Sinh => f64::sinh,
             Cosh => f64::cosh,
             Tanh => f64::tanh,

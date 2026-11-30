@@ -32,14 +32,8 @@ const PRESETS: &[(&str, &str)] = &[
     ("Amazing Box", include_str!("../presets/amazing-box.rmb")),
     ("Menger sponge", include_str!("../presets/menger.rmb")),
     ("Kaleidoscopic IFS", include_str!("../presets/kifs.rmb")),
-    (
-        "Quaternion Julia",
-        include_str!("../presets/quaternion-julia.rmb"),
-    ),
-    (
-        "Neon box city",
-        include_str!("../presets/neon-box-city.rmb"),
-    ),
+    ("Quaternion Julia", include_str!("../presets/quaternion-julia.rmb")),
+    ("Neon box city", include_str!("../presets/neon-box-city.rmb")),
     ("Glass bulb", include_str!("../presets/glass-bulb.rmb")),
     ("Hybrid", include_str!("../presets/hybrid.rmb")),
 ];
@@ -119,9 +113,7 @@ impl Default for Explorer {
             strips: Default::default(),
             batches: Arc::new(Default::default()),
             next_key: 1,
-            seed: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(1, |d| d.as_nanos() as u64),
+            seed: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64),
             jobs: None,
             results: None,
             header_h: 24.0,
@@ -136,9 +128,7 @@ fn scene_of(source: &Source, attempt: u64) -> Scene {
     match source {
         Source::Scene(s) => (**s).clone(),
         Source::Random(kind, seed) => rmb_core::explore::random_framed(*kind, vary(*seed), 6),
-        Source::Mutation(base, what, strength, seed) => {
-            rmb_core::explore::mutate(base, *what, *strength, vary(*seed))
-        }
+        Source::Mutation(base, what, strength, seed) => rmb_core::explore::mutate(base, *what, *strength, vary(*seed)),
     }
 }
 
@@ -150,10 +140,7 @@ fn render(r: &mut Option<GpuRenderer>, scene: &Scene) -> (Vec<u8>, f64) {
     // count there picks the colors, which would shift at the thumbnail's coarser threshold).
     s.march.detail *= THUMB_H as f64 / s.height.max(1) as f64;
     s.post.denoise = false;
-    s.lighting
-        .lights
-        .iter_mut()
-        .for_each(|l| l.flare.enabled = false);
+    s.lighting.lights.iter_mut().for_each(|l| l.flare.enabled = false);
     rmb_core::compose::load_models(&s);
     if let Some(r) = r.as_mut() {
         r.set_scene(&s, THUMB_W, THUMB_H, false);
@@ -162,9 +149,7 @@ fn render(r: &mut Option<GpuRenderer>, scene: &Scene) -> (Vec<u8>, f64) {
             let mut half = None;
             for target in [THUMB_SAMPLES / 2, THUMB_SAMPLES] {
                 while r.samples() < target {
-                    if !r.work(std::time::Duration::from_millis(200), target)
-                        && r.last_error().is_some()
-                    {
+                    if !r.work(std::time::Duration::from_millis(200), target) && r.last_error().is_some() {
                         break;
                     }
                 }
@@ -202,11 +187,7 @@ impl Explorer {
                 }
                 // The quality filter remakes noisy random scenes and mutations; the least noisy
                 // try stays.
-                let tries = if job.filter && !matches!(job.source, Source::Scene(_)) {
-                    FILTER_TRIES
-                } else {
-                    1
-                };
+                let tries = if job.filter && !matches!(job.source, Source::Scene(_)) { FILTER_TRIES } else { 1 };
                 let mut best: Option<(Scene, Vec<u8>, f64)> = None;
                 for attempt in 0..tries {
                     if batches[job.strip].load(Ordering::Relaxed) != job.batch {
@@ -221,9 +202,7 @@ impl Explorer {
                         break;
                     }
                 }
-                let Some((scene, img, _)) = best else {
-                    continue;
-                };
+                let Some((scene, img, _)) = best else { continue };
                 if rtx.send((job.key, scene, img)).is_err() {
                     return;
                 }
@@ -236,31 +215,15 @@ impl Explorer {
     }
 
     /// Queues thumbnails for `strip` (replacing it).
-    fn start(
-        &mut self,
-        ctx: &egui::Context,
-        gpu: Option<GpuContext>,
-        strip: usize,
-        items: Vec<(String, Source)>,
-    ) {
+    fn start(&mut self, ctx: &egui::Context, gpu: Option<GpuContext>, strip: usize, items: Vec<(String, Source)>) {
         let tx = self.worker(ctx, gpu);
         let batch = self.batches[strip].fetch_add(1, Ordering::Relaxed) + 1;
         let mut list = Vec::new();
         for (name, source) in items.into_iter().take(MAX_THUMBS) {
             let key = self.next_key;
             self.next_key += 1;
-            list.push(Thumb {
-                key,
-                name,
-                done: None,
-            });
-            let _ = tx.send(Job {
-                key,
-                filter: self.filter,
-                batch,
-                strip,
-                source,
-            });
+            list.push(Thumb { key, name, done: None });
+            let _ = tx.send(Job { key, filter: self.filter, batch, strip, source });
         }
         self.strips[strip] = list;
     }
@@ -273,59 +236,22 @@ impl Explorer {
         let key = self.next_key;
         self.next_key += 1;
         let n = self.strips[strip].len() + 1;
-        self.strips[strip].push(Thumb {
-            key,
-            name: format!("Snapshot {n}"),
-            done: None,
-        });
-        let _ = tx.send(Job {
-            key,
-            filter: false,
-            batch,
-            strip,
-            source: Source::Scene(Arc::new(current.clone())),
-        });
+        self.strips[strip].push(Thumb { key, name: format!("Snapshot {n}"), done: None });
+        let _ = tx.send(Job { key, filter: false, batch, strip, source: Source::Scene(Arc::new(current.clone())) });
     }
 
     fn next_seed(&mut self) -> u64 {
-        self.seed = rmb_core::math::pcg(self.seed as u32) as u64
-            ^ self.seed.rotate_left(21).wrapping_add(0x9e37_79b9);
+        self.seed = rmb_core::math::pcg(self.seed as u32) as u64 ^ self.seed.rotate_left(21).wrapping_add(0x9e37_79b9);
         self.seed
     }
 
     fn fill(&mut self, ctx: &egui::Context, gpu: Option<GpuContext>, current: &Scene) {
         let items: Vec<(String, Source)> = match self.mode {
-            Mode::Presets => PRESETS
-                .iter()
-                .filter_map(|(name, json)| {
-                    Scene::from_json(json)
-                        .ok()
-                        .map(|s| (name.to_string(), Source::Scene(Arc::new(s))))
-                })
-                .collect(),
-            Mode::Random => (0..self.batch_size)
-                .map(|_| {
-                    (
-                        "Random".to_string(),
-                        Source::Random(self.kind, self.next_seed()),
-                    )
-                })
-                .collect(),
+            Mode::Presets => PRESETS.iter().filter_map(|(name, json)| Scene::from_json(json).ok().map(|s| (name.to_string(), Source::Scene(Arc::new(s))))).collect(),
+            Mode::Random => (0..self.batch_size).map(|_| ("Random".to_string(), Source::Random(self.kind, self.next_seed()))).collect(),
             Mode::Mutations => {
                 let base = Arc::new(current.clone());
-                (0..self.batch_size)
-                    .map(|_| {
-                        (
-                            "Mutation".to_string(),
-                            Source::Mutation(
-                                base.clone(),
-                                self.mutation,
-                                self.strength,
-                                self.next_seed(),
-                            ),
-                        )
-                    })
-                    .collect()
+                (0..self.batch_size).map(|_| ("Mutation".to_string(), Source::Mutation(base.clone(), self.mutation, self.strength, self.next_seed()))).collect()
             }
             Mode::Snapshots => return,
         };
@@ -344,18 +270,9 @@ impl Explorer {
     fn poll(&mut self, ctx: &egui::Context) {
         let Some(rx) = &self.results else { return };
         while let Ok((key, scene, img)) = rx.try_recv() {
-            let Some(t) = self.strips.iter_mut().flatten().find(|t| t.key == key) else {
-                continue;
-            };
-            let color = egui::ColorImage::from_rgba_unmultiplied(
-                [THUMB_W as usize, THUMB_H as usize],
-                &img,
-            );
-            let tex = ctx.load_texture(
-                format!("explore-{key}"),
-                color,
-                egui::TextureOptions::LINEAR,
-            );
+            let Some(t) = self.strips.iter_mut().flatten().find(|t| t.key == key) else { continue };
+            let color = egui::ColorImage::from_rgba_unmultiplied([THUMB_W as usize, THUMB_H as usize], &img);
+            let tex = ctx.load_texture(format!("explore-{key}"), color, egui::TextureOptions::LINEAR);
             t.done = Some((scene, tex));
         }
     }
@@ -366,12 +283,7 @@ impl Explorer {
     }
 
     /// Shows the lane; returns a scene the user picked.
-    pub fn show(
-        &mut self,
-        ui: &mut egui::Ui,
-        current: &Scene,
-        gpu: Option<GpuContext>,
-    ) -> Option<Scene> {
+    pub fn show(&mut self, ui: &mut egui::Ui, current: &Scene, gpu: Option<GpuContext>) -> Option<Scene> {
         let ctx = ui.ctx().clone();
         self.poll(&ctx);
         let strip = self.mode.index();
@@ -441,97 +353,46 @@ impl Explorer {
         let size = vec2(THUMB_W as f32, THUMB_H as f32) * 0.85;
         let list = &self.strips[strip];
         if list.is_empty() {
-            let (rect, _) =
-                ui.allocate_exact_size(vec2(ui.available_width(), size.y), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size.y), Sense::hover());
             let text = match self.mode {
                 Mode::Presets => "Loading presets…",
                 Mode::Random => "Empty: start a new batch of random fractals.",
                 Mode::Mutations => "Mutate makes variants of the current scene.",
                 Mode::Snapshots => "Snapshot keeps the current scene here.",
             };
-            ui.painter().text(
-                rect.left_center() + vec2(8.0, 0.0),
-                egui::Align2::LEFT_CENTER,
-                text,
-                egui::FontId::proportional(theme::fs(13.0)),
-                theme::TEXT_MUTED,
-            );
+            ui.painter().text(rect.left_center() + vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, text, egui::FontId::proportional(theme::fs(13.0)), theme::TEXT_MUTED);
             return None;
         }
         ui.style_mut().always_scroll_the_only_direction = true;
-        egui::ScrollArea::horizontal()
-            .id_salt(("explore-strip", strip))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    for t in list {
-                        let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-                        let p = ui.painter();
-                        p.rect_filled(rect, CornerRadius::same(6), theme::BG);
-                        match &t.done {
-                            Some((_, tex)) => {
-                                p.image(
-                                    tex.id(),
-                                    rect.shrink(1.0),
-                                    egui::Rect::from_min_max(
-                                        egui::pos2(0.0, 0.0),
-                                        egui::pos2(1.0, 1.0),
-                                    ),
-                                    Color32::WHITE,
-                                );
-                            }
-                            None => {
-                                p.text(
-                                    rect.center(),
-                                    egui::Align2::CENTER_CENTER,
-                                    "…",
-                                    egui::FontId::proportional(theme::fs(18.0)),
-                                    theme::TEXT_MUTED,
-                                );
-                            }
+        egui::ScrollArea::horizontal().id_salt(("explore-strip", strip)).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                for t in list {
+                    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+                    let p = ui.painter();
+                    p.rect_filled(rect, CornerRadius::same(6), theme::BG);
+                    match &t.done {
+                        Some((_, tex)) => {
+                            p.image(tex.id(), rect.shrink(1.0), egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
                         }
-                        if matches!(self.mode, Mode::Presets | Mode::Snapshots) {
-                            let bar = egui::Rect::from_min_max(
-                                egui::pos2(rect.left(), rect.bottom() - 18.0),
-                                rect.max,
-                            );
-                            p.rect_filled(
-                                bar,
-                                CornerRadius::same(4),
-                                Color32::from_black_alpha(150),
-                            );
-                            p.text(
-                                bar.left_center() + vec2(6.0, 0.0),
-                                egui::Align2::LEFT_CENTER,
-                                &t.name,
-                                egui::FontId::proportional(theme::fs(11.0)),
-                                theme::TEXT,
-                            );
-                        }
-                        let stroke = if resp.hovered() {
-                            Stroke::new(2.0, theme::ACCENT)
-                        } else {
-                            Stroke::new(1.0, theme::BORDER)
-                        };
-                        p.rect_stroke(
-                            rect,
-                            CornerRadius::same(6),
-                            stroke,
-                            egui::StrokeKind::Inside,
-                        );
-                        if let Some((scene, _)) = &t.done
-                            && resp
-                                .on_hover_text(format!(
-                                    "{}\n{}\nClick to take this scene",
-                                    t.name,
-                                    formula_list(scene)
-                                ))
-                                .clicked()
-                        {
-                            picked = Some(scene.clone());
+                        None => {
+                            p.text(rect.center(), egui::Align2::CENTER_CENTER, "…", egui::FontId::proportional(theme::fs(18.0)), theme::TEXT_MUTED);
                         }
                     }
-                });
+                    if matches!(self.mode, Mode::Presets | Mode::Snapshots) {
+                        let bar = egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - 18.0), rect.max);
+                        p.rect_filled(bar, CornerRadius::same(4), Color32::from_black_alpha(150));
+                        p.text(bar.left_center() + vec2(6.0, 0.0), egui::Align2::LEFT_CENTER, &t.name, egui::FontId::proportional(theme::fs(11.0)), theme::TEXT);
+                    }
+                    let stroke = if resp.hovered() { Stroke::new(2.0, theme::ACCENT) } else { Stroke::new(1.0, theme::BORDER) };
+                    p.rect_stroke(rect, CornerRadius::same(6), stroke, egui::StrokeKind::Inside);
+                    if let Some((scene, _)) = &t.done
+                        && resp.on_hover_text(format!("{}\n{}\nClick to take this scene", t.name, formula_list(scene))).clicked()
+                    {
+                        picked = Some(scene.clone());
+                    }
+                }
             });
+        });
         if self.busy(strip) {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
@@ -541,21 +402,13 @@ impl Explorer {
 
 /// The formulas of a scene, for the hover text.
 fn formula_list(scene: &Scene) -> String {
-    scene
-        .fractal
-        .slots
-        .iter()
-        .map(|s| s.formula.as_str())
-        .collect::<Vec<_>>()
-        .join(" + ")
+    scene.fractal.slots.iter().map(|s| s.formula.as_str()).collect::<Vec<_>>().join(" + ")
 }
 
 /// The button that starts a batch; "Cancel" while the strip's batch runs. True when clicked.
 fn batch_button(ui: &mut egui::Ui, busy: bool, label: &str, tip: &str) -> bool {
     if busy {
-        ui.button(format!("{}  Cancel", icons::X))
-            .on_hover_text("Stops making thumbnails; finished ones stay")
-            .clicked()
+        ui.button(format!("{}  Cancel", icons::X)).on_hover_text("Stops making thumbnails; finished ones stay").clicked()
     } else {
         ui.button(label).on_hover_text(tip).clicked()
     }

@@ -10,15 +10,11 @@ const KEY: &str = "rmandelbulb3d";
 
 /// Stores the scene as compressed text: Latin-1 (zTXt) when it fits, which older versions read
 /// too, else UTF-8 (iTXt; e.g. imported titles with other characters).
-fn write_scene_chunk<W: std::io::Write>(
-    w: &mut png::Writer<W>,
-    scene: &Scene,
-) -> Result<(), String> {
+fn write_scene_chunk<W: std::io::Write>(w: &mut png::Writer<W>, scene: &Scene) -> Result<(), String> {
     use png::text_metadata::{ITXtChunk, ZTXtChunk};
     let json = scene.to_json();
     if json.chars().all(|c| (c as u32) < 256) {
-        w.write_text_chunk(&ZTXtChunk::new(KEY, json))
-            .map_err(|e| e.to_string())
+        w.write_text_chunk(&ZTXtChunk::new(KEY, json)).map_err(|e| e.to_string())
     } else {
         let mut c = ITXtChunk::new(KEY, json);
         c.compressed = true;
@@ -27,13 +23,7 @@ fn write_scene_chunk<W: std::io::Write>(
 }
 
 /// Writes 8-bit RGBA; `scene` is stored in a compressed text chunk.
-pub fn write_png(
-    path: &Path,
-    width: u32,
-    height: u32,
-    rgba: &[u8],
-    scene: Option<&Scene>,
-) -> Result<(), String> {
+pub fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8], scene: Option<&Scene>) -> Result<(), String> {
     let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut enc = png::Encoder::new(std::io::BufWriter::new(file), width, height);
     enc.set_color(png::ColorType::Rgba);
@@ -47,13 +37,7 @@ pub fn write_png(
 }
 
 /// Writes 16-bit RGBA; `scene` as in [`write_png`].
-pub fn write_png16(
-    path: &Path,
-    width: u32,
-    height: u32,
-    rgba: &[u16],
-    scene: Option<&Scene>,
-) -> Result<(), String> {
+pub fn write_png16(path: &Path, width: u32, height: u32, rgba: &[u16], scene: Option<&Scene>) -> Result<(), String> {
     let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut enc = png::Encoder::new(std::io::BufWriter::new(file), width, height);
     enc.set_color(png::ColorType::Rgba);
@@ -72,20 +56,13 @@ pub fn write_png16(
 /// the hits from the camera, infinite where none), `albedo.R/G/B` (surface colors) and
 /// `normal.X/Y/Z` (world normals). Passes the image lacks are left out. The scene goes into a
 /// text attribute.
-pub fn write_exr(
-    path: &Path,
-    img: &crate::render::denoise::HdrImage,
-    scene: Option<&Scene>,
-) -> Result<(), String> {
+pub fn write_exr(path: &Path, img: &crate::render::denoise::HdrImage, scene: Option<&Scene>) -> Result<(), String> {
     use exr::prelude::*;
     let (w, h) = (img.width as usize, img.height as usize);
     let n = w * h;
-    let plane = |v: &[f32], k: usize, stride: usize| -> Vec<f32> {
-        (0..n).map(|i| v[i * stride + k]).collect()
-    };
+    let plane = |v: &[f32], k: usize, stride: usize| -> Vec<f32> { (0..n).map(|i| v[i * stride + k]).collect() };
     let mut channels: SmallVec<[AnyChannel<FlatSamples>; 4]> = SmallVec::new();
-    let mut add =
-        |name: &str, data: Vec<f32>| channels.push(AnyChannel::new(name, FlatSamples::F32(data)));
+    let mut add = |name: &str, data: Vec<f32>| channels.push(AnyChannel::new(name, FlatSamples::F32(data)));
     if img.color.len() != n * 3 {
         return Err("no image".into());
     }
@@ -111,21 +88,10 @@ pub fn write_exr(
     let mut attrs = LayerAttributes::default();
     if let Some(s) = scene {
         // UTF-8 bytes (EXR text is bytes; the checked constructor panics outside Latin-1).
-        attrs.other.insert(
-            Text::from(KEY),
-            AttributeValue::Text(Text::from_slice_unchecked(s.to_json().as_bytes())),
-        );
+        attrs.other.insert(Text::from(KEY), AttributeValue::Text(Text::from_slice_unchecked(s.to_json().as_bytes())));
     }
-    let layer = Layer::new(
-        Vec2(w, h),
-        attrs,
-        Encoding::SMALL_LOSSLESS,
-        AnyChannels::sort(channels),
-    );
-    Image::from_layer(layer)
-        .write()
-        .to_file(path)
-        .map_err(|e| format!("{}: {e}", path.display()))
+    let layer = Layer::new(Vec2(w, h), attrs, Encoding::SMALL_LOSSLESS, AnyChannels::sort(channels));
+    Image::from_layer(layer).write().to_file(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Image file kinds of a finished render.
@@ -167,24 +133,13 @@ impl ImageKind {
 
 /// Finishes a rendered image (denoiser as the scene says; PNG with flares and post processing,
 /// EXR linear with passes) and writes it with the scene inside.
-pub fn save_render(
-    path: &Path,
-    img: crate::render::denoise::HdrImage,
-    scene: &Scene,
-    kind: ImageKind,
-) -> Result<crate::render::denoise::Outcome, String> {
+pub fn save_render(path: &Path, img: crate::render::denoise::HdrImage, scene: &Scene, kind: ImageKind) -> Result<crate::render::denoise::Outcome, String> {
     save_render_ex(path, img, scene, kind, false)
 }
 
 /// [`save_render`] for an image that is `denoised` already (tiled renders denoise every
 /// tile): the denoiser is skipped, the scene inside the file stays as it is.
-pub fn save_render_ex(
-    path: &Path,
-    img: crate::render::denoise::HdrImage,
-    scene: &Scene,
-    kind: ImageKind,
-    denoised: bool,
-) -> Result<crate::render::denoise::Outcome, String> {
+pub fn save_render_ex(path: &Path, img: crate::render::denoise::HdrImage, scene: &Scene, kind: ImageKind, denoised: bool) -> Result<crate::render::denoise::Outcome, String> {
     // Post processing and flares with the still image's driven values.
     let driven = crate::animation::still_scene(scene);
     let scene = driven.as_ref().unwrap_or(scene);
@@ -252,10 +207,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rmb-png-utf8-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         for (k, notes) in ["plain café", "Spirals ★ – 渦"].iter().enumerate() {
-            let scene = Scene {
-                notes: notes.to_string(),
-                ..Scene::default()
-            };
+            let scene = Scene { notes: notes.to_string(), ..Scene::default() };
             let path = dir.join(format!("{k}.png"));
             write_png(&path, 2, 2, &[0u8; 16], Some(&scene)).unwrap();
             let back = scene_from_png(&std::fs::read(&path).unwrap()).expect("scene");
@@ -278,37 +230,18 @@ mod tests {
         save_render(&path, img.clone(), &scene, ImageKind::Exr).unwrap();
         let exr = exr::prelude::read_all_flat_layers_from_file(&path).unwrap();
         let layer = &exr.layer_data[0];
-        let ch = |name: &str| -> Vec<f32> {
-            layer
-                .channel_data
-                .list
-                .iter()
-                .find(|c| c.name.to_string() == name)
-                .unwrap_or_else(|| panic!("no {name}"))
-                .sample_data
-                .values_as_f32()
-                .collect()
-        };
-        for name in [
-            "R", "G", "B", "coverage", "Z", "albedo.R", "normal.X", "normal.Z",
-        ] {
+        let ch = |name: &str| -> Vec<f32> { layer.channel_data.list.iter().find(|c| c.name.to_string() == name).unwrap_or_else(|| panic!("no {name}")).sample_data.values_as_f32().collect() };
+        for name in ["R", "G", "B", "coverage", "Z", "albedo.R", "normal.X", "normal.Z"] {
             assert_eq!(ch(name).len(), 48 * 32, "{name}");
         }
         let (cov, z, r_) = (ch("coverage"), ch("Z"), ch("R"));
         // The bulb fills the middle, the corners are background.
         let mid = 16 * 48 + 24;
         assert_eq!(cov[mid], 1.0);
-        assert!(
-            z[mid].is_finite() && z[mid] > 1.0 && z[mid] < 5.0,
-            "{}",
-            z[mid]
-        );
+        assert!(z[mid].is_finite() && z[mid] > 1.0 && z[mid] < 5.0, "{}", z[mid]);
         assert_eq!(cov[0], 0.0);
         assert!(z[0].is_infinite());
-        assert!(
-            (r_[mid] - img.color[mid * 3]).abs() < 1e-6,
-            "color is the linear render"
-        );
+        assert!((r_[mid] - img.color[mid * 3]).abs() < 1e-6, "color is the linear render");
         let png = dir.join("t.png");
         save_render(&png, img, &scene, ImageKind::Png16).unwrap();
         let back = image::open(&png).unwrap();

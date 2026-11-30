@@ -32,17 +32,6 @@ fn main() {
         let img = r.read_rgba8().expect("image");
         let (c, n) = thumb_quality(&half, &img);
         println!("{k:3} contrast {c:.3} noise {n:.3}");
-        image::save_buffer(
-            out.join(format!(
-                "{k:03}_c{:03}_n{:03}.png",
-                (c * 1000.0) as u32,
-                (n * 1000.0) as u32
-            )),
-            &img,
-            w,
-            h,
-            image::ColorType::Rgba8,
-        )
-        .expect("png");
+        image::save_buffer(out.join(format!("{k:03}_c{:03}_n{:03}.png", (c * 1000.0) as u32, (n * 1000.0) as u32)), &img, w, h, image::ColorType::Rgba8).expect("png");
     }
 }

@@ -9,10 +9,7 @@
 
 use std::sync::Arc;
 
-use crate::formula::lang::{
-    COUNT_SLOTS, STATE_AUX, STATE_COUNT, STATE_DR, STATE_ITER, STATE_JULIA, STATE_PX, STATE_ROLD,
-    STATE_ROUT, uses_state,
-};
+use crate::formula::lang::{COUNT_SLOTS, STATE_AUX, STATE_COUNT, STATE_DR, STATE_ITER, STATE_JULIA, STATE_PX, STATE_ROLD, STATE_ROUT, uses_state};
 use crate::formula::{DeKind, Formula};
 use crate::math::V3;
 use crate::scene::{CombineMode, Cutting, DeMode, Fractal, Slot};
@@ -177,11 +174,7 @@ pub struct ObjectProgram {
 impl ObjectProgram {
     /// World point `p` in the object's own coordinates, folded into one copy when repeated.
     pub fn local(&self, p: V3) -> V3 {
-        crate::compose::repeat_fold(
-            crate::compose::to_local(&self.inv, self.pos, self.size, p),
-            self.repeat,
-            self.repeat_limit,
-        )
+        crate::compose::repeat_fold(crate::compose::to_local(&self.inv, self.pos, self.size, p), self.repeat, self.repeat_limit)
     }
 }
 
@@ -198,12 +191,7 @@ impl MainTransform {
     pub fn of(t: &crate::compose::Transform) -> Option<MainTransform> {
         (!t.is_identity()).then(|| {
             let size = t.size();
-            MainTransform {
-                inv: t.inverse_rotation(),
-                pos: t.position,
-                size,
-                scale: size.x.min(size.y).min(size.z),
-            }
+            MainTransform { inv: t.inverse_rotation(), pos: t.position, size, scale: size.x.min(size.y).min(size.z) }
         })
     }
 
@@ -249,20 +237,10 @@ pub struct Orbit {
 
 /// Mandelbulb3D's 4D start rotation: Z(Y(X)) with X in the xw, Y in the yw, Z in the zw plane.
 fn rotation_matrix_4d(deg: [f64; 3]) -> [[f64; 4]; 4] {
-    let mut m = [
-        [1.0, 0.0, 0.0, 0.0],
-        [0.0, 1.0, 0.0, 0.0],
-        [0.0, 0.0, 1.0, 0.0],
-        [0.0, 0.0, 0.0, 1.0],
-    ];
+    let mut m = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
     for (axis, a) in deg.iter().enumerate() {
         let (s, c) = a.to_radians().sin_cos();
-        let mut r = [
-            [1.0, 0.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0, 0.0],
-            [0.0, 0.0, 0.0, 1.0],
-        ];
+        let mut r = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
         r[axis][axis] = c;
         r[3][3] = c;
         r[axis][3] = -s;
@@ -283,27 +261,17 @@ impl Program {
     /// not a constant expression counts every whole parameter value of its slot.
     pub fn map_numbers(&self) -> Vec<i32> {
         let mut out = Vec::new();
-        for s in self
-            .slots
-            .iter()
-            .chain(self.part2.iter().flat_map(|p| p.slots.iter()))
-        {
+        for s in self.slots.iter().chain(self.part2.iter().flat_map(|p| p.slots.iter())) {
             let args = crate::formula::lang::map_number_args(&s.formula.def.iter);
             if args.is_empty() {
                 continue;
             }
             let n = s.formula.def.constant_count();
-            let consts = &self.constants
-                [s.offset.min(self.constants.len())..(s.offset + n).min(self.constants.len())];
+            let consts = &self.constants[s.offset.min(self.constants.len())..(s.offset + n).min(self.constants.len())];
             for a in &args {
                 match const_value(a, consts) {
                     Some(v) => out.push(v.round() as i32),
-                    None => out.extend(
-                        consts
-                            .iter()
-                            .filter(|v| v.fract() == 0.0 && (0.0..100_000.0).contains(*v))
-                            .map(|v| *v as i32),
-                    ),
+                    None => out.extend(consts.iter().filter(|v| v.fract() == 0.0 && (0.0..100_000.0).contains(*v)).map(|v| *v as i32)),
                 }
             }
         }
@@ -319,29 +287,11 @@ impl Program {
     /// [`Program::new`] whose constants start at `base` of the scene's constants (object
     /// fractals follow the main fractal's).
     fn new_at(f: &Fractal, cut: &Cutting, base: usize) -> Program {
-        let split = f
-            .combine
-            .as_ref()
-            .map(|c| c.start.clamp(1, f.slots.len().max(1)))
-            .filter(|s| *s < f.slots.len());
+        let split = f.combine.as_ref().map(|c| c.start.clamp(1, f.slots.len().max(1))).filter(|s| *s < f.slots.len());
         let end1 = split.unwrap_or(f.slots.len());
-        let mut p = Self::build(
-            f,
-            &f.slots[..end1],
-            0,
-            f.repeat_from,
-            f.max_iterations,
-            base,
-        );
+        let mut p = Self::build(f, &f.slots[..end1], 0, f.repeat_from, f.max_iterations, base);
         if let (Some(start), Some(c)) = (split, f.combine.as_ref()) {
-            let mut p2 = Self::build(
-                f,
-                &f.slots[start..],
-                start,
-                c.repeat_from,
-                c.max_iterations,
-                base + p.constants.len(),
-            );
+            let mut p2 = Self::build(f, &f.slots[start..], start, c.repeat_from, c.max_iterations, base + p.constants.len());
             p.constants.append(&mut p2.constants);
             p.missing.append(&mut p2.missing);
             p.combine_mode = c.mode;
@@ -361,44 +311,23 @@ impl Program {
         {
             p.blend = Some(w);
         }
-        p.cuts = cut
-            .planes()
-            .iter()
-            .enumerate()
-            .filter(|(_, pl)| pl.enabled)
-            .map(|(a, pl)| (a, pl.position, pl.keep_above))
-            .collect();
-        let uses_w = |prog: &Program| {
-            prog.slots
-                .iter()
-                .any(|s| uses_state(&s.formula.def.iter, 3))
-        };
-        if f.rotation_4d.iter().any(|a| *a != 0.0)
-            && (uses_w(&p) || p.part2.as_deref().is_some_and(uses_w))
-        {
+        p.cuts = cut.planes().iter().enumerate().filter(|(_, pl)| pl.enabled).map(|(a, pl)| (a, pl.position, pl.keep_above)).collect();
+        let uses_w = |prog: &Program| prog.slots.iter().any(|s| uses_state(&s.formula.def.iter, 3));
+        if f.rotation_4d.iter().any(|a| *a != 0.0) && (uses_w(&p) || p.part2.as_deref().is_some_and(uses_w)) {
             p.rotation_4d = Some(rotation_matrix_4d(f.rotation_4d));
         }
         p
     }
 
     /// One chain: `slots` start at absolute slot index `first`; `repeat_from` is absolute.
-    fn build(
-        f: &Fractal,
-        slots_in: &[Slot],
-        first: usize,
-        repeat_abs: usize,
-        max_iterations: u32,
-        const_base: usize,
-    ) -> Program {
+    fn build(f: &Fractal, slots_in: &[Slot], first: usize, repeat_abs: usize, max_iterations: u32, const_base: usize) -> Program {
         let mut slots = Vec::new();
         let mut constants = Vec::new();
         let mut missing = Vec::new();
         let mut repeat_from = None;
         // A formula that sets iteration counts may switch on slots with 0 iterations; they stay
         // (so slot numbers match `Fractal::slots`) and are skipped while their count is 0.
-        let keep_zero = slots_in
-            .iter()
-            .any(|s| crate::formula::find(&s.formula).is_some_and(|f| f.def.sets_counts));
+        let keep_zero = slots_in.iter().any(|s| crate::formula::find(&s.formula).is_some_and(|f| f.def.sets_counts));
         for (i, s) in slots_in.iter().enumerate() {
             if s.iterations == 0 && !keep_zero {
                 continue;
@@ -426,31 +355,14 @@ impl Program {
             });
         }
         let difs = slots.iter().any(|s| s.formula.def.de == DeKind::Difs);
-        let kinds: Vec<DeKind> = slots
-            .iter()
-            .filter(|s| !s.transform && s.formula.def.de != DeKind::Difs)
-            .map(|s| s.formula.def.de)
-            .collect();
-        let auto_kind = if kinds.iter().all(|k| *k == DeKind::Log) && !kinds.is_empty() {
-            DeKind::Log
-        } else {
-            DeKind::Linear
-        };
+        let kinds: Vec<DeKind> = slots.iter().filter(|s| !s.transform && s.formula.def.de != DeKind::Difs).map(|s| s.formula.def.de).collect();
+        let auto_kind = if kinds.iter().all(|k| *k == DeKind::Log) && !kinds.is_empty() { DeKind::Log } else { DeKind::Linear };
         let mixed = kinds.iter().any(|k| *k != kinds[0]) || kinds.contains(&DeKind::Numeric);
         let (de_kind, numeric) = match f.de_mode {
             // Formulas with their own estimate decide (custom first, then max axis).
             DeMode::Auto if kinds.contains(&DeKind::Custom) => (DeKind::Custom, false),
-            DeMode::Auto if kinds.contains(&DeKind::MaxAxis) && !kinds.contains(&DeKind::Log) => {
-                (DeKind::MaxAxis, false)
-            }
-            DeMode::Auto => (
-                if kinds.contains(&DeKind::Numeric) {
-                    DeKind::Log
-                } else {
-                    auto_kind
-                },
-                mixed,
-            ),
+            DeMode::Auto if kinds.contains(&DeKind::MaxAxis) && !kinds.contains(&DeKind::Log) => (DeKind::MaxAxis, false),
+            DeMode::Auto => (if kinds.contains(&DeKind::Numeric) { DeKind::Log } else { auto_kind }, mixed),
             DeMode::Log => (DeKind::Log, false),
             DeMode::Linear => (DeKind::Linear, false),
             DeMode::NumericLog => (DeKind::Log, true),
@@ -470,11 +382,7 @@ impl Program {
             min_iterations: f.min_iterations,
             c_factor: f.c_factor,
             // Formulas with their own estimate (Kleinian sets) run every iteration.
-            bailout2: if de_kind == DeKind::Custom {
-                1.0e18
-            } else {
-                f.bailout * f.bailout
-            },
+            bailout2: if de_kind == DeKind::Custom { 1.0e18 } else { f.bailout * f.bailout },
             julia: f.julia,
             julia_c: f.julia_c,
             w_slice: f.w_slice,
@@ -535,8 +443,7 @@ impl Program {
                 Shape::Fractal(f) => {
                     // With DE combination and interpolation; no 4D rotation (the GPU has one
                     // rotation for the main fractal only).
-                    let mut op =
-                        Self::new_at(f, &crate::scene::Cutting::default(), p.constants.len());
+                    let mut op = Self::new_at(f, &crate::scene::Cutting::default(), p.constants.len());
                     op.rotation_4d = None;
                     // The Mandelbulber per-slot settings belong to the main fractal (the GPU
                     // keeps only iteration counts per object slot).
@@ -559,9 +466,7 @@ impl Program {
                     ObjectShape::Primitive(pr.index(), pr.params())
                 }
                 Shape::Model(m) => match crate::mesh::request(&m.path, &m.options) {
-                    crate::mesh::Status::Ready(v) => {
-                        ObjectShape::Model(Some(crate::mesh::Model::new(v, m)))
-                    }
+                    crate::mesh::Status::Ready(v) => ObjectShape::Model(Some(crate::mesh::Model::new(v, m))),
                     _ => ObjectShape::Model(None),
                 },
             };
@@ -570,40 +475,17 @@ impl Program {
                 inv: o.transform.inverse_rotation(),
                 pos: o.transform.position,
                 size: o.transform.size(),
-                scale: o
-                    .transform
-                    .size()
-                    .x
-                    .min(o.transform.size().y)
-                    .min(o.transform.size().z),
+                scale: o.transform.size().x.min(o.transform.size().y).min(o.transform.size().z),
                 op: o.op.index(),
                 smooth: o.smooth.max(0.0),
                 material: if o.material.own { i + 1 } else { 0 },
                 repeat: o.repeat.map(|c| c.max(0.0)),
                 repeat_limit: o.repeat_limit,
                 plants: match &o.shape {
-                    Shape::Primitive(crate::compose::Primitive::Seabed { phase, .. }) => {
-                        crate::plants::PlantField::on(
-                            &o.plants,
-                            crate::compose::SEABED_KIND,
-                            1.0,
-                            *phase,
-                        )
-                        .map(Arc::new)
-                    }
+                    Shape::Primitive(crate::compose::Primitive::Seabed { phase, .. }) => crate::plants::PlantField::on(&o.plants, crate::compose::SEABED_KIND, 1.0, *phase).map(Arc::new),
                     Shape::Primitive(crate::compose::Primitive::Landscape { phase, .. }) => {
-                        let size = if o.material.own {
-                            o.material.pattern_size
-                        } else {
-                            1.0
-                        };
-                        crate::plants::PlantField::on(
-                            &o.plants,
-                            crate::compose::LANDSCAPE_KIND,
-                            size,
-                            *phase,
-                        )
-                        .map(Arc::new)
+                        let size = if o.material.own { o.material.pattern_size } else { 1.0 };
+                        crate::plants::PlantField::on(&o.plants, crate::compose::LANDSCAPE_KIND, size, *phase).map(Arc::new)
                     }
                     _ => None,
                 },
@@ -625,9 +507,7 @@ impl Program {
         // Land plants: the root caches around the camera (picked up when they are ready).
         let cam = scene.camera.position;
         for o in &mut p.objects {
-            if let (ObjectShape::Primitive(crate::compose::LANDSCAPE_KIND, a), Some(field)) =
-                (&o.shape, &mut o.plants)
-            {
+            if let (ObjectShape::Primitive(crate::compose::LANDSCAPE_KIND, a), Some(field)) = (&o.shape, &mut o.plants) {
                 let q = crate::compose::to_local(&o.inv, o.pos, o.size, cam);
                 if let Some(f) = Arc::get_mut(field) {
                     f.attach_root_caches(a, q);
@@ -636,42 +516,22 @@ impl Program {
         }
         // Plants baked onto the hosts (picked up when their bake is ready).
         for host in crate::plant_cover::hosts(scene) {
-            let Some(crate::plant_cover::Status::Ready(set)) =
-                crate::plant_cover::request(scene, host)
-            else {
-                continue;
-            };
+            let Some(crate::plant_cover::Status::Ready(set)) = crate::plant_cover::request(scene, host) else { continue };
             let cover = crate::plant_cover::cover_of(scene, host).expect("host with plants");
-            let hp = if host == 0 {
-                Some(0)
-            } else {
-                crate::plant_cover::program_index(scene, host - 1).map(|j| j + 1)
-            };
+            let hp = if host == 0 { Some(0) } else { crate::plant_cover::program_index(scene, host - 1).map(|j| j + 1) };
             if let (Some(hp), Some(field)) = (hp, crate::plant_cover::field(&set, cover)) {
-                p.covers.push(crate::plant_cover::HostCover {
-                    host: hp,
-                    field,
-                    phase: cover.phase,
-                });
+                p.covers.push(crate::plant_cover::HostCover { host: hp, field, phase: cover.phase });
             }
         }
-        let used = std::iter::once(&scene.material.layers).chain(
-            p.objects
-                .iter()
-                .filter(|o| o.material > 0)
-                .map(|o| &scene.objects[o.material - 1].material.layers),
-        );
+        let used = std::iter::once(&scene.material.layers).chain(p.objects.iter().filter(|o| o.material > 0).map(|o| &scene.objects[o.material - 1].material.layers));
         for l in used.flatten().filter(|l| l.enabled) {
             p.layers = true;
             p.bump |= l.target.bends();
         }
         p.far_plants = scene.march.plant_far > 0.0 && p.objects.iter().any(|o| o.plants.is_some());
-        p.clouds =
-            scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.clouds.enabled;
-        p.lightning =
-            scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.storm.enabled;
-        p.weather = scene.background.mode == crate::scene::BackgroundMode::Sky
-            && scene.sky.weather.active();
+        p.clouds = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.clouds.enabled;
+        p.lightning = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.storm.enabled;
+        p.weather = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.weather.active();
         p
     }
 
@@ -696,15 +556,7 @@ impl Program {
     /// iterations or constant factor are set: the shader then includes that code.
     pub fn slot_extras(&self) -> bool {
         let uses = |p: &Program| {
-            p.min_iterations > 0
-                || p.c_factor != [1.0; 3]
-                || p.slots.iter().any(|s| {
-                    s.start > 0
-                        || s.stop != u32::MAX
-                        || s.weight != 1.0
-                        || !s.add_c
-                        || !s.check_bailout
-                })
+            p.min_iterations > 0 || p.c_factor != [1.0; 3] || p.slots.iter().any(|s| s.start > 0 || s.stop != u32::MAX || s.weight != 1.0 || !s.add_c || !s.check_bailout)
         };
         uses(self) || self.part2.as_deref().is_some_and(uses)
     }
@@ -715,8 +567,7 @@ impl Program {
             p.min_iterations = 0;
             p.c_factor = [1.0; 3];
             for s in &mut p.slots {
-                (s.start, s.stop, s.weight, s.add_c, s.check_bailout) =
-                    (0, u32::MAX, 1.0, true, true);
+                (s.start, s.stop, s.weight, s.add_c, s.check_bailout) = (0, u32::MAX, 1.0, true, true);
             }
         };
         clear(self);
@@ -729,29 +580,19 @@ impl Program {
     /// `sea_hit`): a point of the first water object's mean plane, its up axis and the
     /// object's number in `Orbit::object` (index + 1).
     pub fn sea_plane(&self) -> Option<(V3, V3, u32)> {
-        let (j, o) = self
-            .objects
-            .iter()
-            .enumerate()
-            .find(|(_, o)| matches!(o.shape, ObjectShape::Primitive(WATER_KIND, _)))?;
+        let (j, o) = self.objects.iter().enumerate().find(|(_, o)| matches!(o.shape, ObjectShape::Primitive(WATER_KIND, _)))?;
         let up = crate::math::v3(o.inv[2][0], o.inv[2][1], o.inv[2][2]);
         (up.length() > 1e-12).then(|| (o.pos, up.normalize(), j as u32 + 1))
     }
 
     /// The water surfaces among the objects (they reflect by themselves).
     pub fn has_water(&self) -> bool {
-        self.objects
-            .iter()
-            .any(|o| matches!(o.shape, ObjectShape::Primitive(WATER_KIND, _)))
+        self.objects.iter().any(|o| matches!(o.shape, ObjectShape::Primitive(WATER_KIND, _)))
     }
 
     pub fn signature(&self) -> String {
         let part = |p: &Program| -> String {
-            let mut s: String = p
-                .slots
-                .iter()
-                .map(|sl| format!("{}|{:x}|", sl.formula.def.name, sl.formula.text_hash()))
-                .collect();
+            let mut s: String = p.slots.iter().map(|sl| format!("{}|{:x}|", sl.formula.def.name, sl.formula.text_hash())).collect();
             s.push_str(&format!("{:?}{}{}", p.de_kind, p.numeric, p.difs));
             if p.sets_counts() {
                 s.push_str(&format!("|cnt{}", p.first_slot));
@@ -763,19 +604,11 @@ impl Program {
             s.push_str("||");
             s.push_str(&part(p2));
         }
-        s.push_str(if self.rotation_4d.is_some() {
-            "|r4"
-        } else {
-            ""
-        });
+        s.push_str(if self.rotation_4d.is_some() { "|r4" } else { "" });
         s.push_str(if self.blend.is_some() { "|blend" } else { "" });
         s.push_str(if self.reflections { "|refl" } else { "" });
         s.push_str(if self.deep.is_some() { "|deep" } else { "" });
-        s.push_str(if self.main_transform.is_some() {
-            "|mt"
-        } else {
-            ""
-        });
+        s.push_str(if self.main_transform.is_some() { "|mt" } else { "" });
         s.push_str(if self.color_on_it >= 0 { "|coi" } else { "" });
         s.push_str(if self.is_mix() { "|mix" } else { "" });
         s.push_str(if self.slot_extras() { "|extras" } else { "" });
@@ -798,10 +631,7 @@ impl Program {
                     s.push_str("|obj:");
                     s.push_str(&part(f));
                 }
-                ObjectShape::Primitive(k, _) => s.push_str(&format!(
-                    "|prim:{k}{}",
-                    if o.plants.is_some() { "p" } else { "" }
-                )),
+                ObjectShape::Primitive(k, _) => s.push_str(&format!("|prim:{k}{}", if o.plants.is_some() { "p" } else { "" })),
                 ObjectShape::Model(_) => s.push_str("|model"),
             }
         }
@@ -811,15 +641,13 @@ impl Program {
     /// The thinnest plant branch drawn at world point `p` in units of a host with `scale`
     /// (level of detail; mirrors march.wgsl `plant_lod`).
     pub fn plant_min_size(&self, p: V3, scale: f64) -> f64 {
-        self.plant_lod
-            .map_or(0.0, |(cam, k)| k * (p - cam).length() / scale)
+        self.plant_lod.map_or(0.0, |(cam, k)| k * (p - cam).length() / scale)
     }
 
     /// Plants shorter than this (local units of a host with `scale`) at the world point `p`
     /// take their far volume (mirrors march.wgsl `plant_far`).
     pub fn plant_far_size(&self, p: V3, scale: f64) -> f64 {
-        self.plant_far
-            .map_or(0.0, |(cam, k)| k * (p - cam).length() / scale)
+        self.plant_far.map_or(0.0, |(cam, k)| k * (p - cam).length() / scale)
     }
 
     pub fn evaluator(&self) -> Evaluator<'_> {
@@ -829,8 +657,7 @@ impl Program {
                 .map(|s| {
                     let mut r = vec![0.0; s.formula.cpu.iter_regs];
                     let n = s.formula.def.constant_count();
-                    r[STATE_COUNT..STATE_COUNT + n]
-                        .copy_from_slice(&self.constants[s.offset..s.offset + n]);
+                    r[STATE_COUNT..STATE_COUNT + n].copy_from_slice(&self.constants[s.offset..s.offset + n]);
                     r
                 })
                 .collect()
@@ -839,21 +666,11 @@ impl Program {
             .objects
             .iter()
             .map(|o| match &o.shape {
-                ObjectShape::Fractal(f) => {
-                    (regs(f), f.part2.as_deref().map(regs).unwrap_or_default())
-                }
+                ObjectShape::Fractal(f) => (regs(f), f.part2.as_deref().map(regs).unwrap_or_default()),
                 ObjectShape::Primitive(..) | ObjectShape::Model(_) => (Vec::new(), Vec::new()),
             })
             .collect();
-        Evaluator {
-            prog: self,
-            regs: regs(self),
-            regs2: self.part2.as_deref().map(regs).unwrap_or_default(),
-            regs_obj,
-            flip: false,
-            water_mode: WATER_SOLID,
-            normal_pass: false,
-        }
+        Evaluator { prog: self, regs: regs(self), regs2: self.part2.as_deref().map(regs).unwrap_or_default(), regs_obj, flip: false, water_mode: WATER_SOLID, normal_pass: false }
     }
 }
 
@@ -903,15 +720,7 @@ struct Iterated {
 /// divided by 32767. `option` is `SecondChoice::index`, `mul` the last-length-increase
 /// multiplier, `s` the final vector, `c` the constant, `r2` / `rold` the last two squared
 /// lengths, `trap` the smallest squared length (march.wgsl `color2_value`).
-pub fn color2_value(
-    option: u32,
-    mul: f64,
-    s: [f64; 4],
-    c: [f64; 3],
-    r2: f64,
-    rold: f64,
-    trap: f64,
-) -> f64 {
+pub fn color2_value(option: u32, mul: f64, s: [f64; 4], c: [f64; 3], r2: f64, rold: f64, trap: f64) -> f64 {
     let pi = std::f64::consts::PI;
     let v = match option {
         1 => (r2 / (rold + 1.0)).ln() * mul * 512.0,
@@ -921,21 +730,11 @@ pub fn color2_value(
         5 => (s[0].atan2(s[1]) + pi) * 5215.0,
         _ => trap * 4096.0,
     };
-    if v.is_finite() {
-        (v / 32767.0).clamp(0.0, 1.0)
-    } else {
-        0.0
-    }
+    if v.is_finite() { (v / 32767.0).clamp(0.0, 1.0) } else { 0.0 }
 }
 
 /// Iterates `p` through the chain `prog`. `top` holds the shared settings (Julia, 4D rotation).
-fn iterate(
-    top: &Program,
-    prog: &Program,
-    regs: &mut [Vec<f64>],
-    p: V3,
-    fixed: Option<u32>,
-) -> Iterated {
+fn iterate(top: &Program, prog: &Program, regs: &mut [Vec<f64>], p: V3, fixed: Option<u32>) -> Iterated {
     iterate_from(top, prog, regs, p, fixed, None, false)
 }
 
@@ -943,20 +742,8 @@ fn iterate(
 /// [`iterate`] from `start` (a mix's second chain). With `fixed` the count is fixed and there is
 /// no bailout, unless `color_bail`: then the bailout is raised to `bailout² · 64` (Mandelbulb3D's
 /// color on iteration, march.wgsl `color_bail`).
-fn iterate_from(
-    top: &Program,
-    prog: &Program,
-    regs: &mut [Vec<f64>],
-    p: V3,
-    fixed: Option<u32>,
-    start: Option<[f64; 4]>,
-    color_bail: bool,
-) -> Iterated {
-    let bail2 = if color_bail {
-        prog.bailout2 * prog.bailout2 * 64.0
-    } else {
-        prog.bailout2
-    };
+fn iterate_from(top: &Program, prog: &Program, regs: &mut [Vec<f64>], p: V3, fixed: Option<u32>, start: Option<[f64; 4]>, color_bail: bool) -> Iterated {
+    let bail2 = if color_bail { prog.bailout2 * prog.bailout2 * 64.0 } else { prog.bailout2 };
     let check = fixed.is_none() || color_bail;
     let mut st = [0.0; STATE_COUNT];
     let mut v = [p.x, p.y, p.z, top.w_slice];
@@ -982,17 +769,7 @@ fn iterate_from(
     st[STATE_PX..STATE_PX + 3].copy_from_slice(&[p.x, p.y, p.z]);
     debug_assert_eq!(STATE_AUX + 9, STATE_COUNT);
     st[STATE_JULIA] = if top.julia { 1.0 } else { 0.0 };
-    let mut out = Iterated {
-        state: [0.0; 4],
-        rold: 0.0,
-        dr: 1.0,
-        n: 0,
-        trap: f64::MAX,
-        escaped: false,
-        difs_de: 65535.0,
-        custom: 0.0,
-        c: [st[4], st[5], st[6]],
-    };
+    let mut out = Iterated { state: [0.0; 4], rold: 0.0, dr: 1.0, n: 0, trap: f64::MAX, escaped: false, difs_de: 65535.0, custom: 0.0, c: [st[4], st[5], st[6]] };
     if prog.difs {
         // VaryScale starts at 1; the shapes' distances are divided by it.
         st[STATE_AUX] = 1.0;
@@ -1174,67 +951,28 @@ fn iterate_from(
 
 /// Distance estimate of one chain (before the scene's DE scale and the cutting planes).
 /// The orbit of a fractal (main or object) with its DE combination.
-fn fractal_orbit(
-    prog: &Program,
-    regs: &mut [Vec<f64>],
-    regs2: &mut [Vec<f64>],
-    p: V3,
-    h: f64,
-) -> Orbit {
+fn fractal_orbit(prog: &Program, regs: &mut [Vec<f64>], regs2: &mut [Vec<f64>], p: V3, h: f64) -> Orbit {
     if let Some(p2) = prog.part2.as_deref().filter(|_| prog.is_mix()) {
         // Mix: the first chain transforms the point, the dIFS measures the distance there,
         // scaled back by the first chain's derivative (Calc.pas DEcomb types 6/7).
         let a = iterate(prog, prog, regs, p, None);
         let b = iterate_from(prog, p2, regs2, p, None, Some(a.state), false);
         let d = b.difs_de.max(0.0) * p2.de_scale;
-        let de = if prog.de_kind == DeKind::Linear && !prog.difs {
-            d / a.dr.abs().max(1e-30)
-        } else {
-            d * prog.mix_pow.abs().max(1e-30).powf(-1.0 - a.n as f64)
-        };
+        let de = if prog.de_kind == DeKind::Linear && !prog.difs { d / a.dr.abs().max(1e-30) } else { d * prog.mix_pow.abs().max(1e-30).powf(-1.0 - a.n as f64) };
         let b_r2 = b.state.iter().map(|v| v * v).sum();
-        let color2 = color2_value(
-            prog.color2.0,
-            prog.color2.1,
-            b.state,
-            b.c,
-            b_r2,
-            b.rold,
-            b.trap,
-        );
-        return Orbit {
-            de,
-            iterations: b.n,
-            r2: a.state.iter().map(|v| v * v).sum(),
-            r2_old: a.rold,
-            dr: a.dr,
-            trap: b.trap,
-            color2,
-            escaped: true,
-            object: 0,
-            shore: 0.0,
-            plant: 0.0,
-            dry: 0.0,
-        };
+        let color2 = color2_value(prog.color2.0, prog.color2.1, b.state, b.c, b_r2, b.rold, b.trap);
+        return Orbit { de, iterations: b.n, r2: a.state.iter().map(|v| v * v).sum(), r2_old: a.rold, dr: a.dr, trap: b.trap, color2, escaped: true, object: 0, shore: 0.0, plant: 0.0, dry: 0.0 };
     }
     let o = chain_orbit(prog, prog, regs, p, h);
     match prog.part2.as_deref() {
-        Some(p2) => combine(
-            prog.combine_mode,
-            prog.combine_smooth,
-            o,
-            chain_orbit(prog, p2, regs2, p, h),
-        ),
+        Some(p2) => combine(prog.combine_mode, prog.combine_smooth, o, chain_orbit(prog, p2, regs2, p, h)),
         None => o,
     }
 }
 
 fn chain_orbit(top: &Program, prog: &Program, regs: &mut [Vec<f64>], p: V3, h: f64) -> Orbit {
     if prog.slots.is_empty() {
-        return Orbit {
-            de: 1.0e10,
-            ..Orbit::default()
-        };
+        return Orbit { de: 1.0e10, ..Orbit::default() };
     }
     let it = iterate(top, prog, regs, p, None);
     let r2 = it.state.iter().map(|v| v * v).sum::<f64>();
@@ -1269,42 +1007,15 @@ fn chain_orbit(top: &Program, prog: &Program, regs: &mut [Vec<f64>], p: V3, h: f
     } else {
         match prog.de_kind {
             DeKind::Linear => r / it.dr.abs(),
-            DeKind::MaxAxis => {
-                it.state[0]
-                    .abs()
-                    .max(it.state[1].abs())
-                    .max(it.state[2].abs())
-                    / it.dr.abs()
-            }
+            DeKind::MaxAxis => it.state[0].abs().max(it.state[1].abs()).max(it.state[2].abs()) / it.dr.abs(),
             _ => 0.5 * r.ln() * r / it.dr,
         }
     };
     if !de.is_finite() {
         de = if it.escaped { 1.0e-3 } else { 0.0 };
     }
-    let color2 = color2_value(
-        top.color2.0,
-        top.color2.1,
-        it.state,
-        it.c,
-        r2,
-        it.rold,
-        it.trap,
-    );
-    Orbit {
-        de: de * prog.de_scale,
-        iterations: it.n,
-        r2,
-        r2_old: it.rold,
-        dr: it.dr,
-        trap: it.trap,
-        color2,
-        escaped: it.escaped || prog.difs,
-        object: 0,
-        shore: 0.0,
-        plant: 0.0,
-        dry: 0.0,
-    }
+    let color2 = color2_value(top.color2.0, top.color2.1, it.state, it.c, r2, it.rold, it.trap);
+    Orbit { de: de * prog.de_scale, iterations: it.n, r2, r2_old: it.rold, dr: it.dr, trap: it.trap, color2, escaped: it.escaped || prog.difs, object: 0, shore: 0.0, plant: 0.0, dry: 0.0 }
 }
 
 /// Combines the estimates of the two chains (Mandelbulb3D's DE combination).
@@ -1329,29 +1040,17 @@ pub fn combine(mode: CombineMode, smooth: f64, a: Orbit, b: Orbit) -> Orbit {
         // Inside the second chain counts as outside: its estimate becomes the distance into it.
         CombineMode::Subtract => {
             let inv = if b.de <= 0.0 { s } else { -b.de };
-            if inv > a.de {
-                Orbit { de: inv, ..a }
-            } else {
-                a
-            }
+            if inv > a.de { Orbit { de: inv, ..a } } else { a }
         }
         CombineMode::SmoothLinear => {
             let de = (b.de - (s - a.de).max(0.0)).min(a.de - (s - b.de).max(0.0));
-            if b.de < a.de {
-                Orbit { de, ..b }
-            } else {
-                Orbit { de, ..a }
-            }
+            if b.de < a.de { Orbit { de, ..b } } else { Orbit { de, ..a } }
         }
         CombineMode::Smooth => {
             let x = (s - a.de).max(0.0);
             let y = (s - b.de).max(0.0);
             let de = (b.de - x * (s - y) / s).min(a.de - y * (s - x) / s);
-            if b.de < a.de {
-                Orbit { de, ..b }
-            } else {
-                Orbit { de, ..a }
-            }
+            if b.de < a.de { Orbit { de, ..b } } else { Orbit { de, ..a } }
         }
     }
 }
@@ -1369,38 +1068,14 @@ impl Evaluator<'_> {
             return None;
         }
         let p = prog.main_transform.as_ref().map_or(p, |t| t.local(p));
-        let mut it = iterate_from(
-            prog,
-            prog,
-            &mut self.regs,
-            p,
-            Some(prog.color_on_it as u32),
-            None,
-            true,
-        );
+        let mut it = iterate_from(prog, prog, &mut self.regs, p, Some(prog.color_on_it as u32), None, true);
         if prog.color_on_it == 0 {
             it.state = [it.c[0], it.c[1], it.c[2], 0.0];
         }
         let r2 = it.state.iter().map(|v| v * v).sum::<f64>();
         let trap = if it.trap == f64::MAX { r2 } else { it.trap };
-        let color2 = color2_value(
-            prog.color2.0,
-            prog.color2.1,
-            it.state,
-            it.c,
-            r2,
-            it.rold,
-            trap,
-        );
-        Some(Orbit {
-            iterations: it.n,
-            r2,
-            r2_old: it.rold,
-            trap,
-            color2,
-            escaped: false,
-            ..*o
-        })
+        let color2 = color2_value(prog.color2.0, prog.color2.1, it.state, it.c, r2, it.rold, trap);
+        Some(Orbit { iterations: it.n, r2, r2_old: it.rold, trap, color2, escaped: false, ..*o })
     }
 
     pub fn orbit(&mut self, p_world: V3, h_world: f64) -> Orbit {
@@ -1433,106 +1108,52 @@ impl Evaluator<'_> {
                 }
                 ObjectShape::Primitive(kind, a) => {
                     let mut d = crate::compose::primitive_distance(*kind, *a, q);
-                    if let Some(h) = ob.plants.as_ref().and_then(|f| {
-                        f.nearest(
-                            a,
-                            q,
-                            f.phase,
-                            d,
-                            prog.plant_min_size(p, ob.scale),
-                            prog.plant_far_size(p, ob.scale),
-                        )
-                    }) {
+                    if let Some(h) = ob.plants.as_ref().and_then(|f| f.nearest(a, q, f.phase, d, prog.plant_min_size(p, ob.scale), prog.plant_far_size(p, ob.scale))) {
                         d = h.d;
                     }
-                    (
-                        d * ob.scale,
-                        Orbit {
-                            dr: 1.0,
-                            escaped: true,
-                            ..Orbit::default()
-                        },
-                    )
+                    (d * ob.scale, Orbit { dr: 1.0, escaped: true, ..Orbit::default() })
                 }
-                ObjectShape::Model(m) => (
-                    m.as_ref()
-                        .map_or(crate::compose::NO_MODEL, |m| m.vol.distance(q.to_array()))
-                        * ob.scale,
-                    Orbit {
-                        dr: 1.0,
-                        escaped: true,
-                        ..Orbit::default()
-                    },
-                ),
+                ObjectShape::Model(m) => (m.as_ref().map_or(crate::compose::NO_MODEL, |m| m.vol.distance(q.to_array())) * ob.scale, Orbit { dr: 1.0, escaped: true, ..Orbit::default() }),
             };
             let (nd, wins) = crate::compose::combine(ob.op, de, d, ob.smooth);
             de = nd;
             if wins {
-                o = Orbit {
-                    object: k as u32 + 1,
-                    ..orbit
-                };
+                o = Orbit { object: k as u32 + 1, ..orbit };
             }
         }
         // Baked plants (mirrors march.wgsl `cover_union`): each host's plants in its own
         // coordinates, after all objects but the water.
         for (c, hc) in prog.covers.iter().enumerate() {
             let (q, sc) = if hc.host == 0 {
-                (
-                    prog.main_transform.as_ref().map_or(p, |t| t.local(p)),
-                    t_scale,
-                )
+                (prog.main_transform.as_ref().map_or(p, |t| t.local(p)), t_scale)
             } else {
                 let ob = &prog.objects[hc.host - 1];
                 (ob.local(p), ob.scale)
             };
-            if let Some(hit) = hc
-                .field
-                .nearest(q, hc.phase, de / sc, prog.plant_min_size(p, sc))
-            {
+            if let Some(hit) = hc.field.nearest(q, hc.phase, de / sc, prog.plant_min_size(p, sc)) {
                 let d = hit.d * sc;
                 if d < de {
                     de = d;
-                    o = Orbit {
-                        dr: 1.0,
-                        escaped: true,
-                        object: hc.host as u32,
-                        plant: hit.color_value(crate::compose::MAX_OBJECTS + c),
-                        ..Orbit::default()
-                    };
+                    o = Orbit { dr: 1.0, escaped: true, object: hc.host as u32, plant: hit.color_value(crate::compose::MAX_OBJECTS + c), ..Orbit::default() };
                 }
             }
         }
         let dry = de;
         let medium = prog.medium.map(|(j, _)| j);
         for (k, ob) in prog.objects.iter().enumerate() {
-            let ObjectShape::Primitive(WATER_KIND, a) = &ob.shape else {
-                continue;
-            };
+            let ObjectShape::Primitive(WATER_KIND, a) = &ob.shape else { continue };
             let shore = dry / ob.scale;
-            let shore = if self.normal_pass {
-                shore.min(crate::compose::water_shore_range(a))
-            } else {
-                shore
-            };
+            let shore = if self.normal_pass { shore.min(crate::compose::water_shore_range(a)) } else { shore };
             let d = match self.water_mode {
                 // The medium seen from inside: the air above is the solid.
-                WATER_INSIDE if medium == Some(k) => {
-                    -crate::compose::water_body_distance(a, ob.local(p), shore) * ob.scale
-                }
+                WATER_INSIDE if medium == Some(k) => -crate::compose::water_body_distance(a, ob.local(p), shore) * ob.scale,
                 WATER_IGNORED if medium == Some(k) => 3.0e38,
                 _ => crate::compose::water_distance(a, ob.local(p), shore) * ob.scale,
             };
             let (nd, wins) = crate::compose::combine(ob.op, de, d, ob.smooth);
             de = nd;
             if wins {
-                o = Orbit {
-                    dr: 1.0,
-                    escaped: true,
-                    object: k as u32 + 1,
-                    shore,
-                    ..Orbit::default()
-                };
+                o = Orbit { dr: 1.0, escaped: true, object: k as u32 + 1, shore, ..Orbit::default() };
             }
         }
         o.dry = dry;
@@ -1541,12 +1162,7 @@ impl Evaluator<'_> {
             // surface threshold (h is half of it); outside, the estimate falls below the
             // threshold one threshold beyond the boundary.
             let s = 2.0 * h;
-            de = if prog.difs {
-                2.0 * s - de
-            } else {
-                4.0 * s - 3.0 * de
-            }
-            .max(0.0);
+            de = if prog.difs { 2.0 * s - de } else { 4.0 * s - 3.0 * de }.max(0.0);
         }
         for &(axis, pos, above) in &prog.cuts {
             let v = [p.x, p.y, p.z][axis];
@@ -1566,9 +1182,7 @@ impl Evaluator<'_> {
     pub fn host_distance(&mut self, host: usize, q: V3, h: f64) -> f64 {
         let prog = self.prog;
         if host == 0 {
-            return (fractal_orbit(prog, &mut self.regs, &mut self.regs2, q, h).de
-                * prog.scene_de_scale)
-                .max(0.0);
+            return (fractal_orbit(prog, &mut self.regs, &mut self.regs2, q, h).de * prog.scene_de_scale).max(0.0);
         }
         let k = host - 1;
         match &prog.objects[k].shape {
@@ -1577,9 +1191,7 @@ impl Evaluator<'_> {
                 (fractal_orbit(f, r1, r2, q, h).de * f.scene_de_scale).max(0.0)
             }
             ObjectShape::Primitive(kind, a) => crate::compose::primitive_distance(*kind, *a, q),
-            ObjectShape::Model(m) => m
-                .as_ref()
-                .map_or(crate::compose::NO_MODEL, |m| m.vol.distance(q.to_array())),
+            ObjectShape::Model(m) => m.as_ref().map_or(crate::compose::NO_MODEL, |m| m.vol.distance(q.to_array())),
         }
     }
 
@@ -1641,48 +1253,16 @@ mod tests {
         let prog = Program::for_scene(&s);
         assert!(prog.missing.is_empty());
         let mut ev = prog.evaluator();
-        [
-            v3(0.3, 0.2, 0.1),
-            v3(-0.5, 0.4, 0.3),
-            v3(0.9, -0.2, 0.5),
-            v3(1.4, 0.6, -0.3),
-        ]
-        .into_iter()
-        .map(|p| ev.orbit(p, 1e-5))
-        .collect()
+        [v3(0.3, 0.2, 0.1), v3(-0.5, 0.4, 0.3), v3(0.9, -0.2, 0.5), v3(1.4, 0.6, -0.3)].into_iter().map(|p| ev.orbit(p, 1e-5)).collect()
     }
 
     #[test]
     fn cond_itcount_switch_changes_the_iteration_pattern() {
         // Counter 1 < 2: slot 3 gets 0 iterations; 2 == 2: 2 iterations; 3 > 2: 0 again. So the
         // formulas run as bulb, bulb, box, box, bulb, bulb, … (the zero-count box is skipped).
-        let cond = slot(
-            "_CondItcountSwitch",
-            1,
-            &[
-                ("exec", 2.0),
-                ("slot", 3.0),
-                ("n_lo", 0.0),
-                ("n_eq", 2.0),
-                ("n_hi", 0.0),
-            ],
-        );
-        let with = orbits(
-            vec![
-                cond.clone(),
-                slot("Mandelbulb", 1, &[]),
-                slot("Amazing Box", 0, &[]),
-            ],
-            6,
-        );
-        let expected = orbits(
-            vec![
-                slot("Mandelbulb", 2, &[]),
-                slot("Amazing Box", 2, &[]),
-                slot("Mandelbulb", 2, &[]),
-            ],
-            6,
-        );
+        let cond = slot("_CondItcountSwitch", 1, &[("exec", 2.0), ("slot", 3.0), ("n_lo", 0.0), ("n_eq", 2.0), ("n_hi", 0.0)]);
+        let with = orbits(vec![cond.clone(), slot("Mandelbulb", 1, &[]), slot("Amazing Box", 0, &[])], 6);
+        let expected = orbits(vec![slot("Mandelbulb", 2, &[]), slot("Amazing Box", 2, &[]), slot("Mandelbulb", 2, &[])], 6);
         let without = orbits(vec![slot("Mandelbulb", 1, &[])], 6);
         let mut differs = false;
         for ((a, b), c) in with.iter().zip(&expected).zip(&without) {
@@ -1697,40 +1277,16 @@ mod tests {
     #[test]
     fn cond_counts_start_again_for_every_point() {
         // Lyapunov code 0b10: bit k-1 for run k, so B (box), A (bulb), then B up to run 17.
-        let cond = slot(
-            "_CondLyapunovEx",
-            1,
-            &[
-                ("code", 2.0),
-                ("slot_a", 2.0),
-                ("slot_b", 3.0),
-                ("n_low", 0.0),
-                ("n_high", 1.0),
-            ],
-        );
-        let slots = vec![
-            cond,
-            slot("Mandelbulb", 0, &[]),
-            slot("Amazing Box", 0, &[]),
-        ];
+        let cond = slot("_CondLyapunovEx", 1, &[("code", 2.0), ("slot_a", 2.0), ("slot_b", 3.0), ("n_low", 0.0), ("n_high", 1.0)]);
+        let slots = vec![cond, slot("Mandelbulb", 0, &[]), slot("Amazing Box", 0, &[])];
         let first = orbits(slots.clone(), 8);
         let again = orbits(slots, 8);
         for (a, b) in first.iter().zip(&again) {
             assert_eq!(a.r2.to_bits(), b.r2.to_bits());
         }
-        let expected = orbits(
-            vec![
-                slot("Amazing Box", 1, &[]),
-                slot("Mandelbulb", 1, &[]),
-                slot("Amazing Box", 6, &[]),
-            ],
-            8,
-        );
+        let expected = orbits(vec![slot("Amazing Box", 1, &[]), slot("Mandelbulb", 1, &[]), slot("Amazing Box", 6, &[])], 8);
         for (a, b) in first.iter().zip(&expected) {
-            assert_eq!(
-                (a.iterations, a.r2.to_bits()),
-                (b.iterations, b.r2.to_bits())
-            );
+            assert_eq!((a.iterations, a.r2.to_bits()), (b.iterations, b.r2.to_bits()));
         }
     }
 }
