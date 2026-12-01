@@ -77,7 +77,7 @@ export window. When the scene has keyframes, two buttons at the top choose betwe
 | **Format** | **PNG 8-bit**, **PNG 16-bit** or **EXR (linear, passes)**, see below. |
 | **Tiles** | Renders large images in parts and puts them together, see below. **Auto** uses tiles of 2048 pixels above about 16 megapixels. The line below shows the tile count and the memory the export needs. |
 | **File…** | Where to save the image. It defaults to the scene file's name. |
-| **Render and save** | Renders in the background and saves. A progress bar shows the remaining time; **Cancel** stops it. |
+| **Render and save** | Renders in the background and saves. A progress bar shows the remaining time; **Cancel** stops it. Animations also show the frame in work with its own progress bar, the finished frames and the mean time per frame. |
 
 PNG images are saved with the scene stored inside. Opening such a PNG in RMandelbulb3D (or
 dropping it onto the window) restores the scene. When the **Denoiser** is on, the status message says
@@ -166,7 +166,7 @@ beyond starting a program on each helper:
    ```
    It shows its name and hardware and waits. Leave it running; it serves one job after the
    other.
-2. On your computer, open **File › Network render…**. The clients appear in the list by
+2. On your computer, click **Network** in the top bar or open **File › Network render…**. The clients appear in the list by
    themselves (they announce themselves on the local network every two seconds).
 3. Choose the clients (all ready clients are chosen at first), set size, samples, frames and
    the output, and click **Render on N clients**.

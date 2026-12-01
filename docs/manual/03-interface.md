@@ -4,7 +4,7 @@ RMandelbulb3D has one main window. Its parts are always in the same place:
 
 | Area | Position | Purpose |
 |------|----------|---------|
-| Top bar | top | Menus, undo/redo, navigation mode, view switches, gizmo modes, the Animation and Explore lanes, Render and Export |
+| Top bar | top | Menus, undo/redo, navigation mode, view switches, gizmo modes, the Animation and Explore lanes, Render, Network and Export |
 | Scene panel | left | The scene's objects, the formulas of the selected fractal with their parameters, or the settings of the selected object |
 | View | center | The live preview with the navigation, the light and object handles and the guides |
 | Inspector | right | Six tabs: Camera, Ray marching, Lighting, Color, Effects, Notes |
@@ -37,9 +37,10 @@ From left to right:
   (chapter 7). Select an object in the scene panel or <kbd>Ctrl</kbd>+click it in the view.
 - **Animation** shows the timeline below the view (chapter 14).
 - **Explore** shows the explore lane below the view (chapter 16).
-- On the right: the file name, **Render** (<kbd>F12</kbd>), the test render window, and
-  **Export** (<kbd>Ctrl</kbd>+<kbd>E</kbd>). While they work, the buttons read "Rendering…" and
-  "Exporting…".
+- On the right: the file name, **Render** (<kbd>F12</kbd>), the test render window,
+  **Network**, the network render window (chapter 15), and **Export**
+  (<kbd>Ctrl</kbd>+<kbd>E</kbd>). While they work, the buttons read "Rendering…",
+  "Net rendering…" and "Exporting…".
 
 When the window is too narrow for all labels, the top bar shows only the icons; their hover
 texts then start with the name of the button. The file name is shown only where there is room.

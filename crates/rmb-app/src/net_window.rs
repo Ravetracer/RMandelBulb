@@ -84,6 +84,11 @@ impl NetWindow {
         }
     }
 
+    /// A network job runs.
+    pub fn busy(&self) -> bool {
+        self.running.is_some()
+    }
+
     /// A job runs on this computer's graphics card too (the preview pauses).
     pub fn local_busy(&self) -> bool {
         self.running.is_some() && self.local

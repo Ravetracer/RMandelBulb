@@ -488,6 +488,10 @@ impl App {
                 if ui.add(egui::Button::new(RichText::new(label).strong()).fill(theme::ACCENT_DIM)).on_hover_text("Render and save an image (Ctrl+E)").clicked() {
                     action = Some(Action::Export);
                 }
+                let label = if self.net.busy() { format!("{}  Net rendering…", egui_phosphor::regular::NETWORK) } else { format!("{}  Network", egui_phosphor::regular::NETWORK) };
+                if ui.button(label).on_hover_text("Render the animation or an image on other computers of the network (rmb-cli --network); also File › Network render…").clicked() {
+                    action = Some(Action::NetRender);
+                }
                 let label = if self.render.busy() { format!("{}  Rendering…", egui_phosphor::regular::IMAGE) } else { format!("{}  Render", egui_phosphor::regular::IMAGE) };
                 if ui
                     .button(label)

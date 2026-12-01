@@ -29,6 +29,8 @@ struct Job {
     rx: mpsc::Receiver<Result<(PathBuf, String), String>>,
     started: Instant,
     preview: Option<Preview>,
+    /// Animations: the first frame and the frame count (per-frame progress).
+    frames: Option<(usize, usize)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -206,6 +208,9 @@ impl Export {
                 let el = job.started.elapsed().as_secs_f64();
                 let eta = if p > 0.01 { format!(" · about {:.0} s left", el / p as f64 - el) } else { String::new() };
                 ui.label(RichText::new(format!("{el:.0} s{eta}")).color(theme::TEXT_MUTED));
+                if let Some((from, count)) = job.frames {
+                    frame_progress(ui, p, from, count, el);
+                }
                 if let Some(pv) = &job.preview {
                     let frame = pv.lock().unwrap_or_else(|e| e.into_inner()).take();
                     if let Some((w, h, rgba)) = frame {
@@ -465,7 +470,7 @@ impl Export {
             let _ = tx.send(res);
         });
         self.message = None;
-        self.job = Some(Job { progress, cancel, rx, started: Instant::now(), preview: None });
+        self.job = Some(Job { progress, cancel, rx, started: Instant::now(), preview: None, frames: None });
     }
 
     fn start_animation(&mut self, scene: &Scene, anim: &Animation, gpu: Option<GpuContext>, ffmpeg: PathBuf) {
@@ -505,8 +510,28 @@ impl Export {
         });
         self.message = None;
         self.preview_tex = None;
-        self.job = Some(Job { progress, cancel, rx, started: Instant::now(), preview: Some(preview) });
+        self.job = Some(Job { progress, cancel, rx, started: Instant::now(), preview: Some(preview), frames: Some((from, to + 1 - from)) });
     }
+}
+
+/// The progress of the frame in work, derived from the overall fraction `p` of `count` frames
+/// starting at `from` (the renderer reports (finished frames + share of the current one) / count).
+fn frame_progress(ui: &mut egui::Ui, p: f32, from: usize, count: usize, elapsed: f64) {
+    let x = (p as f64 * count as f64).clamp(0.0, count as f64);
+    let done = (x.floor() as usize).min(count);
+    egui::Grid::new("export-frame").num_columns(3).spacing([10.0, 4.0]).show(ui, |ui| {
+        if done < count {
+            ui.label(format!("Frame {}", from + done)).on_hover_text("The frame being rendered now");
+            ui.add(egui::ProgressBar::new((x - done as f64) as f32).desired_width(140.0).show_percentage()).on_hover_text("Progress of the current frame");
+        } else {
+            ui.label(RichText::new("Writing").color(theme::TEXT_MUTED));
+            ui.label("");
+        }
+        // From the first finished frame on (before, the shader compile dominates).
+        let speed = if x >= 1.0 { format!("  {:.1} s/frame", elapsed / x) } else { String::new() };
+        ui.label(RichText::new(format!("{done}/{count} done{speed}")).size(theme::fs(11.5)).color(theme::TEXT_MUTED)).on_hover_text("Finished frames and the mean time per frame so far");
+        ui.end_row();
+    });
 }
 
 /// The output path for `format` next to `p` (movies: the format's extension; images: a folder
