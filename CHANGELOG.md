@@ -12,6 +12,8 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-01
+
 - Formulas can suggest the settings they need: bailout (like Mandelbulb3D's RStop, now also
   read from the translated MB3D formulas), iteration count, a Julia constant and a camera
   view. Choosing such a formula applies them (as the only formula; in a hybrid only a higher
