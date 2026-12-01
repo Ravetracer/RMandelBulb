@@ -257,6 +257,41 @@ mod tests {
     }
 
     #[test]
+    fn builtin_formula_names_are_unique() {
+        // A later file's formula of the same name replaces the earlier one without notice.
+        let mut seen = std::collections::HashSet::new();
+        for (file, src) in BUILTIN {
+            for (d, _) in lang::parse_library_texts(src).expect("parses") {
+                assert!(seen.insert(d.name.clone()), "{file}: formula '{}' is defined twice", d.name);
+            }
+        }
+    }
+
+    #[test]
+    fn formula_hints_apply_when_chosen() {
+        let mut s = crate::Scene::default();
+        s.fractal.slots = vec![crate::scene::Slot::new("Kali box")];
+        let done = s.main_formula_chosen(0, "Mandelbulb");
+        assert_eq!(s.fractal.bailout, 16.0);
+        assert!(s.fractal.julia && s.fractal.julia_c[..3] == [-0.68, -1.83, -1.07]);
+        assert_eq!(s.fractal.max_iterations, 20);
+        assert_eq!(done.len(), 4, "{done:?}");
+        // Back to a formula without hints: the defaults return.
+        s.fractal.slots[0].formula = "Mandelbulb".into();
+        s.main_formula_chosen(0, "Kali box");
+        let d = crate::scene::Fractal::default();
+        assert!(!s.fractal.julia);
+        assert_eq!((s.fractal.bailout, s.fractal.max_iterations), (d.bailout, d.max_iterations));
+        // In a hybrid the bailout is only raised; Julia and iterations stay.
+        s.fractal.slots.push(crate::scene::Slot::new("Amazing Box"));
+        s.fractal.bailout = 100.0;
+        assert!(s.fractal.formula_chosen(1, "Mandelbulb").is_empty());
+        s.fractal.bailout = 4.0;
+        assert_eq!(s.fractal.formula_chosen(1, "Mandelbulb"), vec!["bailout 16".to_string()]);
+        assert!(!s.fractal.julia);
+    }
+
+    #[test]
     fn builtin_library_parses() {
         let lib = library();
         assert!(lib.errors.is_empty(), "{:?}", lib.errors);

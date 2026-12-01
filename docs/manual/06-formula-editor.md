@@ -102,6 +102,10 @@ Comments start with `//` and run to the end of the line. Semicolons are allowed 
 | `transform` | The formula only moves the point: it does not count as an iteration and the escape test is skipped after it. |
 | `iterations N` | The iteration count a slot gets when you choose this formula. |
 | `descale N` | Multiplies the distance estimate when this formula is in the hybrid. |
+| `bailout N` | The bailout the formula needs. Set when you choose the formula (in a hybrid only when it is higher than the current one), like Mandelbulb3D's RStop. |
+| `maxiter N` | The maximum iteration count set when the formula is chosen as the only one. |
+| `julia X Y Z` | A Julia constant: choosing the formula as the only one turns Julia mode on with it. |
+| `view X Y Z` / `target X Y Z` | A camera position (and the point it looks at, default the origin) that frames the formula's default shape. Used when the formula is chosen as the only one and by **Reset view**. |
 | `init { … }` | Runs once per render. Its top-level `let` values become constants of `iter`. |
 | `iter { … }` | One iteration. Required. |
 

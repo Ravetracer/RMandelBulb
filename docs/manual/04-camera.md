@@ -90,7 +90,7 @@ Below them:
 
 | Button | What it does |
 |--------|--------------|
-| Reset view | Puts the camera back to the default position, looking at the origin. |
+| Reset view | Puts the camera back to the default position, looking at the origin. When the main fractal has a single formula that suggests a view (box fractals, Kleinian sets), it goes to that view. |
 | Look at origin | Turns the camera toward the point (0, 0, 0). |
 | Level | Removes the roll, so that +z points up on the screen again. |
 

@@ -87,6 +87,29 @@ impl Scene {
         self.width.max(1) as f64 / self.height.max(1) as f64
     }
 
+    /// The camera that frames the main fractal's formula when it is the only one and asks
+    /// for a view (`view` and `target` in the formula).
+    pub fn formula_view(&self) -> Option<Camera> {
+        let [slot] = self.fractal.slots.as_slice() else { return None };
+        let f = crate::formula::find(&slot.formula)?;
+        let v = f.def.view?;
+        let t = f.def.target.unwrap_or([0.0; 3]);
+        let mut c = Camera { position: v3(v[0], v[1], v[2]), ..Camera::default() };
+        c.look_at(v3(t[0], t[1], t[2]), v3(0.0, 0.0, 1.0));
+        Some(c)
+    }
+
+    /// `Fractal::formula_chosen` for the main fractal; also moves the camera to the formula's
+    /// view when it has one. Returns what changed.
+    pub fn main_formula_chosen(&mut self, slot: usize, previous: &str) -> Vec<String> {
+        let mut done = self.fractal.formula_chosen(slot, previous);
+        if let Some(c) = self.formula_view() {
+            self.camera = Camera { fov: self.camera.fov, ..c };
+            done.push("camera moved to the formula's view".into());
+        }
+        done
+    }
+
     /// The names of all formulas the scene uses (main fractal, object fractals, keyframes).
     pub fn formula_names(&self) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
@@ -426,6 +449,53 @@ impl Default for Fractal {
             blend: None,
             transform: crate::compose::Transform::default(),
         }
+    }
+}
+
+impl Fractal {
+    /// Applies what a formula newly chosen for `slot` asks for, after `previous` was there:
+    /// its bailout (as Mandelbulb3D does with a formula's RStop; in a hybrid only raised) and,
+    /// when it is the only formula, its iteration count and Julia constant. A formula alone
+    /// after one that set these gets Julia off and the default bailout and iterations back.
+    /// Returns what changed, for the status message.
+    pub fn formula_chosen(&mut self, slot: usize, previous: &str) -> Vec<String> {
+        let def = |name: &str| crate::formula::find(name).map(|f| (f.def.bailout, f.def.julia, f.def.max_iterations));
+        let Some((bailout, julia, iters)) = self.slots.get(slot).and_then(|s| def(&s.formula)) else { return Vec::new() };
+        let (prev_bailout, prev_julia, prev_iters) = def(previous).unwrap_or((None, None, None));
+        let alone = self.slots.len() == 1;
+        let mut done = Vec::new();
+        let new_bailout = match bailout {
+            Some(b) if alone => Some(b),
+            Some(b) => Some(self.bailout.max(b)),
+            None if alone && prev_bailout.is_some() => Some(Fractal::default().bailout),
+            None => None,
+        };
+        if let Some(b) = new_bailout.filter(|b| *b != self.bailout) {
+            self.bailout = b;
+            done.push(format!("bailout {b}"));
+        }
+        if alone {
+            let n = match iters {
+                Some(n) => Some(n),
+                None if prev_iters.is_some() => Some(Fractal::default().max_iterations),
+                None => None,
+            };
+            if let Some(n) = n.filter(|n| *n != self.max_iterations) {
+                self.max_iterations = n;
+                done.push(format!("{n} iterations"));
+            }
+            if let Some(j) = julia {
+                if !self.julia || self.julia_c[..3] != j {
+                    self.julia = true;
+                    self.julia_c = [j[0], j[1], j[2], self.julia_c[3]];
+                    done.push(format!("Julia on at ({}, {}, {})", j[0], j[1], j[2]));
+                }
+            } else if prev_julia.is_some() && self.julia {
+                self.julia = false;
+                done.push("Julia off".into());
+            }
+        }
+        done
     }
 }
 

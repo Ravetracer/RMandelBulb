@@ -5,6 +5,7 @@ formula "ABoxMapSFold" {
     category "MB3D 3D"
     description "Mandelbulb3D formula ABoxMapSFold. A modified 'Amazing Box' by an idea of Aexion,"
     de linear
+    bailout 1024.0
     alias "ABoxMapSFold"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_min_r "Min R" = 0.5 [-1.5, 2.5] 
@@ -143,6 +144,7 @@ formula "ABoxMod1" {
     category "MB3D 3D"
     description "Mandelbulb3D formula ABoxMod1. Inspired from a 2D formula proposed by Kali at the forums here;"
     de linear
+    bailout 1024.0
     alias "ABoxMod1"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_min_r "Min R" = 0.0 [-2.0, 2.0] 
@@ -271,6 +273,7 @@ formula "ABoxMod2" {
     category "MB3D 3D"
     description "Mandelbulb3D formula ABoxMod2. A curious ABox non-conformal variation, with a different fold for z and a non-conformal inversion."
     de linear
+    bailout 1024.0
     alias "ABoxMod2"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_min_r "Min R" = 0.5 [-1.5, 2.5] 
@@ -391,6 +394,7 @@ formula "ABoxMod4d" {
     category "MB3D 4D"
     description "Mandelbulb3D formula ABoxMod4d. A modification and simplification of the amazing box as suggested by Trafassel."
     de linear
+    bailout 1024.0
     alias "ABoxMod4d"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_fold "Fold" = 1.0 [-1.0, 3.0] 
@@ -471,6 +475,7 @@ formula "ABoxModKali" {
     description "Mandelbulb3D formula ABoxModKali. A modified amazing box as suggested by Kali, one iteration:"
     de linear
     descale 0.5
+    bailout 1024.0
     alias "ABoxModKali"
     param o0_scale "Scale" = 1.5 [-1.5, 4.5] 
     param o1_min_r "Min R" = 0.6 [-1.4, 2.6] 
@@ -579,6 +584,7 @@ formula "ABoxPlatinum" {
     category "MB3D 3D"
     description "Mandelbulb3D formula ABoxPlatinum. 'Platinum' edition is inspired by Buddhi's version. Lots of added features, but slower."
     de linear
+    bailout 1024.0
     alias "ABoxPlatinum"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_minr_ir "MinR/IR" = 0.5 [-1.5, 2.5] 
@@ -895,6 +901,7 @@ formula "ABoxPlatinumB" {
     category "MB3D 3D"
     description "Mandelbulb3D formula ABoxPlatinumB. 'Platinum' edition is inspired by Buddhi's version. Lots of added features, but slower."
     de linear
+    bailout 1024.0
     alias "ABoxPlatinumB"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_minr_ir "MinR/IR" = 0.5 [-1.5, 2.5] 
@@ -1175,6 +1182,7 @@ formula "ABoxSmoothFold" {
     category "MB3D 3D"
     description "Mandelbulb3D formula ABoxSmoothFold. WARNING! If you use very high sharpness, I don't know what will happen (it may become"
     de linear
+    bailout 1024.0
     alias "ABoxSmoothFold"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_min_r "Min R" = 0.5 [-1.5, 2.5] 
@@ -1475,6 +1483,7 @@ formula "ABoxSphereOffset4d" {
     category "MB3D 4D"
     description "Mandelbulb3D formula ABoxSphereOffset4d. A 4d 'Amazing Box' (invented by TGlad) aka Mandbox variation,"
     de linear
+    bailout 1024.0
     alias "ABoxSphereOffset4d"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_min_r "Min R" = 0.5 [-1.5, 2.5] 
@@ -1612,6 +1621,7 @@ formula "ABoxVSShapes" {
     category "MB3D 3D"
     description "Mandelbulb3D formula ABoxVSShapes. Same as normal ABox Vary Scale but 'r' is replaced by another expression,"
     de linear
+    bailout 1024.0
     alias "ABoxVSShapes"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_min_r "Min R" = 0.5 [-1.5, 2.5] 
@@ -2222,6 +2232,7 @@ formula "ABoxVSWavy" {
     category "MB3D 3D"
     description "Mandelbulb3D formula ABoxVSWavy. This formula has been suggested by Aexion in FF. I modified and generalized it a bit."
     de linear
+    bailout 1024.0
     alias "ABoxVSWavy"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_min_r "Min R" = 0.4 [-1.6, 2.4] 
@@ -2424,6 +2435,7 @@ formula "ABoxVS_icen1" {
     category "MB3D 3D"
     description "Mandelbulb3D formula ABoxVS_icen1. From a variation found on Buddhi's Mandelbulber, custom version (conformal)."
     de linear
+    bailout 1024.0
     alias "ABoxVS_icen1"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_min_r "Min R" = 0.5 [-1.5, 2.5] 
@@ -2611,6 +2623,7 @@ formula "ABoxVaryScale" {
     category "MB3D 3D"
     description "Mandelbulb3D formula ABoxVaryScale. "
     de linear
+    bailout 1024.0
     alias "ABoxVaryScale"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_min_r "Min R" = 0.5 [-1.5, 2.5] 
@@ -2780,6 +2793,7 @@ formula "ABoxVaryScale2" {
     category "MB3D 3D"
     description "Mandelbulb3D formula ABoxVaryScale2. Like standard ABoxVS. More elaborate power expression"
     de linear
+    bailout 1024.0
     alias "ABoxVaryScale2"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_min_r "Min R" = 0.5 [-1.5, 2.5] 
@@ -3031,6 +3045,7 @@ formula "ABoxVaryScale4d" {
     category "MB3D 4D"
     description "Mandelbulb3D formula ABoxVaryScale4d. A 4d 'Amazing Box' (invented by TGlad) aka Mandbox variation,"
     de linear
+    bailout 1024.0
     alias "ABoxVaryScale4d"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_min_r "Min R" = 0.5 [-1.5, 2.5] 
@@ -3204,6 +3219,7 @@ formula "ASurfMod1" {
     category "MB3D 3D"
     description "Mandelbulb3D formula ASurfMod1. Combination of Kali's ideas; Amazing Surface & AboxMod1."
     de linear
+    bailout 1024.0
     alias "ASurfMod1"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_min_r "Min R" = 0.0 [-2.0, 2.0] 
@@ -3366,6 +3382,7 @@ formula "ASurfSmoothFold" {
     category "MB3D 3D"
     description "Mandelbulb3D formula ASurfSmoothFold. Modification of ABoxSmoothFold taking off z-fold"
     de linear
+    bailout 1024.0
     alias "ASurfSmoothFold"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_min_r "Min R" = 0.5 [-1.5, 2.5] 
@@ -3660,6 +3677,7 @@ formula "ATetraVS" {
     category "MB3D 3D"
     description "Mandelbulb3D formula ATetraVS. Variation of the Amazing Box Vary Scale, based on some"
     de linear
+    bailout 1024.0
     alias "ATetraVS"
     param o0_scale "Scale" = 1.7320508075688772 [-1.7320508075688772, 5.196152422706632] 
     param o1_min_r "Min R" = 0.6666666666666666 [-1.3333333333333335, 2.6666666666666665] 
@@ -5025,6 +5043,7 @@ formula "ATetraVS2" {
     category "MB3D 3D"
     description "Mandelbulb3D formula ATetraVS2. Revised and improved edition of Amazing Tetrahedron. More simple and visually correct results."
     de linear
+    bailout 1024.0
     alias "ATetraVS2"
     param o0_scale "Scale" = 1.414 [-1.414, 4.242] 
     param o1_min_r "Min R" = 0.5 [-1.5, 2.5] 
@@ -5516,6 +5535,7 @@ formula "Amazing Surf" {
     category "MB3D 3D"
     description "Mandelbulb3D formula Amazing Surf. Formula proposed by Kali by a private message. I added some features btw"
     de linear
+    bailout 20.0
     alias "Amazing Surf"
     param o0_scale "Scale" = 1.5 [-1.5, 4.5] 
     param o1_min_r "Min R" = 0.5 [-1.5, 2.5] 
@@ -5676,6 +5696,7 @@ formula "AmazingBox2" {
     category "MB3D 3D"
     description "Mandelbulb3D formula AmazingBox2. "
     de linear
+    bailout 1024.0
     alias "AmazingBox2"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_min_r "Min R" = 0.5 [-1.5, 2.5] 
@@ -10042,6 +10063,7 @@ formula "BulboxP-2" {
     category "MB3D 3D"
     description "Mandelbulb3D formula BulboxP-2. This formula is an experiment with the W/N negative powers."
     de numeric
+    bailout 1024.0
     alias "BulboxP-2"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_fold "Fold" = 1.0 [-1.0, 3.0] 
@@ -10415,6 +10437,7 @@ formula "CantorIFS" {
     category "MB3D 3D"
     description "Mandelbulb3D formula CantorIFS. Modified from OctahedronIFS, another 'classic', the 3D Cantor dust."
     de linear
+    bailout 1024.0
     alias "CantorIFS"
     param o0_scale "Scale" = 3.0 [-3.0, 9.0] 
     param o1_cscale_x "CScale X" = 1.0 [-1.0, 3.0] 
@@ -11188,6 +11211,7 @@ formula "CrossBiFold" {
     category "MB3D 3D"
     description "Mandelbulb3D formula CrossBiFold. Experimental KIFS with mixed folds, for more shape variety."
     de linear
+    bailout 1024.0
     alias "CrossBiFold"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_cscale_x "CScale X" = 0.0 [-2.0, 2.0] 
@@ -12116,6 +12140,7 @@ formula "DodecahedronIFS" {
     category "MB3D 3D"
     description "Mandelbulb3D formula DodecahedronIFS. Fast implementation - Hack by blob."
     de linear
+    bailout 1024.0
     alias "DodecahedronIFS"
     param o0_scale "Scale" = 2.63 [-2.63, 7.89] 
     param o1_cscale_x "CScale X" = 0.809016994374947 [-1.190983005625053, 2.809016994374947] 
@@ -12378,6 +12403,7 @@ formula "DodecahedronIFSex" {
     category "MB3D 3D"
     description "Mandelbulb3D formula DodecahedronIFSex. This formula comes from Fragmentarium's default examples. Again thanks to Syntopia and of course Knighty."
     de linear
+    bailout 1024.0
     alias "DodecahedronIFSex"
     param o0_scale "Scale" = 2.63 [-2.63, 7.89] 
     param o1_cscale_x "CScale X" = 1.0 [-1.0, 3.0] 
@@ -17402,6 +17428,7 @@ formula "HalfOct4a" {
     description "Mandelbulb3D formula HalfOct4a. NOTE: If the formula does not render correctly together with 3D formulas check 'Disable analytical DE'."
     de linear
     descale 1.1
+    bailout 1024.0
     alias "HalfOct4a"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_cscale_x "CScale X" = 0.0 [-2.0, 2.0] 
@@ -17711,6 +17738,7 @@ formula "HalfOct4b" {
     description "Mandelbulb3D formula HalfOct4b. NOTE: If the formula does not render correctly together with 3D formulas check 'Disable analytical DE'."
     de linear
     descale 1.1
+    bailout 1024.0
     alias "HalfOct4b"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_cscale_x "CScale X" = 0.0 [-2.0, 2.0] 
@@ -18001,6 +18029,7 @@ formula "HalfOctIFS" {
     category "MB3D 3D"
     description "Mandelbulb3D formula HalfOctIFS. A 3D half-octahedron attempt; same as normal one but the third fold is dropped."
     de linear
+    bailout 1024.0
     alias "HalfOctIFS"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_cscale_x "CScale X" = 0.0 [-2.0, 2.0] 
@@ -19186,6 +19215,7 @@ formula "IcosahedronIFS" {
     category "MB3D 3D"
     description "Mandelbulb3D formula IcosahedronIFS. "
     de linear
+    bailout 1024.0
     alias "IcosahedronIFS"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_cscale_x "CScale X" = 0.809016994374947 [-1.190983005625053, 2.809016994374947] 
@@ -19510,6 +19540,7 @@ formula "JCube3" {
     category "MB3D 3D"
     description "Mandelbulb3D formula JCube3. A brute-force IFS formula, that tries to replicate the 'Jerusalem Cube' fractal."
     de linear
+    bailout 1024.0
     alias "JCube3"
     param o0_alpha "Alpha" = 0.41421356 [-1.5857864400000001, 2.41421356] 
     param o1_cx1 "Cx1" = 0.0 [-2.0, 2.0] 
@@ -19761,6 +19792,7 @@ formula "KaliDucks" {
     description "Mandelbulb3D formula KaliDucks. A formula suggested by Kali at fractalforums.com."
     de numeric
     descale 0.5
+    bailout 2.0
     alias "KaliDucks"
     param o0_scale "Scale" = 1.0 [-1.0, 3.0] 
     param o1_min_r "Min R" = 0.5 [-1.5, 2.5] 
@@ -20051,6 +20083,7 @@ formula "Kalisets1" {
     category "MB3D 3D"
     description "Mandelbulb3D formula Kalisets1. A formula suggested by Kali at fractalforums.com, added Scale and Fix parameters."
     de numeric
+    bailout 2.0
     alias "Kalisets1"
     param o0_scale "Scale" = 1.0 [-1.0, 3.0] 
     param o1_fix "Fix" = 1e-60 [-2.0, 2.0] 
@@ -23423,6 +23456,7 @@ formula "Mandalex" {
     category "MB3D 3D"
     description "Mandelbulb3D formula Mandalex. KNOWN ISSUE:"
     de linear
+    bailout 1024.0
     alias "Mandalex"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_min_r "Min R" = 0.0 [-2.0, 2.0] 
@@ -24355,6 +24389,7 @@ formula "Menger3" {
     category "MB3D 3D"
     description "Mandelbulb3D formula Menger3. "
     de linear
+    bailout 1024.0
     alias "Menger3"
     param o0_scale "Scale" = 3.0 [-3.0, 9.0] 
     param o1_cscale_x "CScale X" = 1.0 [-1.0, 3.0] 
@@ -24529,6 +24564,7 @@ formula "Menger4" {
     description "Mandelbulb3D formula Menger4. NOTE: If the formula does not render correctly together with 3D formulas check 'Disable analytical DE'."
     de linear
     descale 0.5
+    bailout 1024.0
     alias "Menger4"
     param o0_scale "Scale" = 3.0 [-3.0, 9.0] 
     param o1_cscale_x "CScale X" = 1.0 [-1.0, 3.0] 
@@ -24839,6 +24875,7 @@ formula "Menger4ex" {
     description "Mandelbulb3D formula Menger4ex. NOTES: See Menger4."
     de linear
     descale 0.5
+    bailout 1024.0
     alias "Menger4ex"
     param o0_scale "Scale" = 3.0 [-3.0, 9.0] 
     param o1_cscale_x "CScale X" = 1.0 [-1.0, 3.0] 
@@ -25170,6 +25207,7 @@ formula "MengerHyper" {
     description "Mandelbulb3D formula MengerHyper. A combination of FoldingOct, SphereInv, MengerIFS for hyperbolic"
     de linear
     descale 0.4
+    bailout 1024.0
     alias "MengerHyper"
     param o0_scale "Scale" = 3.0 [-3.0, 9.0] 
     param o1_cscale_x "CScale X" = 1.0 [-1.0, 3.0] 
@@ -25426,6 +25464,7 @@ formula "MengerIFS" {
     category "MB3D 3D"
     description "Mandelbulb3D formula MengerIFS. A 3d menger version that hormonizes more in hybrids then 'menger3'."
     de linear
+    bailout 1024.0
     alias "MengerIFS"
     param o0_scale "Scale" = 3.0 [-3.0, 9.0] 
     param o1_cscale_x "CScale X" = 1.0 [-1.0, 3.0] 
@@ -25557,6 +25596,7 @@ formula "MengerIFSplus" {
     category "MB3D 3D"
     description "Mandelbulb3D formula MengerIFSplus. Same as normal MengerIFS, but you can move the rotation center arbitrarily for many more variations."
     de linear
+    bailout 1024.0
     alias "MengerIFSplus"
     param o0_scale "Scale" = 3.0 [-3.0, 9.0] 
     param o1_cscale_x "CScale X" = 1.0 [-1.0, 3.0] 
@@ -25706,6 +25746,7 @@ formula "MengerKoch" {
     category "MB3D 3D"
     description "Mandelbulb3D formula MengerKoch. Menger modified formula to get results similar to the Koch snowflake."
     de linear
+    bailout 1024.0
     alias "MengerKoch"
     param o0_scale "Scale" = 3.0 [-3.0, 9.0] 
     param o1_cscale_x "CScale X" = 1.0 [-1.0, 3.0] 
@@ -25891,6 +25932,7 @@ formula "MengerKochV2" {
     category "MB3D 3D"
     description "Mandelbulb3D formula MengerKochV2. Menger modified formula to get results similar to the Koch snowflake."
     de linear
+    bailout 1024.0
     alias "MengerKochV2"
     param o0_scale "Scale" = 3.0 [-3.0, 9.0] 
     param o1_cscale_x "CScale X" = 1.0 [-1.0, 3.0] 
@@ -26096,6 +26138,7 @@ formula "MengerSmt" {
     category "MB3D 3D"
     description "Mandelbulb3D formula MengerSmt. A 3d menger sponge with rounded edges and organic look."
     de linear
+    bailout 1024.0
     alias "MengerSmt"
     param o0_scale "Scale" = 3.0 [-3.0, 9.0] 
     param o1_cscale_x "CScale X" = 1.0 [-1.0, 3.0] 
@@ -26574,6 +26617,7 @@ formula "MixPinski4" {
     description "Mandelbulb3D formula MixPinski4. NOTE: If the formula does not render correctly together with 3D formulas check 'Disable analytical DE'."
     de linear
     descale 2.0
+    bailout 1024.0
     alias "MixPinski4"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_cscale_x "CScale X" = 1.0 [-1.0, 3.0] 
@@ -26893,6 +26937,7 @@ formula "MixPinski4ex" {
     description "Mandelbulb3D formula MixPinski4ex. NOTES: See Sierpinski4ex and Menger4ex for any explanation."
     de linear
     descale 2.0
+    bailout 1024.0
     alias "MixPinski4ex"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_cscale_x "CScale X" = 1.0 [-1.0, 3.0] 
@@ -28471,6 +28516,7 @@ formula "OctKoch" {
     category "MB3D 3D"
     description "Mandelbulb3D formula OctKoch. Octahedral version of the cute fractal I called 'MengerKochV2'. This has nothing to do with Menger though."
     de linear
+    bailout 1024.0
     alias "OctKoch"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_cscale_x "CScale X" = -0.75 [-2.75, 1.25] 
@@ -28699,6 +28745,7 @@ formula "OctaFullIFS" {
     category "MB3D 3D"
     description "Mandelbulb3D formula OctaFullIFS. "
     de linear
+    bailout 1024.0
     alias "OctaFullIFS"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_cscale_x "CScale X" = 1.0 [-1.0, 3.0] 
@@ -28867,6 +28914,7 @@ formula "Octahedron4" {
     category "MB3D 4D"
     description "Mandelbulb3D formula Octahedron4. See Sierpinski4, but instead of tetrahedral shapes you will get octahedral ones."
     de linear
+    bailout 1024.0
     alias "Octahedron4"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_cscale_x "CScale X" = 0.0 [-2.0, 2.0] 
@@ -29179,6 +29227,7 @@ formula "OctahedronIFS" {
     category "MB3D 3D"
     description "Mandelbulb3D formula OctahedronIFS. "
     de linear
+    bailout 1024.0
     alias "OctahedronIFS"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_cscale_x "CScale X" = 1.0 [-1.0, 3.0] 
@@ -33126,6 +33175,7 @@ formula "SierpHilbert" {
     category "MB3D 3D"
     description "Mandelbulb3D formula SierpHilbert. This fractal is an hybridation of Sierpinski and Hilbert axioms, with these parameters."
     de linear
+    bailout 1024.0
     alias "SierpHilbert"
     param o0_scale "Scale" = 3.0 [-3.0, 9.0] 
     param o1_cscale_x "CScale X" = 1.0 [-1.0, 3.0] 
@@ -33327,6 +33377,7 @@ formula "Sierpinski3" {
     category "MB3D 3D"
     description "Mandelbulb3D formula Sierpinski3. "
     de linear
+    bailout 1024.0
     alias "Sierpinski3"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_cscale_x "CScale X" = 1.0 [-1.0, 3.0] 
@@ -33496,6 +33547,7 @@ formula "Sierpinski3alt" {
     category "MB3D 3D"
     description "Mandelbulb3D formula Sierpinski3alt. Alternate version of Sierpinski3."
     de linear
+    bailout 1024.0
     alias "Sierpinski3alt"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_cscale_x "CScale X" = 1.0 [-1.0, 3.0] 
@@ -33642,6 +33694,7 @@ formula "Sierpinski4" {
     description "Mandelbulb3D formula Sierpinski4. Thanks a lot (I mean a lot) to Syntopia for this formula."
     de linear
     descale 1.1
+    bailout 1024.0
     alias "Sierpinski4"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_cscale_x "CScale X" = 1.0 [-1.0, 3.0] 
@@ -33955,6 +34008,7 @@ formula "Sierpinski4ex" {
     description "Mandelbulb3D formula Sierpinski4ex. NOTES: See Sierpinski4."
     de linear
     descale 1.1
+    bailout 1024.0
     alias "Sierpinski4ex"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_cscale_x "CScale X" = 1.0 [-1.0, 3.0] 
@@ -34287,6 +34341,7 @@ formula "SierpinskiFull" {
     category "MB3D 3D"
     description "Mandelbulb3D formula SierpinskiFull. A Sierpinski3 'clone' but with full tetrahedral symmetry planes."
     de linear
+    bailout 1024.0
     alias "SierpinskiFull"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_cscale_x "CScale X" = 1.0 [-1.0, 3.0] 
@@ -39392,6 +39447,7 @@ formula "_AmazingBox" {
     category "MB3D 3D"
     description "Mandelbulb3D formula _AmazingBox. The amazing box formula without adding the C component."
     de linear
+    bailout 1024.0
     alias "_AmazingBox"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_min_r "Min R" = 0.5 [-1.5, 2.5] 
@@ -39487,6 +39543,7 @@ formula "_AmazingBoxSSE2" {
     category "MB3D 3D"
     description "Mandelbulb3D formula _AmazingBoxSSE2. The amazing box formula without adding the C component."
     de linear
+    bailout 1024.0
     alias "_AmazingBoxSSE2"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_min_r "Min R" = 0.5 [-1.5, 2.5] 
@@ -41440,6 +41497,7 @@ formula "_DEComb_ISph_Plane" {
     category "MB3D 3D"
     description "Mandelbulb3D formula _DEComb_ISph_Plane. As the name states, this should be used only as the 1st transform on DeCombinates."
     de numeric
+    bailout 16.0
     alias "_DEComb_ISph_Plane"
     param o0_inv_x_center "Inv. X center" = 0.0 [-2.0, 2.0] 
     param o1_inv_y_center "Inv. Y center" = 0.0 [-2.0, 2.0] 
@@ -50100,6 +50158,7 @@ formula "_Rpow3" {
     category "MB3D 3D"
     description "Mandelbulb3D formula _Rpow3. Does a power of 3 on the current length of the 3d vector."
     de numeric
+    bailout 16.0
     alias "_Rpow3"
     iter {
         let f0 = 0.0
@@ -50123,6 +50182,7 @@ formula "_Rpow3_4d" {
     category "MB3D 4D"
     description "Mandelbulb3D formula _Rpow3_4d. Does a power of 3 on the current length of the 4d vector."
     de numeric
+    bailout 16.0
     alias "_Rpow3_4d"
     iter {
         let f0 = 0.0
@@ -50431,6 +50491,7 @@ formula "_SinePow2" {
     category "MB3D 3D"
     description "Mandelbulb3D formula _SinePow2. Does the transformation like the sine power 2 bulb, but without adding C."
     de numeric
+    bailout 16.0
     alias "_SinePow2"
     param o0_y_multiplier "Y multiplier" = 1.0 [-1.0, 3.0] 
     param o1_z_multiplier "Z multiplier" = -1.0 [-3.0, 1.0] 
@@ -50825,6 +50886,7 @@ formula "_SquareR" {
     category "MB3D 3D"
     description "Mandelbulb3D formula _SquareR. Squares the current length of the 3d vector."
     de numeric
+    bailout 16.0
     alias "_SquareR"
     iter {
         let f0 = 0.0
@@ -60443,6 +60505,7 @@ formula "genIFS" {
     description "Mandelbulb3D formula genIFS. A more general IFS based on an idea from Kali at fractalforums."
     de linear
     descale 0.5
+    bailout 16.0
     alias "genIFS"
     param o0_scale "Scale" = -1.6 [-4.800000000000001, 1.6] 
     param o1_abs_x "Abs X" = 1.0 [-1.0, 3.0] int
@@ -63432,6 +63495,7 @@ formula "koch_cube" {
     category "MB3D 3D"
     description "Mandelbulb3D formula koch_cube. Cubic Koch fractal. Inspired from a Wikipedia image ( http://en.wikipedia.org/wiki/File:Quadratic_Koch_3D_(type1_stage2).png )"
     de linear
+    bailout 5.0
     alias "koch_cube"
     param o0_post_scale "Post-scale" = 1.0 [-1.0, 3.0] 
     param o1_xy_stretch "XY Stretch" = 1.0 [-1.0, 3.0] 
@@ -63625,6 +63689,7 @@ formula "koch_oct" {
     category "MB3D 3D"
     description "Mandelbulb3D formula koch_oct. Modified from OctahedronIFS."
     de linear
+    bailout 1024.0
     alias "koch_oct"
     param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
     param o1_cscale_x "CScale X" = 0.0 [-2.0, 2.0] 
@@ -63810,6 +63875,7 @@ formula "koch_surf" {
     category "MB3D 3D"
     description "Mandelbulb3D formula koch_surf. From a Knighty's script, modified a bit;"
     de linear
+    bailout 5.0
     alias "koch_surf"
     param o0_pforder "PFOrder" = 4.0 [-4.0, 12.0] 
     param o1_pfshift_deg "PFShift (deg)" = 0.0 [-2.0, 2.0] 

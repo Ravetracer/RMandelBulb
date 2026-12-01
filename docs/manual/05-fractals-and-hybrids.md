@@ -41,6 +41,11 @@ formula.
 - An iteration count of **0** switches the slot off without removing it.
 - A double-click on the iteration count sets it back to 1.
 - When you choose a new formula for a slot, its parameters go back to the formula's defaults.
+  Some formulas also bring the settings they need: box fractals a higher bailout (with the
+  default of 4 they turn to dust), Kali box and Kaliset Julia mode, the Kleinian formulas
+  their iteration count and a camera inside their open space. As the only formula, a formula
+  can also move the camera to a view of its default shape. The status bar lists what changed;
+  **Edit › Undo** takes it back.
 
 **Transform** formulas (rotate, scale, fold and similar; see "Formula families" below) only move
 the point. They do not count as an iteration, and the escape test does not run after them, like
@@ -182,9 +187,9 @@ The formula list groups the formulas by category:
 | Category | Formulas |
 |----------|----------|
 | Bulbs | Mandelbulb and its variants (cosine, Mandelbar, Square bulb, Bristorbrot, Xenodreambuie, Folding bulb, Tricorn), Aexion C |
-| Boxes | Amazing Box (Mandelbox), Amazing Surf, ABox Mod Kali, Kali box, Kaliset, Mandelbox 4D |
+| Boxes | Amazing Box (Mandelbox), ABox Mod Kali, Kali box, Kaliset, Mandelbox 4D. Kali box and Kaliset are Julia-type sets: choosing one alone turns Julia mode on. |
 | IFS | Menger sponge, Sierpinski tetrahedron, Kaleidoscopic IFS, Octahedron |
-| Kleinian | Pseudo Kleinian (Knighty), Jos Kleinian (Jos Leys' double-spiral groups). Limit sets that never escape: they run the full iteration count with their own distance estimate. Pseudo Kleinian is best seen from inside its halls with a wide field of view; Jos Kleinian lives in the slab between y = 0 and y = Klein R (the camera must be inside it). Both have presets in the explore lane. |
+| Kleinian | Pseudo Kleinian (Knighty), Jos Kleinian (Jos Leys' double-spiral groups). Limit sets that never escape: they run the full iteration count with their own distance estimate. Pseudo Kleinian is best seen from inside its halls with a wide field of view; Jos Kleinian lives in the slab between z = 0 and z = Klein R (the camera must be inside it; choosing the formula puts it there). Both have presets in the explore lane. |
 | Hypercomplex | Quaternion, Quaternion cubic, Hypercomplex, Mandelbrot 2D, Quaternion (MB3D) |
 | Transforms | Rotate, Scale, Translate, Add C, Box fold, Sphere fold, Abs, Sphere inversion |
 | Hybrids | Bulbox |

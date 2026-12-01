@@ -12,6 +12,22 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- Formulas can suggest the settings they need: bailout (like Mandelbulb3D's RStop, now also
+  read from the translated MB3D formulas), iteration count, a Julia constant and a camera
+  view. Choosing such a formula applies them (as the only formula; in a hybrid only a higher
+  bailout) and the status bar says what changed. **Reset view** uses the formula's view.
+- Box fractals (Amazing Box, ABox Mod Kali, Kali box, Mandelbox 4D, Folding bulb, Bulbox,
+  Amazing Surf 2) no longer turn to dust with the default bailout of 4, and the camera no
+  longer starts inside them.
+- Kali box: Kali's original values (translation, minimum radius, Julia constant) instead of a
+  featureless blob; the wrong ABoxModKali import alias is gone (the translated MB3D formula
+  handles it). Kaliset: Julia mode with a low bailout instead of a solid ball.
+- Jos Kleinian: the limit set now lies between the floor z = 0 and the ceiling z = Klein R,
+  and choosing it puts the camera there (before, the camera was inside the solid part).
+  Pseudo Kleinian starts inside its halls with 10 iterations. Kaleidoscopic IFS: defaults
+  that show a fractal instead of a plain cube.
+- The hand-written Amazing Surf was hidden by the MB3D formula of the same name; removed.
+
 ## [1.7.0] - 2026-11-30
 
 - Water: shore spray reworked. Instead of white balls, the waves now throw up see-through

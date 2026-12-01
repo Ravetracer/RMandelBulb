@@ -111,7 +111,7 @@ const BULBS: &[Good] = &[
 const BOXES: &[Good] = &[
     Good { name: "Amazing Box", params: &[("scale", -2.4, -1.5), ("min_r", 0.2, 0.7)], iterations: (14, 30), distance: 8.0 },
     Good { name: "Amazing Box", params: &[("scale", 1.6, 2.8), ("min_r", 0.2, 0.7)], iterations: (12, 24), distance: 9.0 },
-    Good { name: "Amazing Surf", params: &[("scale", 1.6, 2.4), ("min_r", 0.3, 0.7)], iterations: (12, 24), distance: 7.0 },
+    Good { name: "Amazing Surf", params: &[("o0_scale", 1.6, 2.4), ("o1_min_r", 0.3, 0.7)], iterations: (12, 24), distance: 7.0 },
     Good { name: "ABox Mod Kali", params: &[("scale", -2.2, -1.6), ("fold", 1.2, 2.4)], iterations: (12, 24), distance: 7.0 },
     Good { name: "Kali box", params: &[("scale", 1.8, 2.3), ("min_r", 0.3, 0.8), ("tx", -0.5, 0.5)], iterations: (12, 24), distance: 7.0 },
     Good { name: "Mandelbox 4D", params: &[("scale", -2.2, -1.6), ("cw_add", -0.5, 0.5)], iterations: (14, 28), distance: 8.0 },

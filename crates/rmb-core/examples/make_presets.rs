@@ -163,13 +163,13 @@ fn pseudo_kleinian() -> Scene {
 }
 
 fn jos_kleinian() -> Scene {
-    let mut s = base("Preset: Jos Leys' Kleinian double-spiral group, spirals of spheres above the plane.");
+    let mut s = base("Preset: Jos Leys' Kleinian double-spiral group, spirals of spheres between floor and ceiling.");
     s.fractal.slots = vec![slot("Jos Kleinian", &[])];
     s.fractal.max_iterations = 30;
     s.march.max_distance = 20.0;
     s.material.gradient = palette(Harmony::Complementary, 200.0, 5, 3);
     s.material.color_mode = ColorMode::OrbitTrap;
-    camera(&mut s, v3(0.3, 1.7, -1.0), v3(0.0, 0.6, 1.0), 0.0);
+    camera(&mut s, v3(0.3, -1.0, 1.7), v3(0.0, 1.0, 0.6), 0.0);
     s.camera.fov = 70.0;
     s
 }

@@ -8,6 +8,8 @@ formula "Bulbox" {
     description "Mandelbulb3D's Bulbox: a scaled power-2 bulb inside the threshold radius, the Amazing Box outside, blended in between."
     de numeric
     descale 0.2
+    bailout 16
+    view 7.6 -8.8 5
     alias "Bulbox" (scale, min_r, fold, bulb_scale, r_thr, r_thr2)
     param scale "Scale" = 2 [-4, 4]
     param min_r "Min R" = 0.5 [0, 2]
@@ -144,6 +146,7 @@ formula "Amazing Surf 2" {
     category "MB3D 3D"
     description "Mandelbulb3D formula Amazing Surf 2. Modified fold formula; fold X and Y is 'infinitized' around the origin."
     de linear
+    bailout 16
     alias "Amazing Surf 2" (scale, min_r, fold_xy, rot_x, rot_y, rot_z, fiddler)
     param scale "Scale" = 2 [-2, 6]
     param min_r "Min R" = 0 [-1.5, 2.5]

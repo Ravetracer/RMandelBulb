@@ -435,8 +435,8 @@ fn camera(ui: &mut Ui, scene: &mut Scene, view: &mut Viewport) {
         );
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            if ui.button("Reset view").on_hover_text("Camera back to the default position looking at the origin").clicked() {
-                scene.camera = Default::default();
+            if ui.button("Reset view").on_hover_text("Camera back to the default position looking at the origin (the formula's own view when the main fractal has a single formula that suggests one)").clicked() {
+                scene.camera = scene.formula_view().unwrap_or_default();
             }
             if ui.button("Look at origin").on_hover_text("Turn the camera toward (0, 0, 0)").clicked() {
                 let up = scene.camera.up;

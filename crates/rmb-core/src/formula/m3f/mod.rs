@@ -32,6 +32,8 @@ pub struct M3f {
     pub de_option: i32,
     pub de_scale: f64,
     pub ade_scale: f64,
+    /// Bailout radius Mandelbulb3D sets when the formula is chosen (`.RStop`), if given.
+    pub r_stop: Option<f64>,
     pub version: i32,
     /// Constants area (8 bytes per constant, from offset 0 of the parameter pointer).
     pub constants: Vec<u8>,
@@ -150,6 +152,11 @@ impl M3f {
         }
         if key.starts_with("ADESCALE") {
             self.ade_scale = parse_num(last);
+            return;
+        }
+        if key.starts_with("RSTOP") {
+            let r = parse_num(last);
+            self.r_stop = (r.is_finite() && r > 0.0).then_some(r);
             return;
         }
         if key.starts_with("VERSION") {
@@ -542,6 +549,9 @@ pub fn translate(m: &M3f) -> Result<Translated, String> {
     let scale = if de == "linear" { m.ade_scale } else { m.de_scale };
     if scale.is_finite() && scale > 0.0 && scale != 1.0 {
         let _ = writeln!(s, "    descale {}", crate::formula::wgsl::lit(scale));
+    }
+    if let Some(r) = m.r_stop {
+        let _ = writeln!(s, "    bailout {}", num(r));
     }
     let _ = writeln!(s, "    alias \"{}\"", m.name);
     for o in &m.options {

@@ -374,6 +374,18 @@ pub struct FormulaDef {
     pub locals: Vec<String>,
     /// `iter` sets iteration counts of hybrid slots (`setcount`).
     pub sets_counts: bool,
+    /// Bailout radius the formula needs (`bailout`; Mandelbulb3D's RStop), set when the
+    /// formula is chosen.
+    pub bailout: Option<f64>,
+    /// Julia constant that shows the formula's typical shape (`julia x y z`); choosing the
+    /// formula as the only one turns Julia mode on with it.
+    pub julia: Option<[f64; 3]>,
+    /// Iteration count the formula needs alone (`maxiter`), set when it is chosen.
+    pub max_iterations: Option<u32>,
+    /// Camera position that frames the default shape (`view x y z`), looking at `target`
+    /// (`target x y z`, default the origin).
+    pub view: Option<[f64; 3]>,
+    pub target: Option<[f64; 3]>,
 }
 
 impl FormulaDef {
@@ -528,6 +540,11 @@ impl Parser {
             iter: Vec::new(),
             locals: Vec::new(),
             sets_counts: false,
+            bailout: None,
+            julia: None,
+            max_iterations: None,
+            view: None,
+            target: None,
         };
         let mut has_iter = false;
         while !self.eat("}") {
@@ -552,6 +569,11 @@ impl Parser {
                 "transform" => f.transform = true,
                 "iterations" => f.iterations = self.number()? as u32,
                 "descale" => f.de_scale = self.number()?,
+                "bailout" => f.bailout = Some(self.number()?),
+                "julia" => f.julia = Some([self.number()?, self.number()?, self.number()?]),
+                "view" => f.view = Some([self.number()?, self.number()?, self.number()?]),
+                "target" => f.target = Some([self.number()?, self.number()?, self.number()?]),
+                "maxiter" => f.max_iterations = Some(self.number()?.max(1.0) as u32),
                 "de" => {
                     f.de = match self.ident()?.as_str() {
                         "log" => DeKind::Log,

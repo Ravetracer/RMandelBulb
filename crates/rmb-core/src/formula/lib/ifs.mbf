@@ -54,15 +54,16 @@ formula "Kaleidoscopic IFS" {
     description "Knighty's kaleidoscopic IFS: folds, rotation, scale about an offset, second rotation."
     de linear
     alias "KIFS"
-    param scale "Scale" = 2 [1, 4]
+    maxiter 14
+    param scale "Scale" = 2.1 [1, 4]
     param ox "Offset X" = 1 [-2, 2]
-    param oy "Offset Y" = 1 [-2, 2]
-    param oz "Offset Z" = 1 [-2, 2]
+    param oy "Offset Y" = 0.3 [-2, 2]
+    param oz "Offset Z" = 0.5 [-2, 2]
     param abs_fold "Absolute fold" = 1 bool
     param sort_fold "Sort fold" = 1 bool
     param tetra_fold "Tetra fold" = 0 bool
-    param ax "Rotation X" = 0 angle
-    param ay "Rotation Y" = 0 angle
+    param ax "Rotation X" = 12 angle
+    param ay "Rotation Y" = -18 angle
     param az "Rotation Z" = 0 angle
     init {
         let sa = sin(ax * pi / 180.0)

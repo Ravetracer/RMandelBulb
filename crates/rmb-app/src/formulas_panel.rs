@@ -17,6 +17,10 @@ pub struct FormulasPanel {
     pub selected: usize,
     search: String,
     editor: crate::formula_editor::FormulaEditor,
+    /// A formula was just chosen: slot and the formula that was there before.
+    chosen: Option<(usize, String)>,
+    /// Report for the status bar (taken by the app).
+    pub message: Option<String>,
 }
 
 impl FormulasPanel {
@@ -44,6 +48,10 @@ impl FormulasPanel {
             match *selected {
                 None => {
                     self.chain(ui, &mut scene.fractal);
+                    if let Some((i, prev)) = self.chosen.take() {
+                        let done = scene.main_formula_chosen(i, &prev);
+                        self.report(&scene.fractal, i, done);
+                    }
                     ui.add_space(4.0);
                     ui.separator();
                     self.params(ui, &mut scene.fractal);
@@ -330,6 +338,10 @@ impl FormulasPanel {
             Shape::Fractal(f) => {
                 ui.separator();
                 self.chain(ui, f);
+                if let Some((i, prev)) = self.chosen.take() {
+                    let done = f.formula_chosen(i, &prev);
+                    self.report(f, i, done);
+                }
                 ui.add_space(4.0);
                 ui.separator();
                 self.params(ui, f);
@@ -349,6 +361,14 @@ impl FormulasPanel {
             Shape::Model(_) => &Pattern::FOR_MODELS,
         };
         object_material(ui, &mut o.material, patterns, glass);
+    }
+
+    /// Status message for the settings a chosen formula changed.
+    fn report(&mut self, f: &Fractal, slot: usize, done: Vec<String>) {
+        if !done.is_empty() {
+            let name = f.slots.get(slot).map_or("", |s| s.formula.as_str());
+            self.message = Some(format!("{name}: {} (the formula's suggested settings)", done.join(", ")));
+        }
     }
 
     fn chain(&mut self, ui: &mut Ui, f: &mut Fractal) {
@@ -385,8 +405,10 @@ impl FormulasPanel {
                     let num = RichText::new(format!("{}", i + 1)).color(if slot.iterations == 0 { theme::TEXT_MUTED } else { theme::ACCENT }).strong();
                     ui.label(num);
                     let name_color = if !known { theme::WARN } else if slot.iterations == 0 { theme::TEXT_MUTED } else { theme::TEXT };
+                    let prev = slot.formula.clone();
                     let r = formula_picker(ui, &mut slot.formula, &mut self.search, i, name_color);
                     if r {
+                        self.chosen = Some((i, prev));
                         slot.params.clear();
                         if let Some(fm) = find(&slot.formula) {
                             slot.iterations = slot.iterations.max(1).max(if fm.def.iterations > 1 { fm.def.iterations } else { 1 });

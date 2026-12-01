@@ -127,6 +127,8 @@ formula "Folding bulb" {
     category "Bulbs"
     description "Box-folds the point before a power bulb step (Mandelbulb3D's Folding Int Pow)."
     de log
+    bailout 16
+    view 12.1 -14 7.9
     alias "Folding Int Pow" (power, z_mul, fold)
     param power "Power" = 2 [1, 16]
     param fold "Fold" = 2 [0, 3]
