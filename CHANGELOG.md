@@ -12,6 +12,8 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-01
+
 - The animation export shows the frame in work with its own progress bar, the finished frames
   and the mean time per frame, like the clients in the network render window.
 - **Network** button in the top bar (next to **Export**) opens the network render window.
