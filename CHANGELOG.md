@@ -12,6 +12,8 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+## [1.7.3] - 2026-12-01
+
 - The preview stayed empty (0 × 0) on Wayland sessions; the app now takes the window size
   from egui's screen rectangle, which Wayland reports.
 
