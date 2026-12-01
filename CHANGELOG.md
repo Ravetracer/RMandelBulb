@@ -12,6 +12,9 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- The preview stayed empty (0 × 0) on Wayland sessions; the app now takes the window size
+  from egui's screen rectangle, which Wayland reports.
+
 ## [1.7.2] - 2026-12-01
 
 - The animation export shows the frame in work with its own progress bar, the finished frames

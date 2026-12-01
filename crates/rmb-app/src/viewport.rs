@@ -259,7 +259,9 @@ impl Viewport {
         ui.painter().rect_filled(canvas, 0.0, theme::CANVAS);
         // egui lays out the first frames on a placeholder screen of 10000 x 10000 points; a
         // render target that large does not fit into the GPU memory. Wait for the real window.
-        let window = ui.ctx().input(|i| i.viewport().inner_rect.map(|r| r.size()));
+        // Wayland never reports the window position, so `inner_rect` stays empty there; the raw
+        // screen rect carries the window size on every platform once it is known.
+        let window = ui.ctx().input(|i| i.raw.screen_rect.or(i.viewport().inner_rect).map(|r| r.size()));
         if window.is_none_or(|w| canvas.width() > w.x + 1.0 || canvas.height() > w.y + 1.0) {
             ui.ctx().request_repaint();
             return;
