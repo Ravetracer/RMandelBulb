@@ -236,8 +236,12 @@ mod tests {
         assert_eq!(back, q);
         assert!(!back.jobs[0].what.is_render());
         assert!(back.jobs[0].summary().contains("resolution 300"));
-        // MagicaVoxel limits the grid to 255 cells per side.
-        assert!(back.jobs[1].summary().contains("resolution 255"), "{}", back.jobs[1].summary());
+        // MagicaVoxel: several models above 256, whole models for multiples of 256, at most 2048.
+        assert!(back.jobs[1].summary().contains("resolution 300"), "{}", back.jobs[1].summary());
+        let vox = VoxelSettings { format: VoxelFormat::MagicaVoxel, ..Default::default() };
+        for (asked, used) in [(256, 255), (300, 300), (512, 511), (4096, 2047)] {
+            assert_eq!(crate::voxel_export::limited(&MeshSettings { resolution: asked, ..Default::default() }, &vox).resolution, used);
+        }
     }
 
     #[test]

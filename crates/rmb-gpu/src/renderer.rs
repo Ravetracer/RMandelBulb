@@ -2571,9 +2571,12 @@ impl GridField {
     }
 }
 
-impl rmb_core::mesh_export::Field for GridField {
-    fn slice(&mut self, grid: &rmb_core::mesh_export::Grid, z: usize, out: &mut [f32]) -> Result<(), String> {
-        let g = grid;
+impl GridField {
+    /// Computes the rectangles `rects` of slice `z` and reads the slice back (values outside the
+    /// rectangles are left from earlier slices). Each rectangle is dispatched in bands (first
+    /// column in `grid2.y`); the queue waits once the dispatched samples reach a band of the
+    /// full width, whose height adapts to the band target as for whole slices.
+    fn run(&mut self, g: &rmb_core::mesh_export::Grid, z: usize, rects: &[rmb_core::mesh_export::Rect]) -> Result<Vec<f32>, String> {
         let [nx, ny, _] = g.n;
         if g.n != self.grid.n {
             return Err("grid changed".into());
@@ -2589,33 +2592,64 @@ impl rmb_core::mesh_export::Field for GridField {
         // Mesh exports: every branch, whatever the camera.
         un.cover[2][3] = 0.0;
         un.cover[2][2] = 0.0;
-        un.grid2 = [z as f32, 0.0, 0.0, 0.0];
-        let (width, height) = (nx as u32, ny as u32);
-        let mut row = 0;
-        while row < height {
-            let rows = r.band_rows.min(height - row);
-            un.band[0] = row;
-            un.band[1] = rows;
-            r.ctx.queue.write_buffer(&r.uniform_buf, 0, bytemuck::bytes_of(&un));
-            let mut enc = device.create_command_encoder(&Default::default());
-            {
-                let mut pass = enc.begin_compute_pass(&Default::default());
-                pass.set_pipeline(&self.pipeline);
-                pass.set_bind_group(0, &bind, &[]);
-                pass.dispatch_workgroups(width.div_ceil(8), rows.div_ceil(8), 1);
+        let height = ny as u32;
+        let (mut pending, mut t0) = (0usize, Instant::now());
+        for rect in rects {
+            let [x0, y0, w, h] = *rect;
+            if w == 0 || h == 0 || x0 + w > nx || y0 + h > ny {
+                return Err("sample rectangle outside the grid".into());
             }
-            let t0 = Instant::now();
-            r.ctx.queue.submit(Some(enc.finish()));
-            let _ = device.poll(wgpu::PollType::wait_indefinitely());
-            let ratio = r.band_target.as_secs_f64() / t0.elapsed().as_secs_f64().max(1e-5);
-            r.band_rows = ((rows as f64 * ratio.clamp(0.5, 2.0)).round() as u32).clamp(8, height.max(8)).next_multiple_of(8);
-            row += rows;
+            un.grid2 = [z as f32, x0 as f32, 0.0, 0.0];
+            let end = (y0 + h) as u32;
+            let mut row = y0 as u32;
+            while row < end {
+                // As many samples as a band of the full width.
+                let rows = ((r.band_rows as usize * nx).div_ceil(w) as u32).min(end - row);
+                un.band[0] = row;
+                un.band[1] = rows;
+                r.ctx.queue.write_buffer(&r.uniform_buf, 0, bytemuck::bytes_of(&un));
+                let mut enc = device.create_command_encoder(&Default::default());
+                {
+                    let mut pass = enc.begin_compute_pass(&Default::default());
+                    pass.set_pipeline(&self.pipeline);
+                    pass.set_bind_group(0, &bind, &[]);
+                    pass.dispatch_workgroups((w as u32).div_ceil(8), rows.div_ceil(8), 1);
+                }
+                r.ctx.queue.submit(Some(enc.finish()));
+                pending += rows as usize * w;
+                row += rows;
+                if pending >= r.band_rows as usize * nx {
+                    let _ = device.poll(wgpu::PollType::wait_indefinitely());
+                    let ratio = r.band_target.as_secs_f64() / t0.elapsed().as_secs_f64().max(1e-5);
+                    let done_rows = pending as f64 / nx as f64;
+                    r.band_rows = ((done_rows * ratio.clamp(0.5, 2.0)).round() as u32).clamp(8, height.max(8)).next_multiple_of(8);
+                    (pending, t0) = (0, Instant::now());
+                }
+            }
         }
         if let Some(e) = r.device_error.lock().ok().and_then(|mut g| g.take()) {
             return Err(e);
         }
-        let v = read_buffer_f32(&r.ctx, &accum, nx * ny).ok_or("reading the distances back failed")?;
+        read_buffer_f32(&r.ctx, &accum, nx * ny).ok_or_else(|| "reading the distances back failed".to_string())
+    }
+}
+
+impl rmb_core::mesh_export::Field for GridField {
+    fn slice(&mut self, grid: &rmb_core::mesh_export::Grid, z: usize, out: &mut [f32]) -> Result<(), String> {
+        let v = self.run(grid, z, &[[0, 0, grid.n[0], grid.n[1]]])?;
         out.copy_from_slice(&v);
+        Ok(())
+    }
+
+    fn rects(&mut self, grid: &rmb_core::mesh_export::Grid, z: usize, rects: &[rmb_core::mesh_export::Rect], out: &mut [f32]) -> Result<(), String> {
+        let v = self.run(grid, z, rects)?;
+        let nx = grid.n[0];
+        for &[x0, y0, w, h] in rects {
+            for y in y0..y0 + h {
+                let o = y * nx + x0;
+                out[o..o + w].copy_from_slice(&v[o..o + w]);
+            }
+        }
         Ok(())
     }
 }

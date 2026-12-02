@@ -12,7 +12,7 @@ use std::time::Instant;
 use egui::RichText;
 use rmb_core::Scene;
 use rmb_core::math::V3;
-use rmb_core::mesh_export::{Grid, MeshFormat, MeshSettings};
+use rmb_core::mesh_export::{Estimate, Grid, MeshFormat, MeshSettings, duration_text};
 use rmb_core::voxel_export::{VoxelFormat, VoxelSettings};
 use rmb_gpu::GpuContext;
 
@@ -28,6 +28,13 @@ struct Job {
 /// The parts of a scene that decide its surfaces.
 fn shapes(scene: &Scene) -> String {
     serde_json::to_string(&(&scene.fractal, &scene.objects, &scene.cut)).unwrap_or_default()
+}
+
+/// What the estimate of an export depends on: the surfaces, the march settings (trust of the
+/// estimates) and the grid.
+fn estimate_key(scene: &Scene, s: &MeshSettings) -> String {
+    let grid = (s.min, s.max, s.resolution, s.thickness, s.sparse);
+    format!("{}|{}", shapes(scene), serde_json::to_string(&(&scene.march, grid)).unwrap_or_default())
 }
 
 pub struct MeshDialog {
@@ -48,11 +55,14 @@ pub struct MeshDialog {
     doc_path: Option<PathBuf>,
     /// A job for the render queue ("Add to queue"), taken by the app.
     pub queued: Option<rmb_core::queue::QueueJob>,
+    /// The estimate of the export and what it was made for; a probe running in the background.
+    estimate: Option<(String, Estimate)>,
+    estimating: Option<(String, mpsc::Receiver<Estimate>)>,
 }
 
 impl MeshDialog {
     pub fn new() -> Self {
-        MeshDialog { open: false, settings: MeshSettings::default(), path: None, voxels: false, vox: VoxelSettings::default(), vox_path: None, job: None, fitting: None, fitted: None, message: None, doc_path: None, queued: None }
+        MeshDialog { open: false, settings: MeshSettings::default(), path: None, voxels: false, vox: VoxelSettings::default(), vox_path: None, job: None, fitting: None, fitted: None, message: None, doc_path: None, queued: None, estimate: None, estimating: None }
     }
 
     /// The box to show in the view while the window is open.
@@ -130,6 +140,16 @@ impl MeshDialog {
                 Err(mpsc::TryRecvError::Disconnected) => self.fitting = None,
             }
         }
+        if let Some((key, rx)) = &self.estimating {
+            match rx.try_recv() {
+                Ok(e) => {
+                    self.estimate = Some((key.clone(), e));
+                    self.estimating = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => ctx.request_repaint_after(std::time::Duration::from_millis(100)),
+                Err(mpsc::TryRecvError::Disconnected) => self.estimating = None,
+            }
+        }
         if !self.open {
             return finished;
         }
@@ -163,13 +183,14 @@ impl MeshDialog {
                         });
                         ui.end_row();
                     }
-                    widgets::slider_u32(ui, "Resolution", "Grid cells along the longest side of the box: finer detail, more triangles (they grow with the square), longer export", &mut s.resolution, 32..=2048, d.resolution);
+                    widgets::slider_u32(ui, "Resolution", "Grid cells along the longest side of the box (up to 2048; the command line takes up to 4096): finer detail, more triangles (they grow with the square), longer export. The estimate below shows the expected size, memory and time", &mut s.resolution, 32..=2048, d.resolution);
                     widgets::slider(ui, "Thickness", "How far outside the fractal the surface lies, in grid cells: 0.5 keeps the shape; more thickens thin parts so they survive 3D printing", &mut s.thickness, 0.0..=4.0, d.thickness);
+                    widgets::checkbox(ui, "Skip empty space", "Samples only the blocks of 16³ grid points that the distance estimate shows to be near the surface or inside: the same result, much faster when the fractal fills little of the box (large grids). Off computes every sample, for formulas whose distance estimates are far too large (parts missing)", &mut s.sparse);
                     if self.voxels {
                         let v = &mut self.vox;
                         widgets::checkbox(ui, "Colors", "The scene's colors (gradient, color maps, texture layers, model colors; no lighting) on the voxels next to empty space; the hidden inside gets each layer's mean color. Off: white on black", &mut v.colors);
                         widgets::checkbox(ui, "Hollow", "Only the voxels next to empty space (the visible shell): far fewer voxels, faster in MagicaVoxel", &mut v.hollow);
-                        widgets::label(ui, "Format", "PNG slices: a folder with one image per z layer, bottom first, seen from above (3D printing, image tools, volume programs). MagicaVoxel: one .vox model, at most 256 voxels per side, colors in a palette of 255");
+                        widgets::label(ui, "Format", "PNG slices: a folder with one image per z layer, bottom first, seen from above (3D printing, image tools, volume programs). MagicaVoxel: one .vox file, colors in a palette of 255; grids larger than 256 per side become several models of at most 256³, placed side by side in the file's scene (up to 2048 per side)");
                         let before = v.format;
                         egui::ComboBox::from_id_salt("vox-format").selected_text(v.format.label()).show_ui(ui, |ui| {
                             for f in VoxelFormat::ALL {
@@ -249,8 +270,16 @@ impl MeshDialog {
             let what = if self.voxels { "voxels" } else { "samples" };
             ui.label(RichText::new(format!("Grid {} × {} × {} ({:.1} million {what}, on the {device})", g.n[0], g.n[1], g.n[2], samples / 1e6)).size(theme::fs(11.5)).color(theme::TEXT_MUTED));
             if used.resolution < self.settings.resolution {
-                ui.label(RichText::new("MagicaVoxel models hold at most 256 voxels per side: the resolution is limited.").size(theme::fs(11.5)).color(theme::WARN));
+                let max = rmb_core::voxel_export::VOX_SCENE_MAX;
+                ui.label(RichText::new(format!("MagicaVoxel: resolution {} ({} voxels per side fill whole models of 256; at most {max}).", used.resolution, used.resolution + 1)).size(theme::fs(11.5)).color(theme::WARN));
             }
+            if self.voxels && self.vox.format == VoxelFormat::MagicaVoxel {
+                let m = rmb_core::voxel_export::vox_models(g.n);
+                let n = m[0] * m[1] * m[2];
+                let text = if n == 1 { "One MagicaVoxel model".to_string() } else { format!("Up to {n} MagicaVoxel models ({} × {} × {} of at most 256³; empty ones are left out)", m[0], m[1], m[2]) };
+                ui.label(RichText::new(text).size(theme::fs(11.5)).color(theme::TEXT_MUTED));
+            }
+            self.show_estimate(ui, ctx, scene, &used, &g, gpu.is_some());
             ui.add_space(6.0);
             if let Some(job) = &self.job {
                 let p = f32::from_bits(job.progress.load(Ordering::Relaxed));
@@ -285,6 +314,41 @@ impl MeshDialog {
         });
         self.open = open;
         finished
+    }
+
+    /// The estimate line (size, memory, time); starts a probe when the settings changed.
+    fn show_estimate(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, scene: &Scene, used: &MeshSettings, g: &Grid, gpu: bool) {
+        let key = estimate_key(scene, used);
+        let current = self.estimate.as_ref().filter(|(k, _)| *k == key).map(|(_, e)| *e);
+        if current.is_none() && self.estimating.is_none() && self.job.is_none() && self.fitting.is_none() {
+            let (tx, rx) = mpsc::channel();
+            let (sc, s) = (scene.clone(), used.clone());
+            std::thread::spawn(move || {
+                let _ = tx.send(rmb_core::mesh_export::estimate(&sc, &s));
+            });
+            self.estimating = Some((key, rx));
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        let small = |ui: &mut egui::Ui, t: String| {
+            ui.label(RichText::new(t).size(theme::fs(11.5)).color(theme::TEXT_MUTED)).on_hover_text("A rough estimate from a coarse probe of the box: fractal surfaces gain detail with the resolution, so sizes and times tend to come out higher. The time is for this computer's processor; on the GPU the distances take a fraction of it");
+        };
+        let Some(e) = current else {
+            if self.estimating.is_some() {
+                small(ui, "Estimating size and time…".into());
+            }
+            return;
+        };
+        let sampled = if used.sparse { format!("about {:.0} % of the grid sampled", e.sampled_share * 100.0) } else { "every sample computed".into() };
+        let (output, memory, cpu, surface) = if self.voxels {
+            let n = e.voxels(self.vox.hollow);
+            let file = if self.vox.format == VoxelFormat::MagicaVoxel { format!(", .vox file about {:.0} MB", n * 4.0 / 1e6) } else { String::new() };
+            (format!("about {:.1} million voxels{file}", n / 1e6), e.voxel_memory(g), e.voxel_seconds(&self.vox), e.voxel_seconds(&self.vox) - e.sample_seconds)
+        } else {
+            (format!("about {:.1} million triangles", e.surface_cells * 2.0 / 1e6), e.mesh_memory(g, used), e.mesh_seconds(used), e.mesh_seconds(used) - e.sample_seconds)
+        };
+        let cpu_part = if self.voxels { "colors" } else { "refinement and colors" };
+        let time = if gpu { format!("{cpu_part} about {} on the CPU", duration_text(surface)) } else { format!("about {}", duration_text(cpu)) };
+        small(ui, format!("Estimate: {sampled}, {output}, {:.0} MB of memory, {time}", memory / 1e6));
     }
 
     /// A render queue job with the current settings and a copy of `scene`.

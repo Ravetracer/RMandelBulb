@@ -264,9 +264,28 @@ cargo clippy -j 8 --workspace --all-targets
   along the vertex normal, at most half a cell), `vertex_colors` (`Shader::surface_base`: the
   shading's base color without lighting), writers for PLY/OBJ/STL, `fit_bounds` (coarse search
   over growing boxes). App: `mesh_dialog.rs` (also the voxel mode); CLI: `rmb-cli mesh`.
+- Sparse sampling (`MeshSettings::sparse`, default on): `SparseField` wraps any `Field`; per
+  layer of `BLOCK` (16³) blocks the CPU estimate at each block center (`empty_block`: estimate
+  × `sparse_trust` > half diagonal grown by one sample + iso + a step) marks empty blocks;
+  their samples get that lower bound, the rest goes to `Field::rects` (runs of blocks along x,
+  merged down the block rows). Inside the fractal the estimate is 0, so inner blocks are always
+  sampled. Check: computed samples touching a skipped block (in-plane ring, first/last slice
+  against the layer below/above) must be outside, else `SPARSE_FAILED` and the exports run
+  again densely (`fallback` in the results). `GridField::rects`: one submit per band of a
+  rectangle (`grid2.y` = first column in `grid_main`), waits once per full-width band's worth
+  of samples, one readback per slice. Identity with dense sampling: tests
+  `sparse_sampling_matches_dense`, `sparse_voxels_match_dense`. `estimate`: 40-sample probe of
+  the box (sampled share, surface cells, inside voxels, CPU seconds), shown in the dialog
+  (background thread, keyed by shapes + march + grid) and printed by the CLI.
 - `voxel_export.rs`: the same `Grid`/`Field`, three rolling layers (shell = filled with an
   empty 6-neighbor), colors only on shell voxels (the inside gets the layer's mean), PNG slices
-  or MagicaVoxel (`write_vox`, median-cut `palette`; resolution limited by `limited`).
+  or MagicaVoxel (`VoxSpool`: models of 256³ (`vox_models`); the current band of 256 z layers
+  spools 6 bytes per voxel into one file per model in `.<name>.parts-<pid>` next to the output,
+  as the median-cut `palette` needs every color first; `finish` writes MAIN > SIZE/XYZI pairs
+  (empty models left out), then for several models nTRN 0 → nGRP 1 → nTRN/nSHP per model
+  (`_t` = corner + size/2 − grid/2, MagicaVoxel centers models on it) and LAYR 0, then RGBA.
+  One model keeps the old layout. `limited`: at most `VOX_SCENE_MAX` (2048) per side, a
+  resolution that is a multiple of 256 one less, so the voxels fill whole models).
 - `mesh_simplify.rs`: `decimate` (Garland-Heckbert quadrics, heap with lazy deletion by
   vertex versions; link condition, no flips; vertices not on a single closed fan are frozen),
   after `refine`, before `vertex_colors`.

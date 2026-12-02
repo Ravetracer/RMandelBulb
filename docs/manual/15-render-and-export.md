@@ -246,8 +246,9 @@ above; the box must be fitted and the file chosen first).
 | Setting | What it does | Default |
 |---------|--------------|---------|
 | Box X, Y, Z | The sampled box (from, to; world units). Opening the window fits it to the scene's surfaces; **Fit box to surface** does that again. Where the surface reaches the box, the mesh is closed by a flat cap, so cutting the box smaller exports a slice. | fitted |
-| Resolution | Grid cells along the longest side of the box. The triangle count grows with its square: about 0.8 million at 256, 4 million at 512, 23 million at 1024 for the Mandelbulb. | 256 |
+| Resolution | Grid cells along the longest side of the box, up to 2048 (the command line takes up to 4096). The triangle count grows with its square: about 0.8 million at 256, 4 million at 512, 23 million at 1024 for the Mandelbulb. | 256 |
 | Thickness | How far outside the fractal the surface lies, in grid cells. 0.5 keeps the shape; larger values thicken thin parts so they survive printing. | 0.5 |
+| Skip empty space | Samples only the blocks of 16 × 16 × 16 grid points that may hold surface (see below): the same result, much faster when the fractal fills little of the box. Off computes every sample. | On |
 | Remove pieces under | Removes loose pieces with fewer triangles than this share of the mesh, in percent: the dust of small separate bits around fractal surfaces, which printers cannot print. 0 keeps everything; 0.1 removes the dust and keeps the real parts. The status message tells how many pieces went. | 0 |
 | Keep triangles | Reduces the mesh to this share of its triangles, in percent: vertices merge where the surface is flat, fine detail keeps its triangles. Places where surfaces touch stay as they are, a closed mesh stays closed. About 5 seconds per million triangles. | 100 (all) |
 | Refine | Moves every vertex onto the surface after the grid placed it: sharper edges, a little slower. | On |
@@ -255,9 +256,23 @@ above; the box must be fitted and the file chosen first).
 | Y up | Writes y as the up axis. RMandelbulb3D uses z up, like Blender's PLY import; Blender's OBJ import and many other programs expect y up. | Off |
 | Format | **PLY**: binary, small, with normals and colors (Blender, MeshLab). **OBJ**: text, colors as the `v x y z r g b` extension many programs read. **STL**: binary, for the slicers of 3D printers, no colors. | PLY |
 
-The line below the settings shows the grid size and whether the GPU or the CPU computes it.
-On an RTX A2000 laptop GPU the Mandelbulb takes about 1 s at 256 and 17 s at 1024 (most of it
-writing the 600 MB file).
+The lines below the settings show the grid size, whether the GPU or the CPU computes it, and
+an estimate: the share of the grid that will be sampled, the size of the result (triangles or
+voxels), the memory and the time. The estimate comes from a coarse probe of the box, made in
+the background whenever the box, resolution or scene change; fractal surfaces gain detail with
+the resolution, so real sizes tend to come out higher. The time is for the processor; with a
+GPU, only the colors and the refinement run on the processor. On an RTX A2000 laptop GPU the
+Mandelbulb takes about 1 s at 256 and 17 s at 1024 (most of it writing the 600 MB file).
+
+**Skipping empty space.** The grid is split into blocks of 16 samples per side. Before a layer
+of blocks is sampled, the distance estimate at each block's center tells how far the nearest
+surface is; a block farther away than its half diagonal (with a safety margin) cannot hold
+surface, so its samples are not computed. Only blocks near the surface and inside the fractal
+(where the estimate is 0) are sampled, which makes grids of 2048³ practical. Working memory is a
+few slices of the grid plus the result (mesh), whatever the grid size. Scenes with a ray step
+multiplier below 1 or the step limiter get a wider margin, as their estimates run large. If a
+computed sample next to a skipped block turns out to be inside the surface, the estimates
+cannot be trusted: the export starts again with every sample and says so in its message.
 
 !!! tip
     Fine fractal detail smaller than a grid cell becomes a smooth skin. Export a smaller box
@@ -276,7 +291,11 @@ resolution and thickness work as for meshes; the grid's samples are the voxels.
 |---------|--------------|---------|
 | Colors | The scene's colors on the voxels next to empty space; the hidden inside of each layer gets that layer's mean color. Off: white voxels on black. | On |
 | Hollow | Only the voxels next to empty space: the visible shell. Far fewer voxels, faster in MagicaVoxel. | Off |
-| Format | **PNG slices**: a folder with one image per z layer (`slice_0000.png` is the bottom), seen from above with x to the right; colored voxels on transparency, or white on black. For 3D printers that print from slices, image tools and volume programs. **MagicaVoxel**: one `.vox` model (z up, like the scene). A model holds at most 256 voxels per side, so the resolution is limited to that, and the colors are reduced to a palette of 255. | PNG slices |
+| Format | **PNG slices**: a folder with one image per z layer (`slice_0000.png` is the bottom), seen from above with x to the right; colored voxels on transparency, or white on black. For 3D printers that print from slices, image tools and volume programs. **MagicaVoxel**: one `.vox` file (z up, like the scene) with the colors reduced to a palette of 255. A MagicaVoxel model holds at most 256 voxels per side; larger grids (up to 2048 per side) become several models side by side in the file's scene, sharing the palette. A resolution that is a multiple of 256 is lowered by one, so the voxels fill whole models (256 gives one model of 256³). | PNG slices |
+
+For MagicaVoxel, the line below the settings shows how many models the grid needs (models
+without any voxel are left out). In MagicaVoxel the models appear as one group, placed so the
+grid's center is at the origin.
 
 !!! note
     The mesh is closed and every triangle faces outward. A fractal's mesh can have many small
@@ -343,33 +362,35 @@ output: the scene's name with `.mp4`.
 ```
 rmb-cli mesh <scene> [-o out.ply|.obj|.stl] [-r resolution] [--box x0,y0,z0,x1,y1,z1]
              [--thickness cells] [--no-colors] [--no-refine] [--y-up] [--min-piece percent]
-             [--reduce percent] [--cpu]
+             [--reduce percent] [--dense] [--cpu]
 ```
 
 Exports the surface as a mesh, like **File › Export mesh…**. The extension of `-o` picks the
-format (default: the scene's name with `.ply`).
+format (default: the scene's name with `.ply`). Before it starts, it prints the estimate of the
+export window (sampled share, size, memory, processor time).
 
 | Option | What it does |
 |--------|--------------|
-| `-r resolution` | Grid cells along the longest side of the box (default 256). |
+| `-r resolution` | Grid cells along the longest side of the box (default 256, at most 4096). |
 | `--box x0,y0,z0,x1,y1,z1` | The sampled box. Default: fitted to the surface. |
 | `--thickness cells` | How far outside the fractal the surface lies (default 0.5). |
 | `--no-colors`, `--no-refine` | Without vertex colors / without moving the vertices onto the surface. |
 | `--min-piece percent` | Removes loose pieces with fewer triangles than this share of the mesh. |
 | `--reduce percent` | Keeps this share of the triangles (merges vertices where the surface is flat). |
 | `--y-up` | Writes y as the up axis. |
+| `--dense` | Computes every sample (no skipping of empty space). |
 | `--cpu` | Computes the distances on the CPU instead of the GPU. |
 
 ### voxels
 
 ```
 rmb-cli voxels <scene> [-o folder|out.vox] [-r resolution] [--box x0,y0,z0,x1,y1,z1]
-               [--thickness cells] [--no-colors] [--hollow] [--cpu]
+               [--thickness cells] [--no-colors] [--hollow] [--dense] [--cpu]
 ```
 
-Exports voxels like **File › Export voxels…**: a folder of PNG slices, or a MagicaVoxel model
-when `-o` ends in `.vox`. The options work as for `mesh`; `--hollow` keeps only the voxels next
-to empty space.
+Exports voxels like **File › Export voxels…**: a folder of PNG slices, or a MagicaVoxel file
+when `-o` ends in `.vox` (several models in one scene above 256 voxels per side, at most 2048).
+The options work as for `mesh`; `--hollow` keeps only the voxels next to empty space.
 
 ### Network rendering
 
