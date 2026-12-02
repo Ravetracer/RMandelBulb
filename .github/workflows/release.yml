@@ -100,16 +100,11 @@ jobs:
           name: windows
           path: dist/*.zip
 
+  # One job builds both architectures (x86_64 cross-compiled on the Apple silicon runner): it
+  # needs only one macOS runner, which are sometimes scarce on GitHub.
   macos:
     needs: manual
     runs-on: macos-latest
-    strategy:
-      matrix:
-        include:
-          - target: aarch64-apple-darwin
-            arch: arm64
-          - target: x86_64-apple-darwin
-            arch: x86_64
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
@@ -117,21 +112,25 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.98.1"
-          targets: ${{ matrix.target }}
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.target }}
+          key: macos
       - name: Build
-        run: cargo build --release --target ${{ matrix.target }} -p rmb-app -p rmb-cli
+        run: |
+          cargo build --release --target aarch64-apple-darwin -p rmb-app -p rmb-cli
+          cargo build --release --target x86_64-apple-darwin -p rmb-app -p rmb-cli
       - uses: actions/download-artifact@v4
         with:
           name: manual
           path: docs/manual/build
-      - name: App bundle (unsigned, ad hoc signature)
-        run: python3 tools/package.py macos --bin target/${{ matrix.target }}/release --arch ${{ matrix.arch }}
+      - name: App bundles (unsigned, ad hoc signature)
+        run: |
+          python3 tools/package.py macos --bin target/aarch64-apple-darwin/release --arch arm64
+          python3 tools/package.py macos --bin target/x86_64-apple-darwin/release --arch x86_64
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-${{ matrix.arch }}
+          name: macos
           path: dist/*.zip
 
   release:
