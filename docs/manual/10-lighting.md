@@ -148,6 +148,32 @@ With a background image and its **Ambient light** option on (Effects › Backgro
 copy of the image replaces the sky and ground colors; the tab then says "from the background
 image".
 
+## Light maps
+
+A light map is a panorama image around the scene that lights it, like ambient light that
+comes from a photo or a painted sky (image-based lighting). Every surface gets the light of
+the part of the image it faces, darkened by the ambient occlusion. The image itself is not
+shown; use the background image (Effects › Background) for that, with the same or another
+image. **Add light map** adds one (up to four); each has these settings:
+
+| Setting | What it does | Range / default |
+|---------|--------------|-----------------|
+| **Image…** | The panorama (latitude/longitude). The field also takes a file name in the maps folders or a Mandelbulb3D map number. | none |
+| **Color** | Tint of the image's light. | white |
+| **Intensity** | Brightness of the image's light. | 0.01–20, default 1 |
+| **Occlusion** | How much the ambient occlusion darkens this light (1: like ambient light). | 0–1, default 1 |
+| **Spread** | Each surface gets the light of the whole half of the image it faces, weighted by the angle (true image-based light; any photo works). Off: the image is read in the direction of the normal only, as in Mandelbulb3D, whose light maps are blurred images already. | on |
+| **Follow camera** | The image turns with the camera (Mandelbulb3D's default) instead of staying fixed in the world. | off |
+| **Rotate X / Y / Z** | Rotation of the image in degrees. | 0 |
+
+With path tracing (Global illumination) the light maps are part of the surroundings: rays
+that bounce off a surface into the open see the image itself, so reflections and color
+bleeding come from it too.
+
+!!! tip
+    A light map with **Spread** on and the ambient **Amount** turned down gives soft, colored
+    light from all sides without placing a single light.
+
 ## Ambient occlusion
 
 Ambient occlusion darkens creases, holes and places where the fractal shades itself. Choose a mode:

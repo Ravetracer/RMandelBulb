@@ -32,7 +32,7 @@ converted, the notes end with a list headed "Import notes:", the Notes tab opens
 the status bar says "Opened … with import notes". Typical notes:
 
 - formulas that are not available, by name;
-- a color map or background image that was not found;
+- a color map, light map or background image that was not found;
 - Mandelbulb3D features that RMandelbulb3D shows differently (see below).
 
 ## What is imported
@@ -47,7 +47,7 @@ the status bar says "Opened … with import notes". Typical notes:
 | Inside rendering | Inside rendering; "inside and outside" becomes inside rendering when the camera starts within the set. |
 | Ray marching | The surface threshold (DEstop, as **Detail**), the ray step, the ray step limiter (as **Step limit**), "step sub DEstop" (as **Step minus detail**), the refinement steps and the smoothed normals. **Max steps** is set high enough for small steps. |
 | Cutting planes | The X, Y and Z cuts; the side between the camera and the plane is removed. |
-| Lights | Directional and positional lights with color, intensity, highlights and Mandelbulb3D's diffuse functions; shadows; visible light sources with their glow shape (soft, sharp, ball, halo). |
+| Lights | Directional and positional lights with color, intensity, highlights and Mandelbulb3D's diffuse functions; shadows; visible light sources with their glow shape (soft, sharp, ball, halo). Lights of the type "light map" become light maps (Lighting › Light maps) with their map number, rotation, brightness and "relative to object" option; **Spread** is off, as in Mandelbulb3D. |
 | Ambient light | The two ambient colors (upper and lower); the ambient shadow as ray traced ambient occlusion with its strength and reach; the roughness factor. |
 | Colors | The ten color stops with their surface and highlight colors and transparency; Mandelbulb3D's color index (color mode **Iterations (MB3D)**) with the start and end sliders and color cycling; the second color choice; color on iteration; color variation with depth; interior colors; color maps. |
 | Background and fog | The vertical background gradient, the depth fog with its curve and "far fog", and the dynamic fog as **Glow** with its offset (also the offset by depth), second color, blend option and "on iteration" setting. |

@@ -185,10 +185,83 @@ pub struct Frame {
     pub step_sub: f64,
     pub march_step: f64,
     pub lights: Vec<FrameLight>,
+    /// Image-based lights (`Lighting::light_maps` with an image that loads).
+    pub light_maps: Vec<LightMapFrame>,
     /// Axis toward the sky color of the ambient light.
     pub ambient_up: V3,
     /// Projection and stereo (`aspect` is the aspect of one eye's image).
     pub view: ViewFrame,
+}
+
+/// A light map as the renderers use it (`scene::LightMap`).
+#[derive(Clone)]
+pub struct LightMapFrame {
+    /// The image for shading (spread or as is) and the image itself (path-traced bounces).
+    pub shade: std::sync::Arc<crate::maps::Map>,
+    pub sharp: std::sync::Arc<crate::maps::Map>,
+    /// Rotation (`maps::rotation_matrix`).
+    pub rot: [[f64; 3]; 3],
+    /// Camera-relative maps: the camera's right, down and forward axes (Mandelbulb3D's view
+    /// space), applied to the direction before the rotation.
+    pub axes: Option<[V3; 3]>,
+    /// Color × intensity.
+    pub color: [f64; 3],
+    pub occlusion: f64,
+    /// Image values are display values (no sRGB decoding).
+    pub display_space: bool,
+}
+
+impl LightMapFrame {
+    pub fn for_scene(scene: &Scene) -> Vec<LightMapFrame> {
+        let c = &scene.camera;
+        scene
+            .lighting
+            .light_maps
+            .iter()
+            .filter(|m| m.enabled && m.intensity > 0.0)
+            .filter_map(|m| {
+                let (shade, sharp) = crate::maps::light_map(&m.image, m.spread)?;
+                Some(LightMapFrame {
+                    shade,
+                    sharp,
+                    rot: crate::maps::rotation_matrix(m.rotation),
+                    axes: m.camera_relative.then(|| [c.right, -c.up, c.forward]),
+                    color: m.color.map(|v| v as f64 * m.intensity),
+                    occlusion: m.occlusion.clamp(0.0, 1.0),
+                    display_space: scene.post.display_space,
+                })
+            })
+            .take(crate::scene::MAX_LIGHT_MAPS)
+            .collect()
+    }
+
+    fn read(&self, map: &crate::maps::Map, d: V3) -> [f64; 3] {
+        let d = match self.axes {
+            Some([r, down, f]) => crate::math::v3(d.dot(r), d.dot(down), d.dot(f)),
+            None => d,
+        };
+        let (u, v) = crate::maps::panorama_uv(&self.rot, d.to_array());
+        let s = map.sample_panorama(u, v);
+        let rgb = [s[2], s[1], s[0]].map(|v| if self.display_space { v } else { srgb_decode(v) }.max(0.0));
+        [0, 1, 2].map(|k| rgb[k] * self.color[k])
+    }
+
+    /// Diffuse light at a surface with normal `n` and ambient occlusion `ao`.
+    pub fn light(&self, n: V3, ao: f64) -> [f64; 3] {
+        let k = 1.0 - self.occlusion * (1.0 - ao);
+        self.read(&self.shade, n).map(|v| v * k)
+    }
+
+    /// The image's light seen in direction `d` (path-traced bounces).
+    pub fn radiance(&self, d: V3) -> [f64; 3] {
+        self.read(&self.sharp, d)
+    }
+}
+
+impl std::fmt::Debug for LightMapFrame {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LightMapFrame").field("size", &(self.shade.width, self.shade.height)).field("color", &self.color).field("occlusion", &self.occlusion).finish()
+    }
 }
 
 /// Projection and stereo values of a frame (identical on CPU and GPU).
@@ -408,6 +481,7 @@ impl Frame {
             step_sub,
             march_step,
             lights,
+            light_maps: LightMapFrame::for_scene(scene),
             ambient_up: if scene.lighting.ambient_camera_relative { scene.camera.up } else { v3(0.0, 0.0, 1.0) },
             view,
         }

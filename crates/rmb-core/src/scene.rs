@@ -891,6 +891,42 @@ pub struct Lighting {
     /// the surface from the camera) count as open sky, like Mandelbulb3D's short ambient rays:
     /// brighter crevices. 0: no limit (physically correct).
     pub path_reach: f64,
+    /// Image-based lights: images around the scene that light the surfaces by their normal.
+    pub light_maps: Vec<LightMap>,
+}
+
+/// Most light maps a scene uses (the GPU's uniform table).
+pub const MAX_LIGHT_MAPS: usize = 4;
+
+/// An image-based light (Mandelbulb3D's light maps): a panorama image around the scene. Every
+/// surface gets the light of the image around its normal, like ambient light (darkened by
+/// the ambient occlusion); path-traced bounces see the image itself.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LightMap {
+    pub enabled: bool,
+    /// Panorama image (latitude/longitude): a path, a file name or a map number in the map
+    /// folders.
+    pub image: String,
+    /// Rotation of the image (degrees about x, y, z, like the background image).
+    pub rotation: [f64; 3],
+    /// The image turns with the camera (Mandelbulb3D's default) instead of staying fixed in
+    /// the world.
+    pub camera_relative: bool,
+    pub color: [f32; 3],
+    pub intensity: f64,
+    /// How much the ambient occlusion darkens this light (0..1).
+    pub occlusion: f64,
+    /// Spread the image over the hemisphere of each normal (cosine-weighted, true image-based
+    /// diffuse light) instead of reading the image in the normal direction only (Mandelbulb3D,
+    /// whose light maps are blurred images already).
+    pub spread: bool,
+}
+
+impl Default for LightMap {
+    fn default() -> Self {
+        LightMap { enabled: true, image: String::new(), rotation: [0.0; 3], camera_relative: false, color: [1.0; 3], intensity: 1.0, occlusion: 1.0, spread: true }
+    }
 }
 
 /// How the renderers compute the light.
@@ -946,6 +982,7 @@ impl Default for Lighting {
             path_bounces: 4,
             path_clamp: 10.0,
             path_reach: 0.0,
+            light_maps: Vec::new(),
         }
     }
 }

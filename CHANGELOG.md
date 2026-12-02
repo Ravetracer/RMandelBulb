@@ -12,6 +12,11 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- Seven more Mandelbulb3D formulas are built in: `_SinApprox`, `_PlusSinApp`, `_MaxClipping`,
+  `_hopalm1`, `Ikenagabulb`, `Mandalay-KIFS` and `Msltoe_Sym` (the formula translator now
+  handles sign flags kept in integer registers, registers left unusable after a branch,
+  different x87 stack depths after a branch, doubles set with two integer moves and loops
+  entered at their condition).
 - Gizmos: hold Ctrl or Alt while dragging a light or object handle for ten times finer
   movement; switching during the drag does not make the handle jump.
 - The main fractal has move, rotate and scale handles in the view like composed objects:
@@ -19,6 +24,10 @@ and the release workflow uses it as the release notes.
 - Explore lane: six more presets (Alternating hybrid, Twisted bulb, Deep zoom, Jos Kleinian,
   Sunset sea, Island). Snapshots are saved in the settings folder and kept across sessions;
   right-click a snapshot to remove it.
+- Light maps (Lighting › Light maps): up to four panorama images that light the scene by the
+  surface normal (image-based lighting), with tint, intensity, occlusion, rotation and a
+  cosine-weighted **Spread**; path-traced bounces see the images. Mandelbulb3D light maps
+  are imported from `.m3p` files.
 
 ## [1.8.0] - 2026-12-02
 

@@ -711,6 +711,18 @@ cargo clippy -j 8 --workspace --all-targets
   and going down, hits the mean plane; the orbit is made by hand (object number, shore 1e6)
   so no extra fractal call site is compiled. Uniform `env[1..2]`.
 
+## Light maps
+
+- `Lighting::light_maps` (`scene::LightMap`, ≤ `MAX_LIGHT_MAPS`) → `render::LightMapFrame`
+  (`Frame::light_maps`; image via `maps::light_map`: with `spread` the cosine-weighted
+  32 × 16 copy `Map::irradiance_map`, averaged in linear light). Classic shading adds
+  `light(n, ao)` to the diffuse light (not in path tracing); `environment` adds
+  `radiance(d)` (the image itself) for bounces. GPU switch `LIGHT_MAPS`, uniform `lmap`
+  (`light_maps_gpu`: rows of rotᵀ · camera axes), images in the maps buffer under
+  `LIGHT_MAP_KEY - k` / `- 4 - k` (one copy when shading and bounce image are the same).
+  m3p: lights with Loption & 3 = 2 (docs/mb3d-notes.md). Test
+  `gpu_matches_cpu_with_light_maps`.
+
 ## Light through glass
 
 - `Material::glass_shadows` (`Program::glass_shadows`, GPU switch `GLASS_SHADOW`):

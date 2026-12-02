@@ -169,6 +169,8 @@ struct Uniforms {
     weather: [[f32; 4]; 10],
     /// The water spray's light (`spray_gpu`).
     spray: [[f32; 4]; 3],
+    /// Light maps (`light_maps_gpu`).
+    lmap: [[f32; 4]; 16],
 }
 
 /// Splits an f64 into the high and low f32 of a double-float.
@@ -585,6 +587,27 @@ fn env_gpu(scene: &Scene, prog: &Program) -> [[f32; 4]; 4] {
     out
 }
 
+/// Light maps for march.wgsl `light_map_read` (`render::LightMapFrame`), four entries each:
+/// [0..2] rows of the matrix from a world direction to the image's frame (camera axes and
+/// rotation), [0].w: on; [3] color × intensity, w: occlusion. The images are in the maps
+/// buffer under `LIGHT_MAP_KEY - k` (shading) and `LIGHT_MAP_KEY - 4 - k` (bounces).
+fn light_maps_gpu(maps: &[rmb_core::render::LightMapFrame]) -> [[f32; 4]; 16] {
+    let mut out = [[0.0; 4]; 16];
+    for (k, m) in maps.iter().take(rmb_core::scene::MAX_LIGHT_MAPS).enumerate() {
+        let axes = m.axes.map_or([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], |a| a.map(|v| v.to_array()));
+        for j in 0..3 {
+            // Row j of rotᵀ · axes.
+            let row = [0, 1, 2].map(|c| (0..3).map(|i| m.rot[i][j] * axes[i][c]).sum::<f64>());
+            out[4 * k + j] = [row[0] as f32, row[1] as f32, row[2] as f32, if j == 0 { 1.0 } else { 0.0 }];
+        }
+        out[4 * k + 3] = [m.color[0] as f32, m.color[1] as f32, m.color[2] as f32, m.occlusion as f32];
+    }
+    out
+}
+
+/// Maps-buffer key of light map 0's shading image (march.wgsl `LIGHT_MAP_KEY`).
+const LIGHT_MAP_KEY: u32 = u32::MAX - 3;
+
 /// The water spray's light for march.wgsl `spray_white` / `spray_lit` / `spray_glint` and its
 /// shadow (`render::SprayLight`; w of the direction: the light's index, -1 none).
 fn spray_gpu(scene: &Scene, lights: &[rmb_core::render::FrameLight]) -> [[f32; 4]; 3] {
@@ -996,6 +1019,7 @@ fn uniforms(scene: &Scene, prog: &Program, w: u32, h: u32, fast: bool, tile: Opt
         env: env_gpu(scene, prog),
         weather: weather_gpu(scene, &fr.lights),
         spray: spray_gpu(scene, &fr.lights),
+        lmap: light_maps_gpu(&fr.light_maps),
         haze2: [if scene.fog.haze_shape == rmb_core::scene::HazeShape::Iterations { 1.0 } else { 0.0 }, scene.fog.haze_size as f32, 0.0, 0.0],
     }
 }
@@ -1501,9 +1525,10 @@ impl GpuRenderer {
         let numbers = prog.map_numbers();
         let b = &scene.background;
         let layers = layer_images(scene);
-        let background = format!("{}|{}|{}|{}|{}|{}|{}", b.image.trim(), b.image_smooth, b.image_spherical, b.image_fit_border, scene.material.color_map.image.trim(), layers.join("|"), prog.clouds);
+        let light_maps: Vec<String> = scene.lighting.light_maps.iter().filter(|m| m.enabled && m.intensity > 0.0).take(rmb_core::scene::MAX_LIGHT_MAPS).map(|m| format!("{}:{}", m.image.trim(), m.spread)).collect();
+        let background = format!("{}|{}|{}|{}|{}|{}|{}|{}|{}", b.image.trim(), b.image_smooth, b.image_spherical, b.image_fit_border, scene.material.color_map.image.trim(), layers.join("|"), prog.clouds, light_maps.join("|"), rmb_core::maps::generation());
         // New buffers are zeroed: no maps (count 0) until the first upload.
-        let none = b.image.trim().is_empty() && scene.material.color_map.image.trim().is_empty() && layers.is_empty() && !prog.clouds;
+        let none = b.image.trim().is_empty() && scene.material.color_map.image.trim().is_empty() && layers.is_empty() && !prog.clouds && light_maps.is_empty();
         if numbers == self.map_numbers && background == self.map_background && !(numbers.is_empty() && none && self.maps.size() > 16) {
             return;
         }
@@ -1522,21 +1547,35 @@ impl GpuRenderer {
                 maps.push((u32::MAX - 16 - i as u32, m));
             }
         }
+        // Light maps: the shading image and the image for bounces (stored once when they
+        // are the same image).
+        for (k, m) in rmb_core::render::LightMapFrame::for_scene(scene).into_iter().enumerate() {
+            maps.push((LIGHT_MAP_KEY - k as u32, m.shade.clone()));
+            maps.push((LIGHT_MAP_KEY - 4 - k as u32, m.sharp));
+        }
         // The clouds' noise volume (64 × 4096 texels, already packed) under its own key.
         let cloud = prog.clouds.then(rmb_core::clouds::volume);
         let count = maps.len() + cloud.is_some() as usize;
         let mut data: Vec<u32> = vec![count as u32];
         let mut offset = 1 + 4 * count as u32;
-        for (n, m) in &maps {
-            data.extend_from_slice(&[*n, m.width, m.height, offset]);
-            offset += m.width * m.height;
+        // Pixels of each distinct image once: (index of the first map with the image, offset).
+        let mut stored: Vec<(usize, u32)> = Vec::new();
+        for (i, (n, m)) in maps.iter().enumerate() {
+            match stored.iter().find(|(j, _)| std::sync::Arc::ptr_eq(&maps[*j].1, m)) {
+                Some((_, at)) => data.extend_from_slice(&[*n, m.width, m.height, *at]),
+                None => {
+                    data.extend_from_slice(&[*n, m.width, m.height, offset]);
+                    stored.push((i, offset));
+                    offset += m.width * m.height;
+                }
+            }
         }
         if cloud.is_some() {
             let n = rmb_core::clouds::NOISE_N as u32;
             data.extend_from_slice(&[rmb_core::clouds::NOISE_KEY, n, n * n, offset]);
         }
         // Blue | green << 8 | red << 16 | alpha << 24 (255 without an alpha channel).
-        for (_, m) in &maps {
+        for (_, m) in stored.iter().map(|(i, _)| &maps[*i]) {
             match &m.alpha {
                 Some(a) => data.extend(m.pixels.iter().zip(a).map(|(p, a)| p[0] as u32 | (p[1] as u32) << 8 | (p[2] as u32) << 16 | (*a as u32) << 24)),
                 None => data.extend(m.pixels.iter().map(|p| p[0] as u32 | (p[1] as u32) << 8 | (p[2] as u32) << 16 | 255 << 24)),

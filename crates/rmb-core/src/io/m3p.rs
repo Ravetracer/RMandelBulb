@@ -432,6 +432,31 @@ pub fn import_binary(b: &[u8]) -> Result<Import, String> {
     for i in 0..6 {
         let lo = light + 68 + i * 32;
         let opt = r.u8(lo);
+        // Light map (Loption bits 0-1 = 2, LightMapNr): the map in the direction of the
+        // normal, × the lamp value (HeaderTrafos: sIntensity), darkened by the ambient shadow,
+        // turned with the camera unless "relative to object" (bit 5). Rotation as the
+        // background image: BuildRotMatrixS(π - x·π/128, y·π/128, z·π/128) from the first
+        // byte of each position value.
+        let map_nr = r.u16(lo + 7);
+        if opt & 3 == 2 && map_nr != 0 {
+            let lamp = r.short_float(lo + 2);
+            let off = |o: usize| r.u8(lo + o) as f64 * 180.0 / 128.0;
+            if lamp > 0.0 && s.lighting.light_maps.len() < crate::scene::MAX_LIGHT_MAPS {
+                s.lighting.light_maps.push(crate::scene::LightMap {
+                    image: map_nr.to_string(),
+                    rotation: [180.0 - off(9), off(17), off(25)],
+                    camera_relative: opt & 32 == 0,
+                    intensity: (lamp * s_diff).clamp(0.0, 20.0),
+                    occlusion: 1.0,
+                    spread: false,
+                    ..Default::default()
+                });
+                if crate::maps::get(map_nr as i32).is_none() {
+                    warnings.push(format!("light map {map_nr} not found (set the Mandelbulb3D maps folder in the preferences)"));
+                }
+            }
+            continue;
+        }
         if opt & 3 != 0 {
             continue;
         }

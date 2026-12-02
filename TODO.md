@@ -285,7 +285,7 @@ Features the two programs have that RMandelbulb3D does not have yet, in the plan
   - [x] Shadows tinted through glass (Material › Light through glass: transparency × glass
         amount, absorption by the surface color along the straight path; up to four crossings;
         GPU switch `GLASS_SHADOW`)
-  - [ ] Possible: light maps as image-based light (needs the light map import)
+  - [x] Light maps as image-based light (Lighting › Light maps, m3p import)
 - [x] Network rendering for long, high-quality animations (owner's wish 2026-11-24). Easy to
       set up, no configuration files (done: crate `rmb-net`, `rmb-cli --network`,
       `net-render`, `net-clients`, File › Network render…):

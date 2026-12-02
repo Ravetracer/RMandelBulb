@@ -140,6 +140,10 @@ struct U {
     // Water spray light (render::SprayLight): [0] ambient, [1] direction toward the light, w
     // its index (-1 none), [2] light color.
     spray: array<vec4<f32>, 3>,
+    // Light maps (render::LightMapFrame, switch LIGHT_MAPS), four entries each: [0..2] rows
+    // of the matrix from a world direction to the image's frame, [0].w: on; [3] color ×
+    // intensity, w: occlusion.
+    lmap: array<vec4<f32>, 16>,
 }
 
 @group(0) @binding(0) var<uniform> u: U;
@@ -2300,6 +2304,52 @@ fn background_ambient(n: vec3<f32>) -> vec3<f32> {
     }
     let v = panorama_dir(n);
     return image_rgb(map_panorama(i, atan2(v.x, v.z) * (-0.5 / 3.141592653589793) + 0.5, 0.5 - asin(clamp(v.y, -1.0, 1.0)) / 3.141592653589793));
+}
+
+// Light map images: shading image of map k under LIGHT_MAP_KEY - k, the image for bounces
+// under LIGHT_MAP_KEY - 4 - k (renderer.rs light_maps_gpu).
+const LIGHT_MAP_KEY: u32 = 0xfffffffcu;
+
+// Mirrors LightMapFrame::read: map k's image (`sharp`: the one for bounces) in direction d,
+// times its color.
+fn light_map_read(k: u32, d: vec3<f32>, sharp: bool) -> vec3<f32> {
+    var key = LIGHT_MAP_KEY - k;
+    if (sharp) {
+        key -= 4u;
+    }
+    let i = map_find_u(key);
+    if (i < 0) {
+        return vec3<f32>(0.0);
+    }
+    let l = max(length(d), 1.0e-30);
+    let v = vec3<f32>(dot(u.lmap[4u * k].xyz, d), dot(u.lmap[4u * k + 1u].xyz, d), dot(u.lmap[4u * k + 2u].xyz, d)) / l;
+    var rgb = map_panorama(i, atan2(v.x, v.z) * (-0.5 / 3.141592653589793) + 0.5, 0.5 - asin(clamp(v.y, -1.0, 1.0)) / 3.141592653589793);
+    if (u.bg_rot[1].w < 0.5) {
+        rgb = srgb_decode3(rgb);
+    }
+    return max(rgb, vec3<f32>(0.0)) * u.lmap[4u * k + 3u].xyz;
+}
+
+// Sum of the light maps around the normal n (LightMapFrame::light; one call site).
+fn light_maps_light(n: vec3<f32>, ao: f32) -> vec3<f32> {
+    var sum = vec3<f32>(0.0);
+    for (var k = 0u; k < 4u; k++) {
+        if (u.lmap[4u * k].w > 0.5) {
+            sum += light_map_read(k, n, false) * (1.0 - u.lmap[4u * k + 3u].w * (1.0 - ao));
+        }
+    }
+    return sum;
+}
+
+// Sum of the light map images seen in direction d (LightMapFrame::radiance).
+fn light_maps_radiance(d: vec3<f32>) -> vec3<f32> {
+    var sum = vec3<f32>(0.0);
+    for (var k = 0u; k < 4u; k++) {
+        if (u.lmap[4u * k].w > 0.5) {
+            sum += light_map_read(k, d, true);
+        }
+    }
+    return sum;
 }
 
 fn image_rgb(c: vec3<f32>) -> vec3<f32> {
@@ -5189,7 +5239,11 @@ fn environment(d: vec3<f32>) -> vec3<f32> {
     if (u.bg2.z > 0.5 && u.bg_rot[0].w > 0.5) {
         a = background_ambient(d);
     }
-    return a * u.ao.w;
+    var e = a * u.ao.w;
+    if (LIGHT_MAPS) {
+        e += light_maps_radiance(d);
+    }
+    return e;
 }
 
 // Mirrors render::cpu::path_specular_share.
@@ -5480,6 +5534,10 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
             amb_keep = exp(-u.wmed[1].xyz * wet_depth);
         }
         var diffuse = amb * ambient * ao * amb_keep + aol.yzw;
+        // Light maps (path tracing: the bounces see the images instead).
+        if (LIGHT_MAPS && !path_on()) {
+            diffuse += light_maps_light(n, ao) * amb_keep;
+        }
         var spec = vec3<f32>(0.0);
         var shin = u.sky.w;
         // Water glints: a far sharper sun highlight than the scene's shininess.

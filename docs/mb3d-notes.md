@@ -171,6 +171,17 @@ little-endian.
   AdditionalOptions bit 3 (bAddBGlight) amb + DepC·f∞, and the background image is then not
   covered by the fog either (the fog color is added).
 
+## Light maps (HeaderTrafos.MakeLightValsFromHeaderLight, PaintThread)
+
+- A light is a light map when Loption & 3 = 2 and `LightMapNr` (word at light +7) is not 0
+  (the map's file in M3Maps). Rotation: BuildRotMatrixS(π − LXpos[0]·π/128, LYpos[0]·π/128,
+  LZpos[0]·π/128) from the first byte of each position value; Loption bit 5 ("relative to
+  object") multiplies the camera matrix in, else the map turns with the camera (the normal
+  is in view space: x right, y down, z forward). sIntensity = the lamp value.
+- Shading: the map sampled like the background (GetLightMapPixelSphere) in the direction of
+  the normal, blended toward the map's average color by the roughness, added to the diffuse
+  light × the ambient shadow (and to the second-reflection light). No highlight.
+
 ## Reflections (CalcSR.pas) and interpolation hybrids (formulas.pas)
 
 - Reflections are calculated when byte 336 bit 0 is set (bit 1: transmission, bit 2: only on

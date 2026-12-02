@@ -231,6 +231,7 @@ impl Inspector {
                 widgets::slider(ui, "Roughness", "How much rough surface parts lose their highlights and get softer light (needs Smooth normals in the Ray marching tab)", &mut l.roughness, 0.0..=1.0, d.roughness);
             });
         }
+        light_maps(ui, l);
         let sec = widgets::section(ui, "Global illumination", true);
         if sec.reset {
             l.render_mode = d.render_mode;
@@ -895,6 +896,62 @@ fn emissive(ui: &mut Ui, m: &mut rmb_core::scene::Material) {
                 widgets::slider(ui, "Shimmer pattern", "Picks another flicker pattern (animations move it on by the speed)", &mut m.shimmer_phase, 0.0..=100.0, d.shimmer_phase);
             }
         });
+    }
+}
+
+/// Image-based lights (`Lighting::light_maps`).
+fn light_maps(ui: &mut Ui, l: &mut rmb_core::scene::Lighting) {
+    use rmb_core::scene::{LightMap, MAX_LIGHT_MAPS};
+    let d = LightMap::default();
+    let sec = widgets::section(ui, "Light maps", true);
+    if sec.reset {
+        l.light_maps.clear();
+    }
+    if !sec.open {
+        return;
+    }
+    ui.label(RichText::new("Images around the scene that light the surfaces by their normal, like ambient light (image-based lighting); path-traced bounces see the images").size(theme::fs(11.0)).color(theme::TEXT_MUTED));
+    let mut remove = None;
+    for (k, m) in l.light_maps.iter_mut().enumerate() {
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut m.enabled, RichText::new(format!("Light map {}", k + 1)).strong()).on_hover_text("Switch this light map on or off");
+            if widgets::icon_button(ui, icons::TRASH, "Remove this light map").clicked() {
+                remove = Some(k);
+            }
+        });
+        ui.horizontal(|ui| {
+            if ui.button("Image…").on_hover_text("Panorama image (latitude/longitude) around the scene; a Mandelbulb3D map number works too").clicked()
+                && let Some(p) = crate::prefs::dialog(crate::prefs::Folder::Textures).add_filter("Image", &["jpg", "jpeg", "png", "bmp"]).pick_file()
+            {
+                m.image = p.display().to_string();
+            }
+            ui.add(egui::TextEdit::singleline(&mut m.image).desired_width(140.0).hint_text("no image")).on_hover_text("File, name in the map folders, or Mandelbulb3D map number");
+        });
+        if m.image.trim().is_empty() {
+            ui.label(RichText::new("Choose an image: the light map has no effect without one").size(theme::fs(11.0)).color(theme::TEXT_MUTED));
+        } else if rmb_core::maps::get_any(&m.image).is_none() {
+            ui.label(RichText::new("Not found: give the full path or set the maps folder in the preferences").size(theme::fs(11.0)).color(theme::WARN));
+        }
+        widgets::grid(ui, &format!("light-map-{k}"), |ui| {
+            widgets::color(ui, "Color", "Tint of the image's light", &mut m.color);
+            widgets::slider_log(ui, "Intensity", "Brightness of the image's light", &mut m.intensity, 0.01..=20.0, d.intensity);
+            widgets::slider(ui, "Occlusion", "How much the ambient occlusion darkens this light (1: like ambient light)", &mut m.occlusion, 0.0..=1.0, d.occlusion);
+            widgets::checkbox(ui, "Spread", "Each surface gets the light of the whole half of the image it faces (cosine-weighted, true image-based light). Off: the image is read in the direction of the normal only (Mandelbulb3D; its light maps are blurred images already)", &mut m.spread);
+            widgets::checkbox(ui, "Follow camera", "The image turns with the camera (Mandelbulb3D's default) instead of staying fixed in the world", &mut m.camera_relative);
+            for (i, axis) in ["X", "Y", "Z"].iter().enumerate() {
+                widgets::slider(ui, &format!("Rotate {axis}"), "Rotation of the light map in degrees", &mut m.rotation[i], -180.0..=360.0, 0.0);
+            }
+        });
+    }
+    if let Some(k) = remove {
+        l.light_maps.remove(k);
+    }
+    if l.light_maps.len() < MAX_LIGHT_MAPS {
+        ui.add_space(4.0);
+        if ui.button(format!("{}  Add light map", icons::PLUS)).on_hover_text(format!("Adds an image-based light (up to {MAX_LIGHT_MAPS})")).clicked() {
+            l.light_maps.push(LightMap::default());
+        }
     }
 }
 

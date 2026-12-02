@@ -253,11 +253,13 @@ fn formula_sample_renders_on_the_gpu() {
 }
 
 /// Every library formula on the GPU (slow: run after regenerating or translating formulas,
-/// `cargo test --release -p rmb-gpu --test shaders -- --ignored`).
+/// `cargo test --release -p rmb-gpu --test shaders -- --ignored`). `RMB_FORMULAS="a,b"`
+/// limits it to those formulas (e.g. the newly translated ones).
 #[test]
 #[ignore]
 fn every_formula_renders_on_the_gpu() {
-    formulas_render_on_the_gpu(|_, _| true);
+    let only: Option<Vec<String>> = std::env::var("RMB_FORMULAS").ok().map(|v| v.split(',').map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).collect());
+    formulas_render_on_the_gpu(|_, f| only.as_ref().is_none_or(|o| o.contains(&f.def.name)));
 }
 
 #[test]
@@ -617,6 +619,37 @@ fn gpu_matches_cpu_with_background_image_options() {
     scene.material.reflection_bounces = 1;
     let (big, small, _) = rmb_core::render::background_maps(&scene).expect("test image loads");
     assert_eq!((big.width, big.height, small.width, small.height), (96, 48, 16, 8));
+    parity(scene);
+}
+
+#[test]
+fn gpu_matches_cpu_with_light_maps() {
+    // Two light maps (spread and as is, world and camera relative), classic and path traced.
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("rmb_light_map_test.bmp");
+    write_test_bmp(&path, 64, 32);
+    let image = path.to_string_lossy().into_owned();
+    let mut scene = Scene::default();
+    scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
+    scene.lighting.lights[1].enabled = false;
+    scene.lighting.light_maps = vec![
+        rmb_core::scene::LightMap { image: image.clone(), rotation: [10.0, 60.0, 0.0], intensity: 0.8, occlusion: 0.7, ..Default::default() },
+        rmb_core::scene::LightMap { image, camera_relative: true, spread: false, color: [1.0, 0.6, 0.3], intensity: 0.5, ..Default::default() },
+    ];
+    let frame = rmb_core::render::Frame::new(&scene, 48, 32);
+    assert_eq!(frame.light_maps.len(), 2, "both light maps load");
+    // The light maps change the image.
+    let cpu = |s: &Scene| {
+        let mut r = rmb_core::render::cpu::CpuRenderer::new(s.clone(), 48, 32);
+        r.render_pass();
+        r.rgba8()
+    };
+    let mut without = scene.clone();
+    without.lighting.light_maps.clear();
+    let changed = cpu(&scene).iter().zip(cpu(&without)).filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8).count();
+    assert!(changed > 300, "the light maps change only {changed} channels");
+    parity(scene.clone());
+    scene.lighting.render_mode = rmb_core::scene::RenderMode::PathTraced;
+    scene.lighting.path_bounces = 2;
     parity(scene);
 }
 

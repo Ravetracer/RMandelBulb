@@ -121,6 +121,8 @@ pub struct Program {
     /// Shadows let light through glass (`Material::glass_shadows`; the GPU shader includes
     /// that code only then).
     pub glass_shadows: bool,
+    /// The scene has light maps (GPU switch `LIGHT_MAPS`).
+    pub light_maps: bool,
     /// The water medium: index into `objects` of the first see-through water and its settings.
     pub medium: Option<(usize, crate::compose::WaterMedium)>,
     /// Index into `objects` of the first water with shore waves and spray: its spray plumes
@@ -413,6 +415,7 @@ impl Program {
             lightning: false,
             weather: false,
             glass_shadows: false,
+            light_maps: false,
             medium: None,
             spray: None,
             bubble_sources: Vec::new(),
@@ -432,6 +435,7 @@ impl Program {
         p.color2 = (m.second_choice.index(), m.lli_multiplier);
         p.color_on_it = m.color_on_iteration;
         p.glass_shadows = m.glass_shadows && m.transmission && m.reflection > 0.0;
+        p.light_maps = scene.lighting.light_maps.iter().any(|l| l.enabled && l.intensity > 0.0 && !l.image.trim().is_empty());
         for (i, o) in scene.objects.iter().enumerate().take(MAX_OBJECTS) {
             if !o.enabled {
                 continue;
@@ -618,6 +622,7 @@ impl Program {
         s.push_str(if self.lightning { "|lightning" } else { "" });
         s.push_str(if self.weather { "|weather" } else { "" });
         s.push_str(if self.glass_shadows { "|gsh" } else { "" });
+        s.push_str(if self.light_maps { "|lmaps" } else { "" });
         if let Some(j) = self.spray {
             s.push_str(&format!("|spray{j}"));
         }

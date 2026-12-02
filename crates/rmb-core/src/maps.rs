@@ -202,6 +202,30 @@ pub fn background(name: &str, smooth: bool, spherical: bool, fit_border: bool) -
     m
 }
 
+/// A light map image (`render::LightMapFrame`): the image used for shading (with `spread` its
+/// cosine-weighted copy, `Map::irradiance_map`) and the image itself (path-traced bounces).
+/// Cached.
+pub fn light_map(name: &str, spread: bool) -> Option<(Arc<Map>, Arc<Map>)> {
+    type Prepared = RwLock<HashMap<(String, bool, u64), Option<(Arc<Map>, Arc<Map>)>>>;
+    static PREPARED: OnceLock<Prepared> = OnceLock::new();
+    let cache = PREPARED.get_or_init(|| RwLock::new(HashMap::new()));
+    let key = (name.trim().to_string(), spread, generation());
+    if let Some(m) = cache.read().unwrap_or_else(|e| e.into_inner()).get(&key) {
+        return m.clone();
+    }
+    let m = get_any(name).map(|m| if spread { (Arc::new(m.irradiance_map()), m) } else { (m.clone(), m) });
+    cache.write().unwrap_or_else(|e| e.into_inner()).insert(key, m.clone());
+    m
+}
+
+/// Unit direction of the panorama position `u`, `v` (0..1) in the image's frame (the inverse
+/// of `panorama_uv` without the rotation).
+pub fn panorama_dir(u: f64, v: f64) -> [f64; 3] {
+    let lon = (0.5 - u) * std::f64::consts::TAU;
+    let lat = (0.5 - v) * std::f64::consts::PI;
+    [lat.cos() * lon.sin(), lat.sin(), lat.cos() * lon.cos()]
+}
+
 /// One line of Mandelbulb3D's smoothing (SmoothLightMap, `ipolC`): the 5-tap filter
 /// (-0.05, 0.25, 0.6, 0.25, -0.05) with wrap-around, done in place like the original: the last
 /// value reads `extra` (the copy MB3D keeps after the line) as its right neighbor and the
@@ -410,6 +434,57 @@ pub fn get_any(name: &str) -> Option<Arc<Map>> {
 }
 
 impl Map {
+    /// The cosine-weighted mean of the panorama around every direction (diffuse image-based
+    /// light), 32 × 16 pixels, averaged in linear light (sRGB decoded, encoded again). A
+    /// uniform image stays the same.
+    pub fn irradiance_map(&self) -> Map {
+        const W: usize = 32;
+        const H: usize = 16;
+        // Box-filtered source of at most 64 × 32 in linear light, with the solid angle per row.
+        let (bw, bh) = (self.width.max(1) as usize, self.height.max(1) as usize);
+        let (sw, sh) = (bw.min(64), bh.min(32));
+        let lin = |b: u8| crate::render::srgb_decode(b as f64 / 255.0);
+        let mut src = vec![([0.0f64; 3], 0usize); sw * sh];
+        for y in 0..bh {
+            for x in 0..bw {
+                let e = &mut src[(y * sh / bh) * sw + x * sw / bw];
+                for (sum, v) in e.0.iter_mut().zip(self.pixels[y * bw + x]) {
+                    *sum += lin(v);
+                }
+                e.1 += 1;
+            }
+        }
+        let texels: Vec<([f64; 3], [f64; 3])> = src
+            .iter()
+            .enumerate()
+            .map(|(i, (sum, n))| {
+                let (x, y) = (i % sw, i / sw);
+                let d = panorama_dir((x as f64 + 0.5) / sw as f64, (y as f64 + 0.5) / sh as f64);
+                // Solid angle of the texel: its share of the sphere by the cosine of the latitude.
+                let lat = (0.5 - (y as f64 + 0.5) / sh as f64) * std::f64::consts::PI;
+                let omega = lat.cos() * (std::f64::consts::TAU / sw as f64) * (std::f64::consts::PI / sh as f64);
+                (d, sum.map(|v| v / (*n).max(1) as f64 * omega))
+            })
+            .collect();
+        let mut pixels = Vec::with_capacity(W * H);
+        for y in 0..H {
+            for x in 0..W {
+                let n = panorama_dir((x as f64 + 0.5) / W as f64, (y as f64 + 0.5) / H as f64);
+                let mut e = [0.0; 3];
+                for (d, l) in &texels {
+                    let c = n[0] * d[0] + n[1] * d[1] + n[2] * d[2];
+                    if c > 0.0 {
+                        for k in 0..3 {
+                            e[k] += l[k] * c;
+                        }
+                    }
+                }
+                pixels.push(e.map(|v| (crate::render::srgb_encode(v / std::f64::consts::PI) * 255.0).round().clamp(0.0, 255.0) as u8));
+            }
+        }
+        Map { number: self.number, width: W as u32, height: H as u32, pixels, alpha: None }
+    }
+
     /// RGB (0..1, display values) at `u`, `v` in 0..1, tiled in both directions.
     pub fn rgb_tiled(&self, u: f64, v: f64) -> [f64; 3] {
         let s = self.sample((u - u.floor()) * self.width as f64, (v - v.floor()) * self.height as f64);
@@ -442,6 +517,7 @@ pub fn rotation_matrix(deg: [f64; 3]) -> [[f64; 3]; 3] {
 /// Image coordinates (0..1) of the world direction `d` for a background image rotated by `m`
 /// (`GetLightMapPixelSphere`: the transposed matrix, then latitude and longitude).
 pub fn panorama_uv(m: &[[f64; 3]; 3], d: [f64; 3]) -> (f64, f64) {
+    // (The inverse without the rotation: `panorama_dir`.)
     let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-30);
     let v = [0, 1, 2].map(|j| (m[0][j] * d[0] + m[1][j] * d[1] + m[2][j] * d[2]) / l);
     (v[0].atan2(v[2]) * (-0.5 / std::f64::consts::PI) + 0.5, 0.5 - v[1].clamp(-1.0, 1.0).asin() / std::f64::consts::PI)
@@ -482,6 +558,32 @@ mod tests {
     fn spline_weights_sum_to_one() {
         for t in [0.0, 0.25, 0.5, 0.99] {
             assert!((spline_weights(t).iter().sum::<f64>() - 1.0).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn irradiance_map_keeps_a_uniform_image_and_faces_the_bright_side() {
+        let flat = Map { number: -1, width: 40, height: 20, pixels: vec![[90, 140, 200]; 800], alpha: None };
+        let e = flat.irradiance_map();
+        assert_eq!((e.width, e.height), (32, 16));
+        for p in &e.pixels {
+            for c in 0..3 {
+                assert!((p[c] as i32 - flat.pixels[0][c] as i32).abs() <= 3, "{p:?}");
+            }
+        }
+        // Bright upper half: normals pointing up get more light than those pointing down.
+        let pixels = (0..800).map(|i| if i / 40 < 10 { [255; 3] } else { [0; 3] }).collect();
+        let half = Map { number: -1, width: 40, height: 20, pixels, alpha: None }.irradiance_map();
+        let (top, bottom) = (half.pixels[16], half.pixels[15 * 32 + 16]);
+        assert!(top[0] > 240 && bottom[0] < 20, "{top:?} {bottom:?}");
+    }
+
+    #[test]
+    fn panorama_dir_inverts_panorama_uv() {
+        let id = rotation_matrix([0.0; 3]);
+        for (u, v) in [(0.1, 0.3), (0.75, 0.6), (0.5, 0.5)] {
+            let (u2, v2) = panorama_uv(&id, panorama_dir(u, v));
+            assert!((u - u2).abs() < 1e-9 && (v - v2).abs() < 1e-9, "{u} {v} -> {u2} {v2}");
         }
     }
 

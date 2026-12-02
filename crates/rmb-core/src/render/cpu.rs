@@ -1583,7 +1583,15 @@ impl<'a> Shader<'a> {
                 }
             }
         };
-        a.map(|v| v * l.ambient)
+        let mut e = a.map(|v| v * l.ambient);
+        // Light maps: bounces see their images.
+        for m in &self.frame.light_maps {
+            let r = m.radiance(d);
+            for k in 0..3 {
+                e[k] += r[k];
+            }
+        }
+        e
     }
 
     pub fn background_ambient(&self, n: V3) -> Option<[f64; 3]> {
@@ -2277,6 +2285,16 @@ impl<'a> Shader<'a> {
                 let wet = self.medium.as_ref().map(|m| (m, self.water_depth(p))).filter(|w| w.1 > 0.0);
                 let amb_keep = wet.map_or([1.0; 3], |(m, depth)| m.fade.map(|f| (-f * depth).exp()));
                 let mut diffuse = [0, 1, 2].map(|k| amb[k] * ambient * ao * amb_keep[k] + emitted[k]);
+                // Light maps: the image's light around the normal (path tracing: the bounces
+                // see the images instead).
+                if !path {
+                    for m in &fr.light_maps {
+                        let c = m.light(n, ao);
+                        for k in 0..3 {
+                            diffuse[k] += c[k] * amb_keep[k];
+                        }
+                    }
+                }
                 let mut spec = [0.0; 3];
                 for (li_index, li) in fr.lights.iter().enumerate() {
                     // Direction, falloff and shadow length; area and line lights at a random
