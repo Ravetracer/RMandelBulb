@@ -12,6 +12,8 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+## [1.7.4] - 2026-12-02
+
 - With an interface scale other than 100 % the app ran out of GPU memory at start again
   (since the Wayland fix). The preview now waits until egui reports the real window size.
 
