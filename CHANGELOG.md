@@ -12,6 +12,11 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- Gizmos: hold Ctrl or Alt while dragging a light or object handle for ten times finer
+  movement; switching during the drag does not make the handle jump.
+- The main fractal has move, rotate and scale handles in the view like composed objects:
+  Ctrl+click it, or tick **Handles in the view** in its Placement section.
+
 ## [1.8.0] - 2026-12-02
 
 - **File › Import Mandelbulb3D formulas › Files… / Folder…** (also in Preferences › Formulas)

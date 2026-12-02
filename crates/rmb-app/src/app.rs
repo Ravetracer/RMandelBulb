@@ -893,7 +893,7 @@ impl eframe::App for App {
             self.status_bar(ui);
         });
         egui::Panel::left("formulas").resizable(true).default_size(320.0).size_range(260.0..=480.0).frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::symmetric(10, 8))).show(ui, |ui| {
-            self.formulas.show(ui, &mut self.doc.scene, &mut self.view.selected_object);
+            self.formulas.show(ui, &mut self.doc.scene, &mut self.view.selected_object, &mut self.view.main_gizmos);
             if let Some(m) = self.formulas.message.take() {
                 self.notify(m);
             }

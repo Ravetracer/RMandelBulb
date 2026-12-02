@@ -94,8 +94,12 @@ top bar choose which:
 | Rotate | Rings about the object's own axes; drag around the center to turn. |
 | Scale | Handles on the object's own axes stretch it along that axis. Drag the center to scale it as a whole: right or up makes it larger, left or down smaller. |
 
-While you drag, a small label shows the values. The main fractal is placed with numbers only,
-in its own **Placement** section (chapter 5).
+While you drag, a small label shows the values. Hold <kbd>Ctrl</kbd> or <kbd>Alt</kbd> during
+the drag for ten times finer movement; pressing or releasing the key during the drag does not
+make the object jump. On desktops that move windows with <kbd>Alt</kbd>+drag (KDE Plasma 5, for
+example), press <kbd>Alt</kbd> after the drag has started. The main fractal has the same
+handles: <kbd>Ctrl</kbd>+click it in the view, or tick **Handles in the view** in its
+**Placement** section (chapter 5).
 
 ## Repetition
 

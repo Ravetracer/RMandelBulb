@@ -177,8 +177,9 @@ the scene has further objects (chapter 7), for example to set the fractal onto a
 | Stretch X, Y, Z | Extra size along the fractal's own axes (1: none). A double-click sets 1. |
 
 The reset button appears once the placement differs from the default. Composed objects and the
-cutting planes stay where they are when you move the main fractal. Unlike composed objects, the
-main fractal has no handles in the view; use the numbers.
+cutting planes stay where they are when you move the main fractal. **Handles in the view**
+shows the same handles as composed objects have (chapter 7): **Move**, **Rotate** and **Scale**
+in the top bar choose which. <kbd>Ctrl</kbd>+click on the fractal in the view shows them too.
 
 ## Formula families
 

@@ -29,7 +29,7 @@ pub enum Handle {
     Dial(usize),
     /// Move along world axis 0 (x), 1 (y) or 2 (z).
     Axis(usize, usize),
-    /// Center and axis arrows of composed object k.
+    /// Center and axis arrows of composed object k ([`MAIN`]: the main fractal).
     ObjCenter(usize),
     ObjAxis(usize, usize),
     /// Rotation ring of object k about its own axis.
@@ -273,14 +273,33 @@ fn ring_points(axes: &[V3; 3], a: usize, p: V3, rad: f64) -> Vec<V3> {
         .collect()
 }
 
-/// Handles of composed object `k` for `mode`.
+/// The object index of the main fractal in object handles (its placement has handles like a
+/// composed object's).
+pub const MAIN: usize = usize::MAX;
+
+/// Placement and name of composed object `k` or, for [`MAIN`], of the main fractal.
+fn placement(scene: &Scene, k: usize) -> Option<(&rmb_core::compose::Transform, &str)> {
+    if k == MAIN {
+        return Some((&scene.fractal.transform, "Main fractal"));
+    }
+    scene.objects.get(k).map(|o| (&o.transform, o.name.as_str()))
+}
+
+fn placement_mut(scene: &mut Scene, k: usize) -> Option<&mut rmb_core::compose::Transform> {
+    if k == MAIN {
+        return Some(&mut scene.fractal.transform);
+    }
+    scene.objects.get_mut(k).map(|o| &mut o.transform)
+}
+
+/// Handles of composed object `k` (or the main fractal, [`MAIN`]) for `mode`.
 pub fn object_handles(scene: &Scene, k: usize, proj: &Proj, mode: GizmoMode) -> Vec<(Handle, Pos2)> {
-    let Some(o) = scene.objects.get(k) else { return Vec::new() };
-    let p = o.transform.position;
+    let Some((t, _)) = placement(scene, k) else { return Vec::new() };
+    let p = t.position;
     let center = if mode == GizmoMode::Scale { Handle::ObjScaleAll(k) } else { Handle::ObjCenter(k) };
     let mut out: Vec<(Handle, Pos2)> = proj.screen(p).map(|s| (center, s)).into_iter().collect();
     let len = ARROW_PX * proj.world_per_px(p);
-    let axes = own_axes(&o.transform);
+    let axes = own_axes(t);
     match mode {
         GizmoMode::Move => {
             for (a, (e, _, _)) in AXES.iter().enumerate() {
@@ -317,8 +336,7 @@ fn mat_mul(a: &[[f64; 3]; 3], b: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
 }
 
 /// Applies a drag of an object handle (pointer now at `pointer`, moved by `delta`).
-fn apply_object(h: Handle, o: &mut rmb_core::compose::SceneObject, proj: &Proj, pointer: Pos2, delta: Vec2, depth: bool) {
-    let t = &mut o.transform;
+fn apply_object(h: Handle, t: &mut rmb_core::compose::Transform, proj: &Proj, pointer: Pos2, delta: Vec2, depth: bool) {
     let p = t.position;
     match h {
         Handle::ObjAxis(_, a) => t.position = along_axis(proj, p, a, delta),
@@ -375,8 +393,8 @@ fn along_axis(proj: &Proj, p: V3, a: usize, delta: Vec2) -> V3 {
 pub fn apply(h: Handle, scene: &mut Scene, proj: &Proj, rect: Rect, pointer: Pos2, delta: Vec2, depth: bool) {
     let cam = proj.cam.clone();
     if let Some(k) = object_of(h) {
-        if let Some(o) = scene.objects.get_mut(k) {
-            apply_object(h, o, proj, pointer, delta, depth);
+        if let Some(t) = placement_mut(scene, k) {
+            apply_object(h, t, proj, pointer, delta, depth);
         }
         return;
     }
@@ -595,12 +613,12 @@ fn move_arrows(painter: &Painter, proj: &Proj, p: V3, hot: Option<usize>) {
 
 /// Draws the gizmo of composed object `k` for `mode`.
 pub fn draw_object(painter: &Painter, scene: &Scene, k: usize, proj: &Proj, rect: Rect, hover: Option<Handle>, mode: GizmoMode) {
-    let Some(o) = scene.objects.get(k) else { return };
+    let Some((t, name)) = placement(scene, k) else { return };
     let painter = painter.with_clip_rect(rect);
-    let p = o.transform.position;
+    let p = t.position;
     drop_line(&painter, proj, p);
     let len = ARROW_PX * proj.world_per_px(p);
-    let axes = own_axes(&o.transform);
+    let axes = own_axes(t);
     match mode {
         GizmoMode::Move => {
             let hot = match hover {
@@ -642,26 +660,26 @@ pub fn draw_object(painter: &Painter, scene: &Scene, k: usize, proj: &Proj, rect
         let r = if hover == Some(Handle::ObjCenter(k)) || hover == Some(Handle::ObjScaleAll(k)) { 7.0 } else { 5.5 };
         painter.rect_filled(Rect::from_center_size(s, vec2(r * 2.0, r * 2.0)), 2.0, theme::ACCENT);
         painter.rect_stroke(Rect::from_center_size(s, vec2(r * 2.0, r * 2.0)), 2.0, Stroke::new(1.0, Color32::BLACK), egui::StrokeKind::Outside);
-        painter.text(s + vec2(r + 6.0, -r - 4.0), egui::Align2::LEFT_BOTTOM, &o.name, egui::FontId::proportional(11.0), theme::TEXT);
+        painter.text(s + vec2(r + 6.0, -r - 4.0), egui::Align2::LEFT_BOTTOM, name, egui::FontId::proportional(11.0), theme::TEXT);
     }
 }
 
 /// Hover text for a handle.
 pub fn tip(h: Handle, scene: &Scene) -> String {
     if let Some(k) = object_of(h) {
-        let name = scene.objects.get(k).map(|o| o.name.as_str()).unwrap_or("");
+        let name = placement(scene, k).map_or("", |(_, n)| n);
         return match h {
             Handle::ObjAxis(_, a) => format!("{name}: drag to move along {}", AXES[a].2),
             Handle::ObjRing(_, a) => format!("{name}: drag around the center to turn about its own {} axis", AXES[a].2),
             Handle::ObjScale(_, a) => format!("{name}: drag to stretch along its own {} axis", AXES[a].2),
             Handle::ObjScaleAll(_) => format!("{name}: drag right or up to make it larger, left or down smaller"),
             _ => format!("{name}: drag to move, Shift: toward or away from the camera"),
-        };
+        } + "; Ctrl or Alt: ten times finer";
     }
     let kind = scene.lighting.lights.get(light_of(h)).map(|l| l.kind).unwrap_or_default();
     let n = light_of(h) + 1;
     match h {
-        Handle::Position(_) => format!("Light {n} ({}): drag to move, Shift: toward or away from the camera", kind.label()),
+        Handle::Position(_) => format!("Light {n} ({}): drag to move, Shift: toward or away from the camera, Ctrl or Alt: ten times finer", kind.label()),
         Handle::Target(_) if kind == LightKind::Line => format!("Light {n}: other end of the line"),
         Handle::Target(_) => format!("Light {n}: the point it faces (drag; Shift: depth)"),
         Handle::Rim(_) => format!("Light {n}: drag to widen or narrow the cone"),
@@ -675,7 +693,7 @@ pub fn tip(h: Handle, scene: &Scene) -> String {
 /// The light's position as text (shown while dragging).
 pub fn position_text(h: Handle, scene: &Scene) -> Option<String> {
     if let Some(k) = object_of(h) {
-        let t = &scene.objects.get(k)?.transform;
+        let (t, _) = placement(scene, k)?;
         let p = t.position;
         return Some(match h {
             Handle::ObjRing(..) => format!("turn x {:.1}°  y {:.1}°  z {:.1}°", t.rotation[0], t.rotation[1], t.rotation[2]),

@@ -34,7 +34,8 @@ From left to right:
 - **Lights** draws the lights in the view with handles to move and aim them. Clicking a light
   selects it and opens it in the Lighting tab (chapter 10).
 - **Move**, **Rotate** and **Scale** choose what the handles of the selected object do
-  (chapter 7). Select an object in the scene panel or <kbd>Ctrl</kbd>+click it in the view.
+  (chapter 7). Select an object in the scene panel or <kbd>Ctrl</kbd>+click it in the view
+  (also the main fractal). <kbd>Ctrl</kbd> or <kbd>Alt</kbd> during a drag: ten times finer.
 - **Animation** shows the timeline below the view (chapter 14).
 - **Explore** shows the explore lane below the view (chapter 16).
 - On the right: the file name, **Render** (<kbd>F12</kbd>), the test render window,

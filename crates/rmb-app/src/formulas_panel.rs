@@ -25,7 +25,8 @@ pub struct FormulasPanel {
 
 impl FormulasPanel {
     /// `selected`: the object being edited (None: the main fractal), shared with the view.
-    pub fn show(&mut self, ui: &mut Ui, scene: &mut Scene, selected: &mut Option<usize>) {
+    /// `main_gizmos`: the main fractal shows its placement handles in the view.
+    pub fn show(&mut self, ui: &mut Ui, scene: &mut Scene, selected: &mut Option<usize>, main_gizmos: &mut bool) {
         if selected.is_some_and(|k| k >= scene.objects.len()) {
             *selected = None;
         }
@@ -67,7 +68,10 @@ impl FormulasPanel {
                         *t = Transform::default();
                     }
                     if sec.open {
-                        placement(ui, t, &cam, "main-place", false);
+                        ui.checkbox(main_gizmos, "Handles in the view").on_hover_text(
+                            "Move, turn and scale the main fractal with handles in the view (the Move, Rotate and Scale buttons choose which). Ctrl+click on the fractal shows them too",
+                        );
+                        placement(ui, t, &cam, "main-place", *main_gizmos);
                     }
                     if widgets::section(ui, "Plants", false).open {
                         crate::plants_editor::cover_editor(ui, &mut scene.plant_cover, cover_status.as_ref(), "main");

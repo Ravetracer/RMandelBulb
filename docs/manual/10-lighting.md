@@ -21,8 +21,9 @@ ambient light comes from the whole sky panorama, direction by direction; with **
 sky** your other lights are left out of renders (a note in their settings says so).
 
 With **Lights** switched on in the top bar, the lights are drawn in the view with handles:
-click one to select it, drag it to move or aim it. Clicking a light in the view also opens
-this tab with that light selected.
+click one to select it, drag it to move or aim it. Hold <kbd>Ctrl</kbd> or <kbd>Alt</kbd>
+during the drag for ten times finer movement. Clicking a light in the view also opens this tab
+with that light selected.
 
 ### Light types
 

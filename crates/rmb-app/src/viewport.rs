@@ -121,8 +121,14 @@ pub struct Viewport {
     pub light_clicked: bool,
     /// The composed object being edited (None: the main fractal), shared with the left panel.
     pub selected_object: Option<usize>,
+    /// The main fractal shows its placement handles while it is selected (Ctrl+click on it, or
+    /// the option in its Placement section).
+    pub main_gizmos: bool,
     /// Gizmo handle being dragged.
     gizmo: Option<crate::gizmos::Handle>,
+    /// Where the gizmo drag acts: follows the pointer, at a tenth of its movement while Ctrl or
+    /// Alt is held (switching mid-drag does not make the handle jump).
+    gizmo_pointer: egui::Pos2,
     /// Fly mode: the mouse is captured and steers.
     pub mouse_look: bool,
     /// Whether the cursor is currently hidden and grabbed.
@@ -196,7 +202,9 @@ impl Viewport {
             selected_light: 0,
             light_clicked: false,
             selected_object: None,
+            main_gizmos: false,
             gizmo: None,
+            gizmo_pointer: egui::Pos2::ZERO,
             mouse_look: false,
             grabbed: false,
             flare_job: None,
@@ -295,7 +303,11 @@ impl Viewport {
         let plain = doc.scene.view.is_plain();
         let gizmos_on = self.show_lights && editing && plain;
         // The selected composed object has its move gizmo whatever the light gizmos do.
-        let object_on = self.selected_object.is_some_and(|k| k < doc.scene.objects.len()) && editing && plain;
+        let object = match self.selected_object {
+            Some(k) => Some(k).filter(|k| *k < doc.scene.objects.len()),
+            None => self.main_gizmos.then_some(crate::gizmos::MAIN),
+        };
+        let object_on = object.is_some() && editing && plain;
         let mut hover_handle = None;
         // Ctrl+click selects the object under the cursor (the main fractal or a composed one).
         if editing
@@ -306,13 +318,14 @@ impl Viewport {
             let (sx, sy) = Self::screen(rect, p);
             if let Some(k) = rmb_core::render::cpu::pick_object(&doc.scene, sx, sy, rect.width().max(1.0) as u32, rect.height().max(1.0) as u32) {
                 self.selected_object = k.checked_sub(1).map(|k| k as usize);
+                self.main_gizmos = k == 0;
             }
         }
         if gizmos_on || object_on {
             use crate::gizmos;
             let proj = gizmos::Proj::new(&doc.scene.camera, doc.scene.aspect(), rect);
             let mut hs = if gizmos_on { gizmos::handles(&doc.scene, self.selected_light, &proj, rect) } else { Vec::new() };
-            if let Some(k) = self.selected_object.filter(|_| object_on) {
+            if let Some(k) = object.filter(|_| object_on) {
                 hs.extend(gizmos::object_handles(&doc.scene, k, &proj, self.gizmo_mode));
             }
             hover_handle = resp.hover_pos().and_then(|p| gizmos::hit(&hs, p, self.selected_light));
@@ -320,6 +333,7 @@ impl Viewport {
                 && let Some(o) = ui.input(|i| i.pointer.press_origin())
             {
                 self.gizmo = gizmos::hit(&hs, o, self.selected_light);
+                self.gizmo_pointer = o;
             }
             if let Some(h) = self.gizmo.or(hover_handle.filter(|_| resp.clicked()))
                 && gizmos::object_of(h).is_none()
@@ -330,9 +344,10 @@ impl Viewport {
             }
             if let Some(h) = self.gizmo {
                 if resp.dragged_by(PointerButton::Primary) {
-                    let p = resp.interact_pointer_pos().unwrap_or_default();
-                    let depth = ui.input(|i| i.modifiers.shift);
-                    gizmos::apply(h, &mut doc.scene, &proj, rect, p, resp.drag_delta(), depth);
+                    let (depth, fine) = ui.input(|i| (i.modifiers.shift, i.modifiers.command || i.modifiers.alt));
+                    let delta = resp.drag_delta() * if fine { 0.1 } else { 1.0 };
+                    self.gizmo_pointer += delta;
+                    gizmos::apply(h, &mut doc.scene, &proj, rect, self.gizmo_pointer, delta, depth);
                     self.nav();
                 }
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
@@ -414,7 +429,7 @@ impl Viewport {
             if gizmos_on {
                 crate::gizmos::draw(ui.painter(), &doc.scene, self.selected_light, &proj, rect, active);
             }
-            if let Some(k) = self.selected_object.filter(|_| object_on) {
+            if let Some(k) = object.filter(|_| object_on) {
                 crate::gizmos::draw_object(ui.painter(), &doc.scene, k, &proj, rect, active, self.gizmo_mode);
             }
             if let (Some(h), Some(p)) = (active, resp.hover_pos().or(resp.interact_pointer_pos())) {
