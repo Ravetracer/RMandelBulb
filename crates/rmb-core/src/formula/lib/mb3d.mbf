@@ -19536,6 +19536,343 @@ formula "IdesFormula" {
     }
 }
 
+formula "Ikenagabulb" {
+    category "MB3D 3D"
+    description "Mandelbulb3D formula Ikenagabulb. Ikenaga map 3D, using White-Nylander triplex theory."
+    de numeric
+    alias "Ikenagabulb"
+    param o0_a_x "a-x" = 1.0 [-1.0, 3.0] 
+    param o1_a_y "a-y" = 0.0 [-2.0, 2.0] 
+    param o2_a_z "a-z" = 0.0 [-2.0, 2.0] 
+    param o3_b_x "b-x" = 1.0 [-1.0, 3.0] 
+    param o4_b_y "b-y" = 0.0 [-2.0, 2.0] 
+    param o5_b_z "b-z" = 0.0 [-2.0, 2.0] 
+    init {
+        let k56 = o5_b_z
+        let k48 = o4_b_y
+        let k40 = o3_b_x
+        let k32 = o2_a_z
+        let k24 = o1_a_y
+        let k16 = o0_a_x
+    }
+    iter {
+        let f0 = 0.0
+        let f1 = 0.0
+        let f2 = 0.0
+        let fc_a = 0.0
+        let fc_b = 0.0
+        let m104 = 0.0
+        let m112 = 0.0
+        let m120 = 0.0
+        let m128 = 0.0
+        let m136 = 0.0
+        let m144 = 0.0
+        let m152 = 0.0
+        let m16 = 0.0
+        let m160 = 0.0
+        let m168 = 0.0
+        let m24 = 0.0
+        let m32 = 0.0
+        let m40 = 0.0
+        let m48 = 0.0
+        let m56 = 0.0
+        let m64 = 0.0
+        let m72 = 0.0
+        let m80 = 0.0
+        let m88 = 0.0
+        let m96 = 0.0
+        let sv1 = 0.0
+        let sv2 = 0.0
+        f0 = x
+        m160 = f0
+        f0 = y
+        m152 = f0
+        f0 = z
+        m144 = f0
+        f0 = cx
+        m136 = f0
+        f0 = cy
+        m128 = f0
+        f0 = cz
+        m120 = f0
+        f0 = k16
+        m112 = f0
+        f0 = k24
+        m104 = f0
+        f0 = k32
+        m96 = f0
+        f0 = k40
+        m88 = f0
+        f0 = k48
+        m80 = f0
+        f0 = k56
+        m72 = f0
+        f0 = m160
+        f0 = f0 * m160
+        f1 = m152
+        f1 = f1 * m152
+        f0 = f0 + f1
+        f0 = sqrt(f0)
+        m24 = f0
+        f0 = m112
+        f0 = f0 * m112
+        f1 = m104
+        f1 = f1 * m104
+        f0 = f0 + f1
+        f0 = sqrt(f0)
+        m16 = f0
+        f0 = m24
+        f0 = f0 * m16
+        f1 = 0.0
+        fc_a = f1
+        fc_b = f0
+        if fc_a != fc_b {
+            f0 = m144
+            f0 = f0 * m96
+            f1 = m24
+            f1 = f1 * m16
+            f0 = f0 / f1
+            f1 = 1.0
+            f0 = f1 - f0
+            f1 = m160
+            f1 = f1 * m112
+            f2 = m152
+            f2 = f2 * m104
+            f1 = f1 - f2
+            f0 = f0 * f1
+            m64 = f0
+            f0 = m144
+            f0 = f0 * m96
+            f1 = m24
+            f1 = f1 * m16
+            f0 = f0 / f1
+            f1 = 1.0
+            f0 = f1 - f0
+            f1 = m112
+            f1 = f1 * m152
+            f2 = m160
+            f2 = f2 * m104
+            f1 = f1 + f2
+            f0 = f0 * f1
+            m168 = f0
+        } else {
+            f0 = m144
+            f0 = -f0
+            f0 = f0 * m96
+            m64 = f0
+            f0 = m144
+            f0 = f0 * m96
+            m168 = f0
+        }
+        f0 = m24
+        f0 = f0 * m96
+        f1 = m16
+        f1 = f1 * m144
+        f0 = f0 + f1
+        m56 = f0
+        f0 = m64
+        f0 = f0 * m64
+        f1 = m168
+        f1 = f1 * m168
+        f0 = f0 + f1
+        f0 = sqrt(f0)
+        m24 = f0
+        f0 = m136
+        f0 = f0 * m136
+        f1 = m128
+        f1 = f1 * m128
+        f0 = f0 + f1
+        f0 = sqrt(f0)
+        m16 = f0
+        f0 = m24
+        f0 = f0 * m16
+        f1 = 0.0
+        fc_a = f1
+        fc_b = f0
+        if fc_a != fc_b {
+            f0 = m56
+            f0 = f0 * m120
+            f1 = m24
+            f1 = f1 * m16
+            f0 = f0 / f1
+            f1 = 1.0
+            f0 = f1 - f0
+            f1 = m64
+            f1 = f1 * m136
+            f2 = m168
+            f2 = f2 * m128
+            f1 = f1 - f2
+            f0 = f0 * f1
+            m48 = f0
+            f0 = m56
+            f0 = f0 * m120
+            f1 = m24
+            f1 = f1 * m16
+            f0 = f0 / f1
+            f1 = 1.0
+            f0 = f1 - f0
+            f1 = m136
+            f1 = f1 * m168
+            f2 = m56
+            f2 = f2 * m128
+            f1 = f1 + f2
+            f0 = f0 * f1
+            m40 = f0
+        } else {
+            f0 = m56
+            f0 = -f0
+            f0 = f0 * m120
+            m48 = f0
+            f0 = m56
+            f0 = f0 * m120
+            m40 = f0
+        }
+        f0 = m24
+        f0 = f0 * m120
+        f1 = m16
+        f1 = f1 * m56
+        f0 = f0 + f1
+        m32 = f0
+        f0 = m160
+        f0 = f0 * m160
+        f1 = m152
+        f1 = f1 * m152
+        f0 = f0 + f1
+        f0 = sqrt(f0)
+        m24 = f0
+        f0 = m88
+        f0 = f0 * m88
+        f1 = m80
+        f1 = f1 * m80
+        f0 = f0 + f1
+        f0 = sqrt(f0)
+        m16 = f0
+        f0 = m24
+        f0 = f0 * m16
+        f1 = 0.0
+        fc_a = f1
+        fc_b = f0
+        if fc_a != fc_b {
+            f0 = m144
+            f0 = f0 * m72
+            f1 = m24
+            f1 = f1 * m16
+            f0 = f0 / f1
+            f1 = 1.0
+            f0 = f1 - f0
+            f1 = m160
+            f1 = f1 * m88
+            f2 = m152
+            f2 = f2 * m80
+            f1 = f1 - f2
+            f0 = f0 * f1
+            m64 = f0
+            f0 = m144
+            f0 = f0 * m72
+            f1 = m24
+            f1 = f1 * m16
+            f0 = f0 / f1
+            f1 = 1.0
+            f0 = f1 - f0
+            f1 = m88
+            f1 = f1 * m152
+            f2 = m160
+            f2 = f2 * m80
+            f1 = f1 + f2
+            f0 = f0 * f1
+            m168 = f0
+        } else {
+            f0 = m144
+            f0 = -f0
+            f0 = f0 * m72
+            m64 = f0
+            f0 = m144
+            f0 = f0 * m72
+            m168 = f0
+        }
+        f0 = m24
+        f0 = f0 * m72
+        f1 = m16
+        f1 = f1 * m144
+        f0 = f0 + f1
+        m56 = f0
+        f0 = m48
+        f0 = f0 - m64
+        f0 = f0 - m136
+        m64 = f0
+        f0 = m40
+        f0 = f0 - m168
+        f0 = f0 - m128
+        m168 = f0
+        f0 = m32
+        f0 = f0 - m56
+        f0 = f0 - m120
+        m56 = f0
+        f0 = m160
+        f0 = f0 * m160
+        f1 = m152
+        f1 = f1 * m152
+        f0 = f0 + f1
+        m24 = f0
+        sv1 = m24
+        if sv1 != 0.0 {
+            f0 = m144
+            f0 = f0 * 3.0
+            f0 = f0 * m144
+            f0 = f0 / m24
+            f1 = 1.0
+            f0 = f1 - f0
+            m16 = f0
+            f0 = m152
+            f0 = f0 * 3.0
+            f0 = f0 * m152
+            f1 = m160
+            f1 = f1 * m160
+            f0 = f1 - f0
+            f1 = m16
+            f1 = f1 * m160
+            f0 = f0 * f1
+            m48 = f0
+            f0 = m160
+            f0 = f0 * 3.0
+            f0 = f0 * m160
+            f1 = m152
+            f1 = f1 * m152
+            f0 = f0 - f1
+            f1 = m16
+            f1 = f1 * m152
+            f0 = f0 * f1
+            m40 = f0
+        } else {
+            sv2 = m24
+            m48 = 0.0
+            m40 = 0.0
+        }
+        f0 = m144
+        f0 = f0 * m144
+        f1 = m24
+        f1 = f1 * 3.0
+        f0 = f1 - f0
+        f0 = f0 * m144
+        m56 = f0
+        f0 = m64
+        f0 = f0 + m48
+        m160 = f0
+        f0 = m168
+        f0 = f0 + m40
+        m152 = f0
+        f0 = m56
+        f0 = f0 + m32
+        m144 = f0
+        f0 = m160
+        x = f0
+        f0 = m152
+        y = f0
+        f0 = m144
+        z = f0
+    }
+}
+
 formula "JCube3" {
     category "MB3D 3D"
     description "Mandelbulb3D formula JCube3. A brute-force IFS formula, that tries to replicate the 'Jerusalem Cube' fractal."
@@ -23449,6 +23786,235 @@ formula "Makin4D p8b" {
         f0 = f0 + k16
         f0 = f0 + w
         w = f0
+    }
+}
+
+formula "Mandalay-KIFS" {
+    category "MB3D 3D"
+    description "Mandelbulb3D formula Mandalay-KIFS. Attempt to recreate the Mandalex fractal invented by Hiato"
+    de linear
+    bailout 1024.0
+    alias "Mandalay-KIFS"
+    param o0_scale "Scale" = 2.0 [-2.0, 6.0] 
+    param o1_min_r "Min R" = 0.0 [-2.0, 2.0] 
+    param o2_fold "Fold" = 1.0 [-1.0, 3.0] 
+    param o3_rotation1_x "Rotation1 X" = 0.0 [-180.0, 180.0] angle
+    param o4_rotation1_y "Rotation1 Y" = 0.0 [-180.0, 180.0] angle
+    param o5_rotation1_z "Rotation1 Z" = 0.0 [-180.0, 180.0] angle
+    param o6_xy_tower "XY Tower" = 1.0 [-1.0, 3.0] 
+    param o7_z_tower "Z Tower" = 0.0 [-2.0, 2.0] 
+    param o8_rdiv "RDiv" = 1.0 [-1.0, 3.0] 
+    init {
+        let k100 = o8_rdiv
+        let k92 = o7_z_tower
+        let k84 = o6_xy_tower
+        let k76 = single(cos(o3_rotation1_x * pi / 180.0) * cos(o4_rotation1_y * pi / 180.0))
+        let k72 = single(cos(o3_rotation1_x * pi / 180.0) * sin(o4_rotation1_y * pi / 180.0) * sin(o5_rotation1_z * pi / 180.0) + sin(o3_rotation1_x * pi / 180.0) * cos(o5_rotation1_z * pi / 180.0))
+        let k68 = single(sin(o3_rotation1_x * pi / 180.0) * sin(o5_rotation1_z * pi / 180.0) - cos(o3_rotation1_x * pi / 180.0) * sin(o4_rotation1_y * pi / 180.0) * cos(o5_rotation1_z * pi / 180.0))
+        let k64 = single(-sin(o3_rotation1_x * pi / 180.0) * cos(o4_rotation1_y * pi / 180.0))
+        let k60 = single(cos(o3_rotation1_x * pi / 180.0) * cos(o5_rotation1_z * pi / 180.0) - sin(o3_rotation1_x * pi / 180.0) * sin(o4_rotation1_y * pi / 180.0) * sin(o5_rotation1_z * pi / 180.0))
+        let k56 = single(sin(o3_rotation1_x * pi / 180.0) * sin(o4_rotation1_y * pi / 180.0) * cos(o5_rotation1_z * pi / 180.0) + cos(o3_rotation1_x * pi / 180.0) * sin(o5_rotation1_z * pi / 180.0))
+        let k52 = single(sin(o4_rotation1_y * pi / 180.0))
+        let k48 = single(-cos(o4_rotation1_y * pi / 180.0) * sin(o5_rotation1_z * pi / 180.0))
+        let k44 = single(cos(o4_rotation1_y * pi / 180.0) * cos(o5_rotation1_z * pi / 180.0))
+        let k40 = o2_fold
+        let k32 = sqr(max(1.0e-40, o1_min_r))
+        let k24 = o0_scale / sqr(max(1.0e-40, o1_min_r))
+        let k16 = o0_scale
+    }
+    iter {
+        let f0 = 0.0
+        let f1 = 0.0
+        let f2 = 0.0
+        let f3 = 0.0
+        let f4 = 0.0
+        let f5 = 0.0
+        let fc_a = 0.0
+        let fc_b = 0.0
+        let ft = 0.0
+        let r_eax = 0.0
+        let m20 = 0.0
+        let m44 = 0.0
+        let m52 = 0.0
+        let m60 = 0.0
+        f0 = z
+        f0 = abs(f0)
+        f1 = y
+        f1 = abs(f1)
+        f2 = x
+        f2 = abs(f2)
+        fc_a = f2
+        fc_b = f1
+        if fc_a >= fc_b {
+        } else {
+            ft = f2
+            f2 = f1
+            f1 = ft
+        }
+        fc_a = f2
+        fc_b = f0
+        if fc_a >= fc_b {
+        } else {
+            ft = f2
+            f2 = f0
+            f0 = ft
+        }
+        ft = f2
+        f2 = f1
+        f1 = ft
+        fc_a = f2
+        fc_b = f0
+        if fc_a >= fc_b {
+        } else {
+            ft = f2
+            f2 = f0
+            f0 = ft
+        }
+        y = f2
+        x = f1
+        z = f0
+        f0 = k40
+        f0 = f0 + f0
+        f1 = x
+        f1 = f1 - f0
+        m20 = f1
+        f0 = k40
+        f1 = x
+        f1 = f1 - f0
+        f1 = abs(f1)
+        f1 = f0 - f1
+        m44 = f1
+        f1 = y
+        f1 = f1 - f0
+        f1 = abs(f1)
+        f1 = f0 - f1
+        m52 = f1
+        f0 = k92
+        f1 = 0.0
+        fc_a = f1
+        fc_b = f0
+        if fc_a >= fc_b {
+            f0 = f0 + z
+            f1 = f0
+            f0 = 0.0
+        } else {
+            f1 = z
+            f1 = f1 - f0
+            f1 = abs(f1)
+            f1 = f0 - f1
+        }
+        m60 = f1
+        f0 = m20
+        f1 = 0.0
+        fc_a = f1
+        fc_b = f0
+        if fc_a >= fc_b {
+        } else {
+            f1 = y
+            fc_a = f1
+            fc_b = f0
+            if fc_a >= fc_b {
+            } else {
+                f1 = k84
+                f1 = f1 + y
+                fc_a = f1
+                fc_b = f0
+                if fc_a >= fc_b {
+                    f1 = y
+                    f1 = -f1
+                    m44 = f1
+                    f1 = x
+                    f1 = f1 - k40
+                    f1 = f1 - k40
+                    f1 = f1 - k40
+                    f1 = abs(f1)
+                    f1 = k40 - f1
+                    m52 = f1
+                } else {
+                    f1 = m44
+                    f1 = f1 + k84
+                    m44 = f1
+                    f1 = k84
+                    f1 = f1 - k40
+                    f1 = f1 + y
+                    f1 = abs(f1)
+                    f1 = k40 - f1
+                    m52 = f1
+                }
+            }
+        }
+        f0 = m44
+        f1 = m52
+        f2 = m60
+        f3 = f2
+        f3 = f3 * k68
+        f4 = f1
+        f4 = f4 * k72
+        f3 = f3 + f4
+        f4 = f0
+        f4 = f4 * k76
+        f3 = f3 + f4
+        f4 = f2
+        f4 = f4 * k44
+        f5 = f1
+        f5 = f5 * k48
+        f4 = f4 + f5
+        f5 = f0
+        f5 = f5 * k52
+        f4 = f4 + f5
+        ft = f4
+        f4 = f2
+        f2 = ft
+        f4 = f4 * k56
+        ft = f4
+        f4 = f1
+        f1 = ft
+        f4 = f4 * k60
+        f1 = f1 + f4
+        ft = f3
+        f3 = f0
+        f0 = ft
+        f3 = f3 * k64
+        f1 = f1 + f3
+        f3 = f2
+        f3 = f3 * f2
+        f4 = f1
+        f4 = f4 * f1
+        f3 = f3 + f4
+        f4 = f0
+        f4 = f4 * f0
+        f3 = f3 + f4
+        f3 = f3 * k100
+        fc_a = f3
+        fc_b = k32
+        if fc_a >= fc_b {
+            f4 = 1.0
+            fc_a = f4
+            fc_b = f3
+            if fc_a < fc_b {
+                fc_a = f4
+                fc_b = f3
+                f3 = k16
+            } else {
+                f3 = k16 / f3
+            }
+            r_eax = sel(fc_a < fc_b, 3072.0, sel(fc_a == fc_b, 11264.0, 3072.0))
+        } else {
+            f3 = k24
+            r_eax = sel(fc_a < fc_b, 4096.0, sel(fc_a == fc_b, 12288.0, 4096.0))
+        }
+        f4 = dr
+        f4 = f4 * f3
+        dr = f4
+        f0 = f0 * f3
+        f1 = f1 * f3
+        f2 = f2 * f3
+        f2 = f2 + cz
+        z = f2
+        f1 = f1 + cy
+        y = f1
+        f0 = f0 + cx
+        x = f0
     }
 }
 
@@ -27623,6 +28189,131 @@ formula "MsltoeSym4" {
         y = f2
         f0 = f0 * f1
         f0 = f0 + f0
+        f0 = f0 + cz
+        z = f0
+    }
+}
+
+formula "Msltoe_Sym" {
+    category "MB3D 3D"
+    description "Mandelbulb3D formula Msltoe_Sym. "
+    de numeric
+    alias "Msltoe_Sym"
+    iter {
+        let f0 = 0.0
+        let f1 = 0.0
+        let f2 = 0.0
+        let fc_a = 0.0
+        let fc_b = 0.0
+        let m20 = 0.0
+        let m28 = 0.0
+        let m36 = 0.0
+        let m44 = 0.0
+        let m52 = 0.0
+        let m60 = 0.0
+        let m68 = 0.0
+        let m76 = 0.0
+        let sv1 = 0.0
+        let sv2 = 0.0
+        let sv3 = 0.0
+        let sv4 = 0.0
+        f0 = z
+        f1 = y
+        f0 = atan2(f0, f1)
+        m20 = f0
+        f0 = m20
+        f0 = f0 + 6.283185307179586
+        m20 = f0
+        m28 = 0.0
+        loop {
+            f0 = m20
+            fc_a = f0
+            fc_b = 0.39269908169872414
+            if fc_a > fc_b {
+                f0 = m20
+                f0 = f0 - 0.7853981633974483
+                m20 = f0
+                f0 = m28
+                f0 = f0 - 0.7853981633974483
+                m28 = f0
+                continue
+            } else {
+                break
+            }
+        }
+        f0 = m28
+        f1 = cos(f0)
+        f0 = sin(f0)
+        m36 = f1
+        m44 = f0
+        f0 = y
+        f0 = f0 * m36
+        f1 = z
+        f1 = f1 * m44
+        f0 = f0 - f1
+        m68 = f0
+        f0 = y
+        f0 = f0 * m44
+        f1 = z
+        f1 = f1 * m36
+        f0 = f0 + f1
+        m76 = f0
+        sv1 = m68
+        sv2 = m68
+        y = m68
+        sv3 = m76
+        sv4 = m76
+        z = m76
+        f0 = z
+        f0 = f0 * z
+        f1 = x
+        f1 = f1 * x
+        f2 = y
+        f2 = f2 * y
+        f1 = f1 + f2
+        f2 = z
+        f2 = f2 * z
+        f1 = f1 + f2
+        f0 = f0 / f1
+        f0 = 1.0 - f0
+        m52 = f0
+        f0 = x
+        f0 = f0 * x
+        f1 = y
+        f1 = f1 * y
+        f0 = f0 - f1
+        f0 = f0 * m52
+        m60 = f0
+        f0 = 2.0
+        f0 = f0 * x
+        f0 = f0 * y
+        f0 = f0 * m52
+        m68 = f0
+        f0 = x
+        f0 = f0 * x
+        f1 = y
+        f1 = f1 * y
+        f0 = f0 + f1
+        f0 = sqrt(f0)
+        f1 = 2.0
+        f1 = f1 * z
+        f0 = f0 * f1
+        m76 = f0
+        f0 = m60
+        f0 = f0 + cx
+        x = f0
+        f0 = m68
+        f0 = f0 * m36
+        f1 = m76
+        f1 = f1 * m44
+        f0 = f0 + f1
+        f0 = f0 + cy
+        y = f0
+        f0 = m76
+        f0 = f0 * m36
+        f1 = m68
+        f1 = f1 * m44
+        f0 = f0 - f1
         f0 = f0 + cz
         z = f0
     }
@@ -47906,6 +48597,63 @@ formula "_MapTranslate" {
     }
 }
 
+formula "_MaxClipping" {
+    category "MB3D transforms"
+    description "Mandelbulb3D formula _MaxClipping. "
+    de numeric
+    transform
+    alias "_MaxClipping"
+    param o0_x_clip "X Clip" = 1024.0 [-1024.0, 3072.0] 
+    param o1_y_clip "Y Clip" = 1024.0 [-1024.0, 3072.0] 
+    param o2_z_clip "Z Clip" = 1024.0 [-1024.0, 3072.0] 
+    init {
+        let k32 = o2_z_clip
+        let k24 = o1_y_clip
+        let k16 = o0_x_clip
+    }
+    iter {
+        let f0 = 0.0
+        let fc_a = 0.0
+        let fc_b = 0.0
+        let r_esi = 0.0
+        let sv1 = 0.0
+        let sv2 = 0.0
+        let sv3 = 0.0
+        let sv4 = 0.0
+        let sv5 = 0.0
+        let sv6 = 0.0
+        f0 = x
+        fc_a = f0
+        fc_b = k16
+        if fc_a <= fc_b {
+            r_esi = 0.0
+        } else {
+            sv1 = k16
+            sv2 = k16
+            x = k16
+            r_esi = sel(sv2 < 0.0, 3220176896.0, sel(sv2 == 0.0, 0.0, 1072693248.0))
+        }
+        f0 = y
+        fc_a = f0
+        fc_b = k24
+        if fc_a <= fc_b {
+        } else {
+            sv3 = k24
+            sv4 = k24
+            y = k24
+        }
+        f0 = z
+        fc_a = f0
+        fc_b = k32
+        if fc_a <= fc_b {
+        } else {
+            sv5 = k32
+            sv6 = k32
+            z = k32
+        }
+    }
+}
+
 formula "_MobiusTpx" {
     category "MB3D 3D"
     description "Mandelbulb3D formula _MobiusTpx. This is an attempt to extend the Mobius transformation  (that normally implies complex numbers) in the 3D triplex space."
@@ -48878,6 +49626,103 @@ formula "_PartlyJuliaRoff" {
             cy = f1
             f0 = f0 + cx
             cx = f0
+        }
+    }
+}
+
+formula "_PlusSinApp" {
+    category "MB3D transforms"
+    description "Mandelbulb3D formula _PlusSinApp. Like the _YplusSinZ formula, but with more options and a fast sine approximation."
+    de numeric
+    transform
+    alias "_PlusSinApp"
+    param o0_index1 "Index1" = 1.0 [-1.0, 3.0] int
+    param o1_index2 "Index2" = 2.0 [-2.0, 6.0] int
+    param o2_offset_1 "Offset 1" = 0.0 [-2.0, 2.0] 
+    param o3_scale_1 "Scale 1" = 1.0 [-1.0, 3.0] 
+    param o4_scale_2 "Scale 2" = 1.0 [-1.0, 3.0] 
+    param o5_offset_2 "Offset 2" = 0.0 [-2.0, 2.0] 
+    init {
+        let k32 = single(o5_offset_2)
+        let k28 = single(o4_scale_2)
+        let k24 = single(o3_scale_1)
+        let k20 = single(o2_offset_1)
+        let k16 = round(o1_index2)
+        let k12 = round(o0_index1)
+        let k8 = 0.5
+    }
+    iter {
+        let f0 = 0.0
+        let f1 = 0.0
+        let fc_a = 0.0
+        let fc_b = 0.0
+        let r_edx = 0.0
+        let r_esi = 0.0
+        let fsv = 0.0
+        let tw0 = 0.0
+        r_esi = k16
+        r_esi = (r_esi - 4.0 * floor(r_esi / 4.0))
+        f0 = sel(r_esi == 0.0, x, sel(r_esi == 1.0, y, sel(r_esi == 2.0, z, dr)))
+        f0 = f0 - k20
+        f0 = f0 * k24
+        f0 = f0 * 0.1591549430918953
+        f1 = f0
+        f1 = f1 - k8
+        f1 = round(f1)
+        f0 = f0 - f1
+        f0 = f0 + f0
+        f1 = 1.0
+        fc_a = f1
+        fc_b = f0
+        if fc_a >= fc_b {
+            r_edx = 0.0
+        } else {
+            f1 = 1.0
+            f1 = f1 + f1
+            f0 = f1 - f0
+            r_edx = 2147483648.0
+        }
+        f1 = 3.141592653589793
+        f0 = f0 * f1
+        fc_a = f0
+        fc_b = 1.5707963267948966
+        if fc_a < fc_b {
+        } else {
+            f1 = 3.141592653589793
+            f0 = f0 - f1
+            fsv = r_edx
+            r_edx = sel(fsv == 0.0, 2147483648.0, 0.0)
+        }
+        f1 = f0
+        f1 = f1 * f1
+        f1 = f1 * f0
+        f1 = f1 * 0.1481481481481481
+        f0 = f0 - f1
+        fsv = r_edx
+        if fsv == 0.0 {
+        } else {
+            f0 = -f0
+        }
+        r_esi = k12
+        f0 = f0 * k28
+        r_esi = (r_esi - 4.0 * floor(r_esi / 4.0))
+        f0 = f0 + k32
+        f0 = f0 + sel(r_esi == 0.0, x, sel(r_esi == 1.0, y, sel(r_esi == 2.0, z, dr)))
+        tw0 = f0
+        if r_esi == 0.0 {
+            x = tw0
+        } else {
+            if r_esi == 1.0 {
+                y = tw0
+            } else {
+                if r_esi == 2.0 {
+                    z = tw0
+                } else {
+                    if r_esi == 3.0 {
+                        dr = tw0
+                    }
+                }
+            }
         }
     }
 }
@@ -50435,6 +51280,98 @@ formula "_Sin4Dplus" {
         f0 = w
         f0 = f0 * k48
         w = f0
+    }
+}
+
+formula "_SinApprox" {
+    category "MB3D transforms"
+    description "Mandelbulb3D formula _SinApprox. A faster sine approximation."
+    de numeric
+    transform
+    alias "_SinApprox"
+    param o0_index "Index" = 1.0 [-1.0, 3.0] int
+    param o1_offset_1 "Offset 1" = 0.0 [-2.0, 2.0] 
+    param o2_scale_1 "Scale 1" = 1.0 [-1.0, 3.0] 
+    param o3_scale_2 "Scale 2" = 1.0 [-1.0, 3.0] 
+    param o4_offset_2 "Offset 2" = 0.0 [-2.0, 2.0] 
+    init {
+        let k28 = single(o4_offset_2)
+        let k24 = single(o3_scale_2)
+        let k20 = single(o2_scale_1)
+        let k16 = single(o1_offset_1)
+        let k12 = round(o0_index)
+        let k8 = 0.5
+    }
+    iter {
+        let f0 = 0.0
+        let f1 = 0.0
+        let fc_a = 0.0
+        let fc_b = 0.0
+        let r_edx = 0.0
+        let r_esi = 0.0
+        let fsv = 0.0
+        let tw0 = 0.0
+        r_esi = k12
+        r_esi = (r_esi - 4.0 * floor(r_esi / 4.0))
+        f0 = sel(r_esi == 0.0, x, sel(r_esi == 1.0, y, sel(r_esi == 2.0, z, dr)))
+        f0 = f0 - k16
+        f0 = f0 * k20
+        f0 = f0 * 0.1591549430918953
+        f1 = f0
+        f1 = f1 - k8
+        f1 = round(f1)
+        f0 = f0 - f1
+        f0 = f0 + f0
+        f1 = 1.0
+        fc_a = f1
+        fc_b = f0
+        if fc_a >= fc_b {
+            r_edx = 0.0
+        } else {
+            f1 = 1.0
+            f1 = f1 + f1
+            f0 = f1 - f0
+            r_edx = 2147483648.0
+        }
+        f1 = 3.141592653589793
+        f0 = f0 * f1
+        fc_a = f0
+        fc_b = 1.5707963267948966
+        if fc_a < fc_b {
+        } else {
+            f1 = 3.141592653589793
+            f0 = f0 - f1
+            fsv = r_edx
+            r_edx = sel(fsv == 0.0, 2147483648.0, 0.0)
+        }
+        f1 = f0
+        f1 = f1 * f1
+        f1 = f1 * f0
+        f1 = f1 * 0.1481481481481481
+        f0 = f0 - f1
+        fsv = r_edx
+        if fsv == 0.0 {
+        } else {
+            f0 = -f0
+        }
+        f0 = f0 * k24
+        f0 = f0 + k28
+        tw0 = f0
+        if r_esi == 0.0 {
+            x = tw0
+        } else {
+            if r_esi == 1.0 {
+                y = tw0
+            } else {
+                if r_esi == 2.0 {
+                    z = tw0
+                } else {
+                    if r_esi == 3.0 {
+                        dr = tw0
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -53839,6 +54776,92 @@ formula "_helispiral" {
         x = f2
         y = f1
         z = f0
+    }
+}
+
+formula "_hopalm1" {
+    category "MB3D transforms"
+    description "Mandelbulb3D formula _hopalm1. Hopalong (modified) system in 3D - variation with five parameters and strength"
+    de numeric
+    transform
+    alias "_hopalm1"
+    param o0_strength "Strength" = 1.0 [-1.0, 3.0] 
+    param o1_alpha "Alpha" = -0.4 [-2.4, 1.6] 
+    param o2_beta "Beta" = 1.0 [-1.0, 3.0] 
+    param o3_gamma "Gamma" = 0.1 [-1.9, 2.1] 
+    param o4_delta "Delta" = 0.1 [-1.9, 2.1] 
+    param o5_epsilon "Epsilon" = 0.2 [-1.8, 2.2] 
+    init {
+        let k56 = o5_epsilon
+        let k48 = o4_delta
+        let k40 = o3_gamma
+        let k32 = o2_beta
+        let k24 = o1_alpha
+        let k16 = o0_strength
+    }
+    iter {
+        let f0 = 0.0
+        let f1 = 0.0
+        let f2 = 0.0
+        let f3 = 0.0
+        let f4 = 0.0
+        let fc_a = 0.0
+        let fc_b = 0.0
+        let ft = 0.0
+        f0 = x
+        f0 = f0 * k32
+        f1 = z
+        f1 = f1 * k40
+        f1 = -f1
+        f0 = f0 + f1
+        f0 = f0 + k48
+        f1 = f0
+        f1 = abs(f1)
+        f1 = sqrt(f1)
+        ft = f1
+        f1 = f0
+        f0 = ft
+        f2 = f1
+        f2 = abs(f2)
+        f3 = 1.0
+        fc_a = f3
+        fc_b = f2
+        if fc_a <= fc_b {
+            f2 = 0.0
+            fc_a = f2
+            fc_b = f1
+            if fc_a <= fc_b {
+            } else {
+                f0 = -f0
+            }
+            f1 = 1.0
+            f1 = f1 / f0
+        } else {
+            f2 = 0.0
+            fc_a = f2
+            fc_b = f1
+            if fc_a <= fc_b {
+            } else {
+                f0 = -f0
+            }
+            f1 = f0
+            f0 = 0.0
+        }
+        f1 = f1 + y
+        f2 = k24
+        f2 = f2 - x
+        f2 = f2 * k16
+        f3 = k24
+        f3 = f3 * y
+        f4 = x
+        f4 = f4 * k32
+        f4 = -f4
+        f3 = f3 + f4
+        f3 = f3 * k56
+        f3 = f3 + z
+        z = f3
+        y = f2
+        x = f1
     }
 }
 

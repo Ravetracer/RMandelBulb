@@ -49,6 +49,9 @@ enum IV {
     /// the low 16 bits: `shl eax, 16` keeps an integer there while `fnstsw ax` uses ax.
     HiLo(String, [i64; OUTCOMES], u32),
     Undef,
+    /// Different values after a branch that cannot be merged (e.g. a pointer and data): any
+    /// use fails, and unlike `Undef` it never becomes 0 in a later merge.
+    Lost,
 }
 
 const CF: u32 = 1;
@@ -66,6 +69,9 @@ enum Flags {
     Cmp(String, String),
     /// Result of integer arithmetic on data: ZF/SF from the result, CF as a condition if known.
     Data(String, Option<String>),
+    /// Integer operation on a variable with a known value set: the flags per value of the
+    /// operand (held in the named snapshot variable).
+    Set(String, Vec<(i64, u32)>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -140,6 +146,11 @@ pub(crate) struct Tx<'a> {
     /// Destination doubles whose low half was copied from another double (integer moves):
     /// destination -> source.
     half_copies: HashMap<String, String>,
+    /// Doubles whose low half was just written with a constant by a `mov` that is directly
+    /// followed by the `mov` of the high half: destination -> low 32 bits.
+    half_consts: HashMap<String, u32>,
+    /// Stack offsets written with doubles.
+    float_written: HashSet<i64>,
     /// Per loop header: registers and stack slots that change inside the loop.
     loop_vars: HashMap<usize, HashSet<i64>>,
     /// Stack variables that hold integers (never read as the bytes of a double).
@@ -417,7 +428,21 @@ pub(crate) fn translate(m: &M3f, layout: &[MemSlot]) -> Res<String> {
     }
     let ins = Tx::decode_all(&m.code);
     let cfg = Tx::build_cfg(&ins, m.code.len())?;
-    let mut tx = Tx { m, layout, ins, cfg, stack_vars: HashSet::new(), used_slots: BTreeMap::new(), views: 0, view_vars: HashMap::new(), half_copies: HashMap::new(), loop_vars: HashMap::new(), int_stack_vars: HashSet::new() };
+    let mut tx = Tx {
+        m,
+        layout,
+        ins,
+        cfg,
+        stack_vars: HashSet::new(),
+        used_slots: BTreeMap::new(),
+        views: 0,
+        view_vars: HashMap::new(),
+        half_copies: HashMap::new(),
+        half_consts: HashMap::new(),
+        float_written: HashSet::new(),
+        loop_vars: HashMap::new(),
+        int_stack_vars: HashSet::new(),
+    };
     let mut st = State {
         regs: [
             IV::Ptr(Region::Rec, -32),
@@ -448,6 +473,12 @@ pub(crate) fn translate(m: &M3f, layout: &[MemSlot]) -> Res<String> {
     st.stack_int.insert(0, IV::Int(0x7fff_0000));
     let mut path = Vec::new();
     let (body, _) = tx.region(1, EXIT, &mut st, &mut path, &mut Vec::new(), false)?;
+    // The xmm registers keep their values between calls; code that reads them before writing
+    // them carries state from one iteration to the next, which the translation cannot keep.
+    let mut assigned = HashSet::new();
+    if let Some(v) = xmm_read_before_write(&body, &mut assigned) {
+        return Err(format!("xmm register read before it is written ({v}: state kept between iterations)"));
+    }
 
     let mut out = String::new();
     if !tx.used_slots.is_empty() {
@@ -490,6 +521,54 @@ pub(crate) fn translate(m: &M3f, layout: &[MemSlot]) -> Res<String> {
     out.push_str(&text);
     out.push_str("    }\n");
     Ok(out)
+}
+
+/// The first xmm lane variable (`x0l`, `x3h`, …) that the statements read before every path
+/// assigned it. `assigned` holds the lanes assigned on every path so far and is updated.
+fn xmm_read_before_write(stmts: &[S], assigned: &mut HashSet<String>) -> Option<String> {
+    let lanes = |text: &str| -> Vec<String> {
+        let b = text.as_bytes();
+        let mut v = Vec::new();
+        for k in 0..b.len().saturating_sub(2) {
+            let start = k == 0 || !(b[k - 1].is_ascii_alphanumeric() || b[k - 1] == b'_');
+            let end = k + 3 >= b.len() || !(b[k + 3].is_ascii_alphanumeric() || b[k + 3] == b'_');
+            if start && end && b[k] == b'x' && (b'0'..=b'7').contains(&b[k + 1]) && matches!(b[k + 2], b'l' | b'h') {
+                v.push(text[k..k + 3].to_string());
+            }
+        }
+        v
+    };
+    for s in stmts {
+        match s {
+            S::Line(l) => {
+                let (lhs, rhs) = l.split_once(" = ").unwrap_or(("", l.as_str()));
+                if let Some(v) = lanes(rhs).into_iter().find(|v| !assigned.contains(v)) {
+                    return Some(v);
+                }
+                if lanes(lhs).len() == 1 && lhs.trim().len() == 3 {
+                    assigned.insert(lhs.trim().to_string());
+                }
+            }
+            S::If(c, t, e) => {
+                if let Some(v) = lanes(c).into_iter().find(|v| !assigned.contains(v)) {
+                    return Some(v);
+                }
+                let (mut at, mut ae) = (assigned.clone(), assigned.clone());
+                if let Some(v) = xmm_read_before_write(t, &mut at).or_else(|| xmm_read_before_write(e, &mut ae)) {
+                    return Some(v);
+                }
+                *assigned = at.intersection(&ae).cloned().collect();
+            }
+            S::Loop(b) => {
+                // The body may end early: what it assigns is not certain afterwards.
+                let mut ab = assigned.clone();
+                if let Some(v) = xmm_read_before_write(b, &mut ab) {
+                    return Some(v);
+                }
+            }
+        }
+    }
+    None
 }
 
 fn render(stmts: &[S], indent: usize) -> String {
@@ -599,7 +678,7 @@ impl Tx<'_> {
             // Entering a loop.
             if !body_start && let Some(exits) = self.cfg.loops.get(&node).cloned() {
                 let exits = exits?;
-                let saved = (st.clone(), out.len());
+                let saved = (st.clone(), out.len(), path.len());
                 let mut tries = 0;
                 let mut exit_depths: Vec<Option<usize>> = Vec::new();
                 loop {
@@ -624,6 +703,8 @@ impl Tx<'_> {
                         Err(e) if e == LOOP_RETRY && tries < 16 => {
                             *st = saved.0.clone();
                             out.truncate(saved.1);
+                            // Branches the failed try was inside of.
+                            path.truncate(saved.2);
                         }
                         Err(e) => return Err(e),
                     }
@@ -740,6 +821,12 @@ impl Tx<'_> {
         off + 100_000
     }
 
+    /// Key of a stack slot that enters a loop as an integer constant (e.g. a double set to 0
+    /// with two integer moves) and is a double inside the loop.
+    fn loop_key_float(off: i64) -> i64 {
+        off + 200_000
+    }
+
     /// The canonical state at a loop entry: values that change inside the loop live in
     /// variables (`r_<reg>`, `m<offset>`); flags and xmm constants are forgotten.
     fn loop_entry(&mut self, header: usize, st: &State, out: &mut Vec<S>) -> State {
@@ -760,6 +847,21 @@ impl Tx<'_> {
             e.ranges[r] = None;
         }
         for (off, v) in st.stack_int.clone() {
+            if vars.contains(&Self::loop_key_float(off)) {
+                // The two dwords of the double as its value.
+                if let (IV::Int(lo), Some(IV::Int(hi))) = (&v, st.stack_int.get(&(off + 4))) {
+                    let name = self.stack_var(&stack_name(off));
+                    let bits = ((*hi as u32 as u64) << 32) | (*lo as u32 as u64);
+                    out.push(S::Line(format!("{name} = {}", lit(f64::from_bits(bits)))));
+                    e.stack_int.remove(&off);
+                    e.stack_int.remove(&(off + 4));
+                }
+                continue;
+            }
+            // The high dword of such a double.
+            if vars.contains(&Self::loop_key_float(off - 4)) && matches!(st.stack_int.get(&(off - 4)), Some(IV::Int(_))) {
+                continue;
+            }
             if !vars.contains(&Self::loop_key_stack(off)) {
                 continue;
             }
@@ -796,7 +898,7 @@ impl Tx<'_> {
             match (&entry.regs[r], &st.regs[r]) {
                 (IV::Var(name), IV::Int(k)) => out.push(S::Line(format!("{name} = {}", lit(*k as f64)))),
                 (IV::Var(name), IV::Var(v)) => out.push(S::Line(format!("{name} = {v}"))),
-                (IV::Int(_) | IV::Var(_), IV::Int(_) | IV::Var(_) | IV::Undef) => need.push(Self::loop_key_reg(r)),
+                (IV::Int(_) | IV::Var(_), IV::Int(_) | IV::Var(_) | IV::Undef | IV::Lost) => need.push(Self::loop_key_reg(r)),
                 (IV::Ptr(..), _) | (_, IV::Ptr(..)) if r != 0 => return Err(format!("pointer {} changes in a loop", REG_NAMES[r])),
                 _ => {}
             }
@@ -809,6 +911,9 @@ impl Tx<'_> {
             match (v, cur) {
                 (IV::Var(name), Some(IV::Int(k))) => out.push(S::Line(format!("{name} = {}", lit(*k as f64)))),
                 (IV::Var(name), Some(IV::Var(x))) => out.push(S::Line(format!("{name} = {x}"))),
+                // Overwritten by a double in the loop.
+                (IV::Int(_), None) if self.float_written.contains(off) => need.push(Self::loop_key_float(*off)),
+                (IV::Int(_), None) if self.float_written.contains(&(off - 4)) => need.push(Self::loop_key_float(off - 4)),
                 (IV::Int(_) | IV::Var(_), _) => need.push(Self::loop_key_stack(*off)),
                 _ => {}
             }
@@ -826,20 +931,35 @@ impl Tx<'_> {
     }
 
     fn merge(&mut self, a: &State, b: &State, arm_a: &mut Vec<S>, arm_b: &mut Vec<S>) -> Res<State> {
-        // Different x87 depths: the shallower path (typically an invalid option value) gets
-        // zeros where the other path left values. Paths that leave values on top of a
-        // non-empty stack are only accepted for formulas checked against the machine code for
-        // every valid option (the shallower path is then the one for invalid mode numbers).
+        // Different x87 depths: the x87 addresses its registers from the top, so the values
+        // of the shallower path stay on top and it gets zeros below them, where the other
+        // path left more values (reading them there would be a stack fault on the x87; such
+        // code typically pops the extra values unread, or leaves them). Formulas in
+        // `DEPTH_PAD_CHECKED` instead get the zeros on top (checked against the machine code
+        // for every valid option: the shallower path is the one for invalid mode numbers).
         let (mut a, mut b) = (a.clone(), b.clone());
         let (da, db) = (a.depth, b.depth);
-        if da != db && da.min(db) != 0 && !DEPTH_PAD_CHECKED.contains(&self.m.name.as_str()) {
-            return Err(format!("x87 stack depth differs after a branch ({da} / {db})"));
-        }
+        let on_top = DEPTH_PAD_CHECKED.contains(&self.m.name.as_str());
         for (s, arm, other) in [(&mut a, &mut *arm_a, db), (&mut b, &mut *arm_b, da)] {
-            while s.depth < other && s.depth < 8 {
-                arm.push(S::Line(format!("f{} = 0.0", s.depth)));
-                s.depth += 1;
+            let other = other.min(8);
+            if s.depth >= other {
+                continue;
             }
+            if on_top {
+                while s.depth < other {
+                    arm.push(S::Line(format!("f{} = 0.0", s.depth)));
+                    s.depth += 1;
+                }
+                continue;
+            }
+            let shift = other - s.depth;
+            for j in (0..s.depth).rev() {
+                arm.push(S::Line(format!("f{} = f{j}", j + shift)));
+            }
+            for j in 0..shift {
+                arm.push(S::Line(format!("f{j} = 0.0")));
+            }
+            s.depth = other;
         }
         let (a, b) = (&a, &b);
         let mut m = a.clone();
@@ -872,14 +992,10 @@ impl Tx<'_> {
                     }
                     m.regs[r] = IV::Var(name);
                 }
-                _ => {
-                    if r == 0 {
-                        // eax often holds a status word copy; an unusable value is fine if unused.
-                        m.regs[r] = IV::Undef;
-                    } else {
-                        return Err(format!("register {} differs after a branch", REG_NAMES[r]));
-                    }
-                }
+                // Values that cannot be merged (a pointer in one arm, data or another pointer
+                // in the other; often a scratch register): lost after the join. Any later use
+                // as a pointer or as data fails, so only unused values pass.
+                _ => m.regs[r] = if r == 0 { IV::Undef } else { IV::Lost },
             }
         }
         let keys: HashSet<i64> = a.stack_int.keys().chain(b.stack_int.keys()).copied().collect();
@@ -1089,6 +1205,14 @@ impl Tx<'_> {
                     MemorySize::Packed128_Float64 | MemorySize::UInt128 | MemorySize::Packed128_UInt64 => {
                         let hi = stack_name(off + 8);
                         Ok(Mem::X([self.stack_var(&name), self.stack_var(&hi)], [None, None]))
+                    }
+                    // A double written as two integer constants.
+                    MemorySize::Float64 if matches!((st.stack_int.get(&off), st.stack_int.get(&(off + 4))), (Some(IV::Int(_)), Some(IV::Int(_)))) => {
+                        let half = |o: i64| match st.stack_int.get(&o) {
+                            Some(IV::Int(k)) => *k as u32 as u64,
+                            _ => 0,
+                        };
+                        Ok(Mem::F(lit(f64::from_bits((half(off + 4) << 32) | half(off)))))
                     }
                     _ => Ok(Mem::F(self.stack_var(&name))),
                 }
@@ -1404,7 +1528,10 @@ impl Tx<'_> {
                 }
                 Region::Stack => {
                     let n = self.stack_var(&stack_name(o));
+                    // Both dwords change.
                     st.stack_int.remove(&o);
+                    st.stack_int.remove(&(o + 4));
+                    self.float_written.insert(o);
                     out.push(S::Line(format!("{n} = {v}")));
                 }
                 Region::PVar => return Err("write to parameter memory".into()),
@@ -1427,6 +1554,25 @@ impl Tx<'_> {
             if f32_slot {
                 return Err("write to a parameter".into());
             }
+            // A constant double written as two dwords (`mov [m], lo` directly followed by
+            // `mov [m+4], hi`): the whole value.
+            if let (IV::Int(k), 4) = (&v, n) {
+                if pos == 0
+                    && ins.op_kind(1) != OpKind::Register
+                    && self.next_writes_high_half(ins)
+                    && self.double_at(&region, off + 4, 4, st).is_some_and(|(v, p, _)| v == var && p == 4)
+                {
+                    self.half_consts.insert(var, *k as u32);
+                    return Ok(());
+                }
+                if pos == 4
+                    && let Some(lo) = self.half_consts.remove(&var)
+                {
+                    let bits = ((*k as u32 as u64) << 32) | lo as u64;
+                    out.push(S::Line(format!("{var} = {}", lit(f64::from_bits(bits)))));
+                    return Ok(());
+                }
+            }
             return self.write_sign(st, &var, pos, n, &v, out);
         }
         match region {
@@ -1444,6 +1590,20 @@ impl Tx<'_> {
             }
             _ => Err(format!("integer write to {region:?}{off:+}")),
         }
+    }
+
+    /// Whether the instruction after `ins` (a dword `mov` to memory) moves a constant to the
+    /// dword above the same address.
+    fn next_writes_high_half(&self, ins: &Instruction) -> bool {
+        let Some(nx) = self.ins.get(&ins.next_ip32()) else { return false };
+        nx.mnemonic() == Mnemonic::Mov
+            && nx.op_kind(0) == OpKind::Memory
+            && matches!(nx.op_kind(1), OpKind::Immediate32 | OpKind::Immediate8to32)
+            && nx.memory_base() == ins.memory_base()
+            && nx.memory_index() == Register::None
+            && ins.memory_index() == Register::None
+            && nx.memory_displacement32().wrapping_sub(ins.memory_displacement32()) == 4
+            && int_bytes(nx.memory_size()) == Some(4)
     }
 
     fn iv_expr(&self, v: &IV) -> Res<String> {
@@ -1506,6 +1666,8 @@ impl Tx<'_> {
             (IV::Out(o, c), IV::Int(n)) => IV::Out(o.map(|x| combine(x, n)), c),
             (IV::Int(o), IV::Out(n, c)) => IV::Out(n.map(|x| combine(o, x)), c),
             (IV::Int(o), IV::Int(n)) => IV::Int(combine(o, n)),
+            // The other bits are unknown and may matter.
+            (IV::Lost, _) => IV::Lost,
             // The other bits held a pointer or data: they are meaningless next to a status
             // word or a byte constant, so they read as 0.
             (_, IV::Out(n, c)) => IV::Out(n.map(|x| combine(0, x)), c),
@@ -1606,6 +1768,38 @@ impl Tx<'_> {
                 self.set_reg(st, ins.op_register(0), nv)?;
             }
             st.flags = Flags::None;
+            return Ok(());
+        }
+        // A register with a known set of values (e.g. a sign flag kept in a register) and an
+        // operation the floor arithmetic below cannot express (`xor edx, 80000000h`): computed
+        // per value, the result is a selection over the operand's values.
+        if let (IV::Var(ea), IV::Int(k)) = (&a, &b)
+            && ins.op_kind(0) == OpKind::Register
+            && let Some(idx) = reg_index(ins.op_register(0))
+            && let Some(values) = st.ranges[idx].clone()
+            && bits == 32
+            && !data_op_supported(mn, *k)
+        {
+            let mut per = Vec::new();
+            for v in &values {
+                let (r, f) = int_op(mn, *v, *k, bits)?;
+                per.push((*v, r, f));
+            }
+            self.stack_vars.insert("fsv".into());
+            out.push(S::Line(format!("fsv = {ea}")));
+            if mn != Mnemonic::Not {
+                st.flags = Flags::Set("fsv".into(), per.iter().map(|(v, _, f)| (*v, *f)).collect());
+            }
+            if !matches!(mn, Mnemonic::Cmp | Mnemonic::Test) {
+                let name = format!("r_{}", REG_NAMES[idx]);
+                let mut e = lit(per.last().map(|p| p.1).unwrap_or(0) as f64);
+                for (v, r, _) in per.iter().rev().skip(1) {
+                    e = format!("sel(fsv == {}, {}, {e})", lit(*v as f64), lit(*r as f64));
+                }
+                out.push(S::Line(format!("{name} = {e}")));
+                st.regs[idx] = IV::Var(name);
+                st.ranges[idx] = Some(set_map(&per.iter().map(|p| p.1).collect::<Vec<_>>(), |v| v));
+            }
             return Ok(());
         }
         // Data (variables): only compare/test produce conditions; add/sub/inc/dec compute.
@@ -1755,63 +1949,14 @@ impl Tx<'_> {
             IV::Out(o, _) => *o,
             _ => return Err(format!("{mn:?} with an unknown operand")),
         };
-        if matches!(a, IV::Undef) && !matches!(mn, Mnemonic::Xor) {
+        if matches!(a, IV::Lost) || (matches!(a, IV::Undef) && !matches!(mn, Mnemonic::Xor)) {
             return Err(format!("{mn:?} on an unknown value"));
         }
-        let mask: i64 = if bits == 32 { 0xffff_ffff } else { (1 << bits) - 1 };
-        let sign: i64 = 1 << (bits - 1);
         let mut res = [0i64; OUTCOMES];
         let mut fl = [0u32; OUTCOMES];
         let xor_self = mn == Mnemonic::Xor && ins.op_kind(0) == OpKind::Register && ins.op_kind(1) == OpKind::Register && ins.op_register(0) == ins.op_register(1);
         for k in 0..OUTCOMES {
-            let (x, y) = (av[k] & mask, bv[k] & mask);
-            let (r, cf, of) = match mn {
-                Mnemonic::Add => {
-                    let r = x + y;
-                    (r, r > mask, false)
-                }
-                Mnemonic::Sub | Mnemonic::Cmp => (x - y, x < y, ((x ^ y) & (x ^ (x - y)) & sign) != 0),
-                Mnemonic::And | Mnemonic::Test => (x & y, false, false),
-                Mnemonic::Or => (x | y, false, false),
-                Mnemonic::Xor => (if xor_self { 0 } else { x ^ y }, false, false),
-                Mnemonic::Shr => {
-                    let n = (y & 31) as u32;
-                    (if n == 0 { x } else { x >> n }, n > 0 && (x >> (n - 1)) & 1 == 1, false)
-                }
-                Mnemonic::Shl => {
-                    let n = (y & 31) as u32;
-                    (x << n, n > 0 && (x << (n - 1)) & sign != 0, false)
-                }
-                Mnemonic::Sar => {
-                    let n = (y & 31) as u32;
-                    let sx = if x & sign != 0 { x - (mask + 1) } else { x };
-                    (sx >> n, n > 0 && (sx >> (n - 1)) & 1 == 1, false)
-                }
-                Mnemonic::Inc => (x + 1, false, false),
-                Mnemonic::Dec => (x - 1, false, false),
-                Mnemonic::Neg => (-x, x != 0, false),
-                Mnemonic::Not => (!x, false, false),
-                _ => return Err(format!("unsupported integer instruction {mn:?}")),
-            };
-            let rm = r & mask;
-            let mut f = 0;
-            if rm == 0 {
-                f |= ZF;
-            }
-            if rm & sign != 0 {
-                f |= SF;
-            }
-            if cf {
-                f |= CF;
-            }
-            if of {
-                f |= OF;
-            }
-            if (rm & 0xff).count_ones().is_multiple_of(2) {
-                f |= PF;
-            }
-            res[k] = rm;
-            fl[k] = f;
+            (res[k], fl[k]) = if xor_self { (0, ZF | PF) } else { int_op(mn, av[k], bv[k], bits)? };
         }
         if mn != Mnemonic::Not {
             st.flags = Flags::Out(fl, src);
@@ -1894,6 +2039,19 @@ impl Tx<'_> {
                     Mnemonic::Ja => format!("!({}) && {res} != 0.0", carry()?),
                     _ => return Err(format!("{mn:?} after an integer operation on data")),
                 }))
+            }
+            Flags::Set(var, per) => {
+                let taken: Vec<i64> = per.iter().filter(|(_, f)| test(*f)).map(|(v, _)| *v).collect();
+                let not_taken: Vec<i64> = per.iter().filter(|(_, f)| !test(*f)).map(|(v, _)| *v).collect();
+                Ok(if not_taken.is_empty() {
+                    Cond::Always
+                } else if taken.is_empty() {
+                    Cond::Never
+                } else if taken.len() <= not_taken.len() {
+                    Cond::Expr(taken.iter().map(|v| format!("{var} == {}", lit(*v as f64))).collect::<Vec<_>>().join(" || "))
+                } else {
+                    Cond::Expr(not_taken.iter().map(|v| format!("{var} != {}", lit(*v as f64))).collect::<Vec<_>>().join(" && "))
+                })
             }
             Flags::None => Err(format!("conditional jump without known flags: {}", fmt_ins(ins))),
         }
@@ -2546,6 +2704,70 @@ enum Cond {
 /// `m<n>` below it, `p<n>` above (arguments).
 fn stack_name(off: i64) -> String {
     if off <= 0 { format!("m{}", -off) } else { format!("p{off}") }
+}
+
+/// One integer ALU operation of `bits` width on known values: the result (masked to the width)
+/// and the flags.
+fn int_op(mn: Mnemonic, a: i64, b: i64, bits: u32) -> Res<(i64, u32)> {
+    let mask: i64 = if bits == 32 { 0xffff_ffff } else { (1 << bits) - 1 };
+    let sign: i64 = 1 << (bits - 1);
+    let (x, y) = (a & mask, b & mask);
+    let (r, cf, of) = match mn {
+        Mnemonic::Add => {
+            let r = x + y;
+            (r, r > mask, false)
+        }
+        Mnemonic::Sub | Mnemonic::Cmp => (x - y, x < y, ((x ^ y) & (x ^ (x - y)) & sign) != 0),
+        Mnemonic::And | Mnemonic::Test => (x & y, false, false),
+        Mnemonic::Or => (x | y, false, false),
+        Mnemonic::Xor => (x ^ y, false, false),
+        Mnemonic::Shr => {
+            let n = (y & 31) as u32;
+            (if n == 0 { x } else { x >> n }, n > 0 && (x >> (n - 1)) & 1 == 1, false)
+        }
+        Mnemonic::Shl => {
+            let n = (y & 31) as u32;
+            (x << n, n > 0 && (x << (n - 1)) & sign != 0, false)
+        }
+        Mnemonic::Sar => {
+            let n = (y & 31) as u32;
+            let sx = if x & sign != 0 { x - (mask + 1) } else { x };
+            (sx >> n, n > 0 && (sx >> (n - 1)) & 1 == 1, false)
+        }
+        Mnemonic::Inc => (x + 1, false, false),
+        Mnemonic::Dec => (x - 1, false, false),
+        Mnemonic::Neg => (-x, x != 0, false),
+        Mnemonic::Not => (!x, false, false),
+        _ => return Err(format!("unsupported integer instruction {mn:?}")),
+    };
+    let rm = r & mask;
+    let mut f = 0;
+    if rm == 0 {
+        f |= ZF;
+    }
+    if rm & sign != 0 {
+        f |= SF;
+    }
+    if cf {
+        f |= CF;
+    }
+    if of {
+        f |= OF;
+    }
+    if (rm & 0xff).count_ones().is_multiple_of(2) {
+        f |= PF;
+    }
+    Ok((rm, f))
+}
+
+/// Whether the floor arithmetic for integer data handles `mn` with the constant operand `k`.
+fn data_op_supported(mn: Mnemonic, k: i64) -> bool {
+    match mn {
+        Mnemonic::Cmp | Mnemonic::Shr | Mnemonic::Sar | Mnemonic::Shl | Mnemonic::Neg | Mnemonic::Not | Mnemonic::Add | Mnemonic::Sub | Mnemonic::Inc | Mnemonic::Dec => true,
+        Mnemonic::And | Mnemonic::Test => k > 0 && ((k & (k + 1)) == 0 || (k & (k - 1)) == 0),
+        Mnemonic::Or | Mnemonic::Xor => k == 0,
+        _ => false,
+    }
 }
 
 /// Applies `f` to every value of a set (sorted, without duplicates).
