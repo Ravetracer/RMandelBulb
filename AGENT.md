@@ -846,8 +846,13 @@ cargo clippy -j 8 --workspace --all-targets
   the colors match the full image. Quality filter: `explore::thumb_quality` compares the
   thumbnail at half and all samples (dust and grain change, detail stays; `MAX_NOISE` in
   explorer.rs, tuned with `cargo run --release -p rmb-gpu --example explore_quality -- dir`).
-  Snapshots: a fourth strip, session only. Presets are `crates/rmb-app/presets/*.rmb`, written by
-  `cargo run --release -p rmb-core --example make_presets -- crates/rmb-app/presets`.
+  Snapshots: a fourth strip, saved as `config_dir()/snapshots/snapshot-<ms>-<n>.rmb` (loaded
+  oldest first when the lane is first shown; Remove / Clear delete the files). Presets are
+  `crates/rmb-app/presets/*.rmb`, written by
+  `cargo run --release -p rmb-core --example make_presets -- crates/rmb-app/presets`; the
+  hybrid-alternating, twisted-bulb, deep-zoom, sunset-sea and island presets are copies of
+  `docs/manual/examples/*.rmb`. Landscape scenes take 1-2 min per thumbnail (shader compile),
+  so keep few of them: snapshot thumbnails queue behind the presets.
 
 ## User manual
 

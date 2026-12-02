@@ -26,8 +26,10 @@ mouse over a thumbnail to see its formulas.
 ### Presets
 
 The presets show the range of the program: *Mandelbulb*, *Amazing Box*, *Menger sponge*,
-*Kaleidoscopic IFS*, *Quaternion Julia*, *Neon box city*, *Glass bulb* and *Hybrid*. They load
-when the lane opens.
+*Kaleidoscopic IFS*, *Quaternion Julia*, *Neon box city*, *Glass bulb*, *Hybrid*,
+*Alternating hybrid*, *Twisted bulb*, *Deep zoom*, *Jos Kleinian* and two landscapes with sky
+and sea, *Sunset sea* and *Island*. They load when the lane opens; the landscapes take a
+little longer, as their shaders are bigger.
 
 ![The "Amazing Box" preset](images/preset-amazing-box.jpg)
 
@@ -79,8 +81,9 @@ ones stay.
 
 The camera button next to the page buttons (**Snapshot**) keeps the current scene as a thumbnail on the
 **Snapshots** page, for example before trying mutations or bigger edits. Click a snapshot to
-go back to it (one undo step, like the other thumbnails); **Clear** removes them all. The
-snapshots last until the program closes; save a scene to keep it.
+go back to it (one undo step, like the other thumbnails). Snapshots are saved in the
+`snapshots` folder inside the settings folder and come back at the next start. Right-click a
+snapshot and choose **Remove** to delete it; **Clear** removes them all (and their files).
 
 ## Preferences
 

@@ -4,6 +4,7 @@
 //! current scene, as thumbnails rendered one after another on a background thread (GPU, or
 //! CPU without one). A click on a thumbnail takes its scene (one undo step).
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -36,6 +37,12 @@ const PRESETS: &[(&str, &str)] = &[
     ("Neon box city", include_str!("../presets/neon-box-city.rmb")),
     ("Glass bulb", include_str!("../presets/glass-bulb.rmb")),
     ("Hybrid", include_str!("../presets/hybrid.rmb")),
+    ("Alternating hybrid", include_str!("../presets/hybrid-alternating.rmb")),
+    ("Twisted bulb", include_str!("../presets/twisted-bulb.rmb")),
+    ("Deep zoom", include_str!("../presets/deep-zoom.rmb")),
+    ("Jos Kleinian", include_str!("../presets/jos-kleinian.rmb")),
+    ("Sunset sea", include_str!("../presets/sunset-sea.rmb")),
+    ("Island", include_str!("../presets/island.rmb")),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -79,6 +86,8 @@ struct Thumb {
     key: u64,
     name: String,
     done: Option<(Scene, egui::TextureHandle)>,
+    /// File of a snapshot (kept in the config folder across sessions).
+    file: Option<PathBuf>,
 }
 
 pub struct Explorer {
@@ -98,6 +107,10 @@ pub struct Explorer {
     results: Option<Receiver<(u64, Scene, Vec<u8>)>>,
     /// Height of the header row(s) in the last frame (it wraps in narrow windows).
     header_h: f32,
+    /// Snapshots from earlier sessions are loaded (once, when the lane is first shown).
+    snapshots_loaded: bool,
+    /// Outcome of the last snapshot action (shown in the header).
+    message: Option<String>,
 }
 
 impl Default for Explorer {
@@ -117,6 +130,8 @@ impl Default for Explorer {
             jobs: None,
             results: None,
             header_h: 24.0,
+            snapshots_loaded: false,
+            message: None,
         }
     }
 }
@@ -222,22 +237,72 @@ impl Explorer {
         for (name, source) in items.into_iter().take(MAX_THUMBS) {
             let key = self.next_key;
             self.next_key += 1;
-            list.push(Thumb { key, name, done: None });
+            list.push(Thumb { key, name, done: None, file: None });
             let _ = tx.send(Job { key, filter: self.filter, batch, strip, source });
         }
         self.strips[strip] = list;
     }
 
-    /// Adds the current scene to the snapshots (rendered like the other thumbnails).
-    fn snapshot(&mut self, ctx: &egui::Context, gpu: Option<GpuContext>, current: &Scene) {
+    /// Queues one snapshot thumbnail.
+    fn queue_snapshot(&mut self, ctx: &egui::Context, gpu: Option<GpuContext>, scene: Scene, file: PathBuf) {
         let tx = self.worker(ctx, gpu);
         let strip = Mode::Snapshots.index();
         let batch = self.batches[strip].load(Ordering::Relaxed);
         let key = self.next_key;
         self.next_key += 1;
         let n = self.strips[strip].len() + 1;
-        self.strips[strip].push(Thumb { key, name: format!("Snapshot {n}"), done: None });
-        let _ = tx.send(Job { key, filter: false, batch, strip, source: Source::Scene(Arc::new(current.clone())) });
+        self.strips[strip].push(Thumb { key, name: format!("Snapshot {n}"), done: None, file: Some(file) });
+        let _ = tx.send(Job { key, filter: false, batch, strip, source: Source::Scene(Arc::new(scene)) });
+    }
+
+    /// Saves the current scene as a snapshot in the config folder and adds it to the strip.
+    fn snapshot(&mut self, ctx: &egui::Context, gpu: Option<GpuContext>, current: &Scene) {
+        let dir = snapshot_dir();
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+        let file = (0..).map(|i| dir.join(format!("snapshot-{stamp:015}-{i}.rmb"))).find(|f| !f.exists()).unwrap_or_default();
+        match std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&file, current.to_json())) {
+            Ok(()) => {
+                self.message = None;
+                self.queue_snapshot(ctx, gpu, current.clone(), file);
+            }
+            Err(e) => self.message = Some(format!("Snapshot not saved: {e}")),
+        }
+    }
+
+    /// Loads the snapshots of earlier sessions (oldest first).
+    fn load_snapshots(&mut self, ctx: &egui::Context, gpu: Option<GpuContext>) {
+        self.snapshots_loaded = true;
+        let (scenes, failed) = read_snapshots(&snapshot_dir());
+        for (file, scene) in scenes {
+            self.queue_snapshot(ctx, gpu.clone(), scene, file);
+        }
+        if failed > 0 {
+            self.message = Some(format!("{failed} snapshot file(s) could not be read"));
+        }
+    }
+
+    /// Removes snapshots (and their files) for which `remove` is true.
+    fn remove_snapshots(&mut self, remove: impl Fn(&Thumb) -> bool) {
+        let strip = Mode::Snapshots.index();
+        let mut errors = 0;
+        let mut removed = 0;
+        self.strips[strip].retain(|t| {
+            if !remove(t) {
+                return true;
+            }
+            removed += 1;
+            if let Some(f) = &t.file
+                && std::fs::remove_file(f).is_err()
+                && f.exists()
+            {
+                errors += 1;
+            }
+            false
+        });
+        for (i, t) in self.strips[strip].iter_mut().enumerate() {
+            t.name = format!("Snapshot {}", i + 1);
+        }
+        self.message = Some(if errors > 0 { format!("{removed} snapshot(s) removed, {errors} file(s) could not be deleted") } else { format!("{removed} snapshot(s) removed") });
     }
 
     fn next_seed(&mut self) -> u64 {
@@ -290,6 +355,9 @@ impl Explorer {
         if self.mode == Mode::Presets && self.strips[0].is_empty() {
             self.fill(&ctx, gpu.clone(), current);
         }
+        if !self.snapshots_loaded {
+            self.load_snapshots(&ctx, gpu.clone());
+        }
         let mut picked = None;
         let header = ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("EXPLORE").size(theme::fs(10.5)).color(theme::TEXT_MUTED).strong());
@@ -299,8 +367,8 @@ impl Explorer {
             ui.selectable_value(&mut self.mode, Mode::Mutations, "Mutations").on_hover_text("Variants of the current scene");
             let n = self.strips[Mode::Snapshots.index()].len();
             let label = if n > 0 { format!("Snapshots ({n})") } else { "Snapshots".to_string() };
-            ui.selectable_value(&mut self.mode, Mode::Snapshots, label).on_hover_text("Scenes you kept with Snapshot (for this session): go back to one by clicking it");
-            if ui.button(icons::CAMERA).on_hover_text("Snapshot: keeps the current scene in the Snapshots strip, to come back to it after trying mutations or edits (for this session)").clicked() {
+            ui.selectable_value(&mut self.mode, Mode::Snapshots, label).on_hover_text("Scenes you kept with Snapshot (saved in the config folder, kept across sessions): go back to one by clicking it, right-click to remove it");
+            if ui.button(icons::CAMERA).on_hover_text("Snapshot: keeps the current scene in the Snapshots strip (also after a restart), to come back to it after trying mutations or edits").clicked() {
                 self.snapshot(&ctx, gpu.clone(), current);
             }
             ui.separator();
@@ -308,9 +376,9 @@ impl Explorer {
             let start = match self.mode {
                 Mode::Presets => false,
                 Mode::Snapshots => {
-                    if n > 0 && ui.button(format!("{}  Clear", icons::TRASH)).on_hover_text("Removes all snapshots").clicked() {
-                        self.cancel(Mode::Snapshots.index());
-                        self.strips[Mode::Snapshots.index()].clear();
+                    if n > 0 && ui.button(format!("{}  Clear", icons::TRASH)).on_hover_text("Removes all snapshots and deletes their files").clicked() {
+                        self.batches[Mode::Snapshots.index()].fetch_add(1, Ordering::Relaxed);
+                        self.remove_snapshots(|_| true);
                     }
                     false
                 }
@@ -347,10 +415,16 @@ impl Explorer {
             if self.busy(self.mode.index()) {
                 ui.spinner();
             }
+            if self.mode == Mode::Snapshots
+                && let Some(m) = &self.message
+            {
+                ui.label(RichText::new(m).color(theme::TEXT_MUTED));
+            }
         });
         self.header_h = header.response.rect.height();
         ui.add_space(4.0);
         let size = vec2(THUMB_W as f32, THUMB_H as f32) * 0.85;
+        let mut remove = None;
         let list = &self.strips[strip];
         if list.is_empty() {
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size.y), Sense::hover());
@@ -385,19 +459,61 @@ impl Explorer {
                     }
                     let stroke = if resp.hovered() { Stroke::new(2.0, theme::ACCENT) } else { Stroke::new(1.0, theme::BORDER) };
                     p.rect_stroke(rect, CornerRadius::same(6), stroke, egui::StrokeKind::Inside);
-                    if let Some((scene, _)) = &t.done
-                        && resp.on_hover_text(format!("{}\n{}\nClick to take this scene", t.name, formula_list(scene))).clicked()
-                    {
-                        picked = Some(scene.clone());
+                    let snapshot = self.mode == Mode::Snapshots;
+                    let resp = match &t.done {
+                        Some((scene, _)) => {
+                            let extra = if snapshot { "\nRight-click to remove it" } else { "" };
+                            let resp = resp.on_hover_text(format!("{}\n{}\nClick to take this scene{extra}", t.name, formula_list(scene)));
+                            if resp.clicked() {
+                                picked = Some(scene.clone());
+                            }
+                            resp
+                        }
+                        None => resp,
+                    };
+                    if snapshot {
+                        resp.context_menu(|ui| {
+                            if ui.button(format!("{}  Remove", icons::TRASH)).on_hover_text("Removes this snapshot and deletes its file").clicked() {
+                                remove = Some(t.key);
+                                ui.close();
+                            }
+                        });
                     }
                 }
             });
         });
+        if let Some(key) = remove {
+            self.remove_snapshots(|t| t.key == key);
+        }
         if self.busy(strip) {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
         picked
     }
+}
+
+/// Folder of the snapshots (inside the config folder).
+fn snapshot_dir() -> PathBuf {
+    crate::prefs::config_dir().join("snapshots")
+}
+
+/// The snapshot scenes in `dir`, oldest first (file names carry the time), and the number of
+/// files that could not be read.
+fn read_snapshots(dir: &Path) -> (Vec<(PathBuf, Scene)>, usize) {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir).map(|d| d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "rmb")).collect()).unwrap_or_default();
+    files.sort();
+    let mut failed = 0;
+    let scenes = files
+        .into_iter()
+        .filter_map(|f| match std::fs::read_to_string(&f).map_err(|e| e.to_string()).and_then(|s| Scene::from_json(&s)) {
+            Ok(scene) => Some((f, scene)),
+            Err(_) => {
+                failed += 1;
+                None
+            }
+        })
+        .collect();
+    (scenes, failed)
 }
 
 /// The formulas of a scene, for the hover text.
@@ -411,5 +527,34 @@ fn batch_button(ui: &mut egui::Ui, busy: bool, label: &str, tip: &str) -> bool {
         ui.button(format!("{}  Cancel", icons::X)).on_hover_text("Stops making thumbnails; finished ones stay").clicked()
     } else {
         ui.button(label).on_hover_text(tip).clicked()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn presets_load() {
+        for (name, json) in PRESETS {
+            assert!(Scene::from_json(json).is_ok(), "preset {name}");
+        }
+    }
+
+    #[test]
+    fn snapshots_are_read_oldest_first_and_bad_files_are_counted() {
+        let dir = std::env::temp_dir().join(format!("rmb-snapshots-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut a = Scene::default();
+        a.camera.fov = 41.0;
+        std::fs::write(dir.join("snapshot-000000000000002-0.rmb"), Scene::default().to_json()).unwrap();
+        std::fs::write(dir.join("snapshot-000000000000001-0.rmb"), a.to_json()).unwrap();
+        std::fs::write(dir.join("snapshot-000000000000003-0.rmb"), "not json").unwrap();
+        std::fs::write(dir.join("notes.txt"), "ignored").unwrap();
+        let (scenes, failed) = read_snapshots(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(failed, 1);
+        assert_eq!(scenes.len(), 2);
+        assert_eq!(scenes[0].1.camera.fov, 41.0);
     }
 }

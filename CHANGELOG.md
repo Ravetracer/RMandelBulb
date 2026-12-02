@@ -16,6 +16,9 @@ and the release workflow uses it as the release notes.
   movement; switching during the drag does not make the handle jump.
 - The main fractal has move, rotate and scale handles in the view like composed objects:
   Ctrl+click it, or tick **Handles in the view** in its Placement section.
+- Explore lane: six more presets (Alternating hybrid, Twisted bulb, Deep zoom, Jos Kleinian,
+  Sunset sea, Island). Snapshots are saved in the settings folder and kept across sessions;
+  right-click a snapshot to remove it.
 
 ## [1.8.0] - 2026-12-02
 
