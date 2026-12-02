@@ -29,12 +29,26 @@ pub fn export_mesh(scene: &Scene, mesh: &MeshSettings, voxels: Option<&VoxelSett
     };
     let field = gpu_field.as_mut().map(|f| f as &mut dyn rmb_core::mesh_export::Field);
     if let Some(v) = voxels {
-        let (n, files) = rmb_core::voxel_export::export(scene, &used, v, field, path, progress)?;
-        return Ok(format!("{} ({n} voxels, {} file{})", path.display(), files.len(), if files.len() == 1 { "" } else { "s" }));
+        let r = rmb_core::voxel_export::export(scene, &used, v, field, path, progress)?;
+        let files = r.files.len();
+        let models = if r.models > 1 { format!(", {} models", r.models) } else { String::new() };
+        return Ok(format!("{} ({} voxels, {files} file{}{models}{})", path.display(), r.voxels, if files == 1 { "" } else { "s" }, sampled_note(r.sampled, r.fallback)));
     }
-    let (v, t, pieces) = rmb_core::mesh_export::export(scene, &used, field, path, progress)?;
-    let removed = if pieces > 0 { format!(", {pieces} loose pieces removed") } else { String::new() };
-    Ok(format!("{} ({v} vertices, {t} triangles{removed})", path.display()))
+    let r = rmb_core::mesh_export::export(scene, &used, field, path, progress)?;
+    let removed = if r.pieces > 0 { format!(", {} loose pieces removed", r.pieces) } else { String::new() };
+    Ok(format!("{} ({} vertices, {} triangles{removed}{})", path.display(), r.vertices, r.triangles, sampled_note(r.sampled, r.fallback)))
+}
+
+/// ", 23 % of the grid sampled" when sparse sampling skipped part of the grid, or a note that
+/// it fell back to every sample.
+pub fn sampled_note(share: f64, fallback: bool) -> String {
+    if fallback {
+        ", every sample computed: the distance estimates are too large for skipping empty space".into()
+    } else if share < 0.995 {
+        format!(", {:.0} % of the grid sampled", share * 100.0)
+    } else {
+        String::new()
+    }
 }
 
 /// Renders `job` and writes its output; returns a short description of what was written.

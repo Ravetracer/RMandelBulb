@@ -1515,6 +1515,44 @@ fn mesh_export_distances_match_on_gpu_and_cpu() {
 }
 
 #[test]
+fn mesh_export_rects_and_sparse_sampling_match_on_the_gpu() {
+    use rmb_core::math::v3;
+    use rmb_core::mesh_export::{Field, Grid, MeshSettings, SparseField, sparse_trust, surface_nets};
+    let Ok(ctx) = rmb_gpu::GpuContext::new_headless() else {
+        eprintln!("no GPU, skipped");
+        return;
+    };
+    let scene = Scene::default();
+    let s = MeshSettings { min: v3(-3.0, -3.0, -3.0), max: v3(3.0, 3.0, 3.0), resolution: 96, ..MeshSettings::default() };
+    let grid = Grid::new(&s);
+    let mut gpu = rmb_gpu::GridField::new(ctx, &scene, grid).expect("grid shader");
+    let [nx, ny, nz] = grid.n;
+    // Rectangles give exactly the values of whole slices and leave the rest alone.
+    let rects = [[0, 0, 5, 3], [7, 2, 20, 9], [30, 30, nx - 30, ny - 30]];
+    let (mut a, mut b) = (vec![0f32; nx * ny], vec![0f32; nx * ny]);
+    for z in [0, nz / 2] {
+        gpu.slice(&grid, z, &mut a).unwrap();
+        b.fill(-1.0);
+        gpu.rects(&grid, z, &rects, &mut b).unwrap();
+        for (i, (x, y)) in a.iter().zip(&b).enumerate() {
+            let (px, py) = (i % nx, i / nx);
+            let inside = rects.iter().any(|r| px >= r[0] && px < r[0] + r[2] && py >= r[1] && py < r[1] + r[3]);
+            assert_eq!(if inside { *x } else { -1.0 }, *y, "slice {z} at {px}, {py}");
+        }
+    }
+    // Sparse sampling on the GPU gives the dense mesh.
+    let prog = rmb_core::Program::for_scene(&scene);
+    let iso = (s.thickness * grid.step) as f32;
+    let dense = surface_nets(&mut gpu, &grid, iso, &mut |_| true).unwrap();
+    let mut sparse = SparseField::new(&mut gpu, &prog, iso as f64, sparse_trust(&scene));
+    let mesh = surface_nets(&mut sparse, &grid, iso, &mut |_| true).expect("no fallback");
+    eprintln!("sampled {:.2} of the grid", sparse.share());
+    assert!(sparse.share() < 0.6);
+    assert_eq!(mesh.positions, dense.positions);
+    assert_eq!(mesh.triangles, dense.triangles);
+}
+
+#[test]
 fn tiled_render_equals_the_whole_image() {
     let Ok(ctx) = rmb_gpu::GpuContext::new_headless() else {
         eprintln!("no GPU, skipped");

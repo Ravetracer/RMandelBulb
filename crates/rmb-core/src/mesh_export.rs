@@ -78,11 +78,14 @@ pub struct MeshSettings {
     /// Keeps this share of the triangles (percent; 100 = all) by merging vertices where the
     /// surface is flat (`mesh_simplify::decimate`).
     pub reduce: f64,
+    /// Skips the blocks of the grid that the distance estimate shows to be empty
+    /// (`SparseField`): the same result, far fewer samples around thin or small shapes.
+    pub sparse: bool,
 }
 
 impl Default for MeshSettings {
     fn default() -> Self {
-        MeshSettings { min: v3(-1.5, -1.5, -1.5), max: v3(1.5, 1.5, 1.5), resolution: 256, thickness: 0.5, colors: true, refine: true, y_up: false, format: MeshFormat::Ply, min_piece: 0.0, reduce: 100.0 }
+        MeshSettings { min: v3(-1.5, -1.5, -1.5), max: v3(1.5, 1.5, 1.5), resolution: 256, thickness: 0.5, colors: true, refine: true, y_up: false, format: MeshFormat::Ply, min_piece: 0.0, reduce: 100.0, sparse: true }
     }
 }
 
@@ -113,10 +116,21 @@ impl Grid {
     }
 }
 
+/// A rectangle of samples in a slice: first x, first y, width, height.
+pub type Rect = [usize; 4];
+
 /// Where the distances come from (CPU here; the GPU crate has its own).
 pub trait Field {
     /// Distance estimates of the grid's slice `z` (`n[0] * n[1]` values, x fastest).
     fn slice(&mut self, grid: &Grid, z: usize, out: &mut [f32]) -> Result<(), String>;
+
+    /// Distance estimates of the rectangles `rects` of slice `z` (they do not overlap), written
+    /// at their places in `out` (`n[0] * n[1]` values, x fastest). Other values may be left as
+    /// they are or be overwritten with their estimates. The default computes the whole slice.
+    fn rects(&mut self, grid: &Grid, z: usize, rects: &[Rect], out: &mut [f32]) -> Result<(), String> {
+        let _ = rects;
+        self.slice(grid, z, out)
+    }
 }
 
 /// Distances from the CPU evaluator (all cores).
@@ -136,6 +150,230 @@ impl Field for CpuField<'_> {
                 }
             },
         );
+        Ok(())
+    }
+
+    fn rects(&mut self, g: &Grid, z: usize, rects: &[Rect], out: &mut [f32]) -> Result<(), String> {
+        let nx = g.n[0];
+        // One task per row of a rectangle: (first x, y, width).
+        let rows: Vec<(usize, usize, usize)> = rects.iter().flat_map(|r| (r[1]..r[1] + r[3]).map(move |y| (r[0], y, r[2]))).collect();
+        let values: Vec<Vec<f32>> = rows
+            .par_iter()
+            .map_init(
+                || self.prog.evaluator(),
+                |ev, &(x0, y, w)| {
+                    (x0..x0 + w)
+                        .map(|x| {
+                            let p = g.origin + v3(x as f64, y as f64, z as f64) * g.step;
+                            ev.de(p, g.step * 0.5) as f32
+                        })
+                        .collect()
+                },
+            )
+            .collect();
+        for ((x0, y, w), v) in rows.into_iter().zip(values) {
+            out[y * nx + x0..y * nx + x0 + w].copy_from_slice(&v);
+        }
+        Ok(())
+    }
+}
+
+/// Samples per block side of the sparse sampling (`SparseField`).
+pub const BLOCK: usize = 16;
+
+/// Blocks per axis of `g` for the sparse sampling.
+fn block_counts(g: &Grid) -> [usize; 3] {
+    g.n.map(|n| n.div_ceil(BLOCK))
+}
+
+/// First and last sample of block `b` along an axis of `n` samples.
+fn block_span(b: usize, n: usize) -> (usize, usize) {
+    (b * BLOCK, ((b + 1) * BLOCK).min(n) - 1)
+}
+
+/// How far the scene's distance estimates are trusted by the sparse sampling: a block is
+/// skipped when this share of the estimate at its center exceeds its half diagonal. Scenes
+/// whose rays need short steps (step multiplier below 1, step limiter) have estimates that run
+/// large, so they are trusted less.
+pub fn sparse_trust(scene: &Scene) -> f64 {
+    let m = &scene.march;
+    let t = 0.75 * m.step.clamp(0.1, 1.0);
+    if m.step_limit > 0.0 { t * 0.5 } else { t }
+}
+
+/// Whether a block with the estimate `d` at its center, the half diagonal `r` (grown by one
+/// sample) and the surface level `iso` lies in empty space; returns the value its samples get
+/// (a lower bound of their distance, above `iso`).
+fn empty_block(d: f64, trust: f64, r: f64, iso: f64, step: f64) -> Option<f32> {
+    let d = d * trust;
+    (d.is_finite() && d > r + iso + step).then_some((d - r) as f32)
+}
+
+/// Half diagonal (in world units) of the block with the samples `x0..=x1` etc., grown by one
+/// sample on every side, and its center in grid coordinates.
+fn block_sphere(g: &Grid, x: (usize, usize), y: (usize, usize), z: (usize, usize)) -> (V3, f64) {
+    let c = v3((x.0 + x.1) as f64, (y.0 + y.1) as f64, (z.0 + z.1) as f64) * 0.5;
+    let e = v3((x.1 - x.0) as f64, (y.1 - y.0) as f64, (z.1 - z.0) as f64) * 0.5 + v3(1.0, 1.0, 1.0);
+    (c, e.length() * g.step)
+}
+
+/// Error of `SparseField::slice` when a computed sample next to a skipped block lies inside the
+/// surface: the estimates run larger than the trust factor allows, so skipped blocks may hold
+/// surface. The exports then compute every sample instead.
+pub const SPARSE_FAILED: &str = "distance estimates too large for sparse sampling";
+
+/// Sparse sampling over another field. The grid is split into blocks of `BLOCK` samples per
+/// side; the CPU estimate at a block's center decides whether the block may hold surface. A
+/// block farther from the surface than its half diagonal (grown by one sample, so the edges to
+/// its neighbors stay outside too; with the trust factor of `sparse_trust` and a margin) is not
+/// sampled: its samples get a lower bound of their distance, which lies above the surface
+/// level, so surface nets and voxels come out as with every sample computed. The fractal's
+/// inside has an estimate of 0, so blocks inside are always sampled.
+///
+/// Check: the computed samples next to a skipped block (in the slice and in the slices just
+/// below and above it) must lie outside the surface; otherwise the estimates cannot be trusted
+/// and `slice` fails with `SPARSE_FAILED`. Memory: three layers of block flags.
+pub struct SparseField<'a> {
+    inner: &'a mut dyn Field,
+    prog: &'a Program,
+    iso: f64,
+    trust: f64,
+    /// The block layer `cur` holds, and the layers below and above it; per block `None` to
+    /// sample, else the fill value.
+    layer: Option<usize>,
+    prev: Vec<Option<f32>>,
+    cur: Vec<Option<f32>>,
+    next: Vec<Option<f32>>,
+    /// Samples computed and samples of all slices asked for.
+    pub sampled: u64,
+    pub total: u64,
+}
+
+impl<'a> SparseField<'a> {
+    /// Samples `inner` sparsely for the surface at distance `iso`.
+    pub fn new(inner: &'a mut dyn Field, prog: &'a Program, iso: f64, trust: f64) -> Self {
+        SparseField { inner, prog, iso, trust, layer: None, prev: Vec::new(), cur: Vec::new(), next: Vec::new(), sampled: 0, total: 0 }
+    }
+
+    /// Share of the samples asked for that were computed (1 before any).
+    pub fn share(&self) -> f64 {
+        if self.total == 0 { 1.0 } else { self.sampled as f64 / self.total as f64 }
+    }
+
+    /// Classifies the blocks of block layer `bz` (empty beyond the grid).
+    fn classify(&self, g: &Grid, bz: usize) -> Vec<Option<f32>> {
+        let nb = block_counts(g);
+        if bz >= nb[2] {
+            return Vec::new();
+        }
+        let [nx, ny, nz] = g.n;
+        let zs = block_span(bz, nz);
+        let (iso, trust) = (self.iso, self.trust);
+        (0..nb[0] * nb[1])
+            .into_par_iter()
+            .map_init(
+                || self.prog.evaluator(),
+                |ev, i| {
+                    let (c, r) = block_sphere(g, block_span(i % nb[0], nx), block_span(i / nb[0], ny), zs);
+                    empty_block(ev.de(g.origin + c * g.step, g.step * 0.5), trust, r, iso, g.step)
+                },
+            )
+            .collect()
+    }
+
+    /// Moves the masks to block layer `bz`.
+    fn enter(&mut self, g: &Grid, bz: usize) {
+        if self.layer.is_some_and(|l| l + 1 == bz) {
+            self.prev = std::mem::take(&mut self.cur);
+            self.cur = std::mem::take(&mut self.next);
+        } else {
+            self.prev = if bz > 0 { self.classify(g, bz - 1) } else { Vec::new() };
+            self.cur = self.classify(g, bz);
+        }
+        self.next = self.classify(g, bz + 1);
+        self.layer = Some(bz);
+    }
+}
+
+impl Field for SparseField<'_> {
+    fn slice(&mut self, g: &Grid, z: usize, out: &mut [f32]) -> Result<(), String> {
+        let bz = z / BLOCK;
+        if self.layer != Some(bz) {
+            self.enter(g, bz);
+        }
+        let nb = block_counts(g);
+        let [nx, ny, nz] = g.n;
+        let mask = &self.cur;
+        // Runs of blocks to sample along x, one rectangle each; a run with the same x range
+        // as one in the block row before extends that rectangle.
+        let mut rects: Vec<Rect> = Vec::new();
+        // Rectangles that end at the current block row (candidates to extend).
+        let (mut open, mut next): (Vec<usize>, Vec<usize>) = (Vec::new(), Vec::new());
+        for by in 0..nb[1] {
+            let (y0, y1) = block_span(by, ny);
+            let mut bx = 0;
+            while bx < nb[0] {
+                if mask[by * nb[0] + bx].is_some() {
+                    bx += 1;
+                    continue;
+                }
+                let first = bx;
+                while bx < nb[0] && mask[by * nb[0] + bx].is_none() {
+                    bx += 1;
+                }
+                let (x0, w) = (first * BLOCK, (bx * BLOCK).min(nx) - first * BLOCK);
+                match open.iter().find(|&&k| rects[k][0] == x0 && rects[k][2] == w) {
+                    Some(&k) => {
+                        rects[k][3] += y1 + 1 - y0;
+                        next.push(k);
+                    }
+                    None => {
+                        next.push(rects.len());
+                        rects.push([x0, y0, w, y1 + 1 - y0]);
+                    }
+                }
+            }
+            std::mem::swap(&mut open, &mut next);
+            next.clear();
+        }
+        self.total += (nx * ny) as u64;
+        self.sampled += rects.iter().map(|r| (r[2] * r[3]) as u64).sum::<u64>();
+        if !rects.is_empty() {
+            self.inner.rects(g, z, &rects, out)?;
+        }
+        // Computed samples that touch a skipped block must lie outside the surface.
+        let iso = self.iso as f32;
+        let inside = |out: &[f32], x: usize, y: usize| out[y * nx + x] <= iso;
+        let (zs0, zs1) = block_span(bz, nz);
+        for i in 0..nb[0] * nb[1] {
+            let (bx, by) = (i % nb[0], i / nb[0]);
+            let ((x0, x1), (y0, y1)) = (block_span(bx, nx), block_span(by, ny));
+            if mask[i].is_none() {
+                // Below or above a skipped block of the next layer.
+                let skipped_next = |m: &Vec<Option<f32>>| m.get(i).is_some_and(|f| f.is_some());
+                if ((z == zs0 && skipped_next(&self.prev)) || (z == zs1 && skipped_next(&self.next))) && (y0..=y1).any(|y| (x0..=x1).any(|x| inside(out, x, y))) {
+                    return Err(SPARSE_FAILED.into());
+                }
+                continue;
+            }
+            // Beside a skipped block in this slice.
+            let active = |bx: usize, by: usize| mask[by * nb[0] + bx].is_none();
+            let bad = (bx > 0 && active(bx - 1, by) && (y0..=y1).any(|y| inside(out, x0 - 1, y)))
+                || (bx + 1 < nb[0] && active(bx + 1, by) && (y0..=y1).any(|y| inside(out, x1 + 1, y)))
+                || (by > 0 && active(bx, by - 1) && (x0..=x1).any(|x| inside(out, x, y0 - 1)))
+                || (by + 1 < nb[1] && active(bx, by + 1) && (x0..=x1).any(|x| inside(out, x, y1 + 1)));
+            if bad {
+                return Err(SPARSE_FAILED.into());
+            }
+        }
+        for (i, fill) in mask.iter().enumerate() {
+            if let Some(f) = fill {
+                let ((x0, x1), (y0, y1)) = (block_span(i % nb[0], nx), block_span(i / nb[0], ny));
+                for y in y0..=y1 {
+                    out[y * nx + x0..=y * nx + x1].fill(*f);
+                }
+            }
+        }
         Ok(())
     }
 }
@@ -466,10 +704,22 @@ pub fn fit_bounds(scene: &Scene) -> Option<(V3, V3)> {
     None
 }
 
+/// What a mesh export made.
+#[derive(Clone, Copy, Debug)]
+pub struct MeshResult {
+    pub vertices: usize,
+    pub triangles: usize,
+    /// Loose pieces removed.
+    pub pieces: usize,
+    /// Share of the grid's samples that were computed (below 1 with sparse sampling).
+    pub sampled: f64,
+    /// Sparse sampling found the estimates too large, so every sample was computed.
+    pub fallback: bool,
+}
+
 /// Exports the scene's surface to `path` (format from the settings). `progress` gets the share
-/// done and returns false to cancel. Returns the vertex and triangle counts and the number of
-/// loose pieces removed.
-pub fn export(scene: &Scene, settings: &MeshSettings, field: Option<&mut dyn Field>, path: &std::path::Path, progress: &mut dyn FnMut(f32) -> bool) -> Result<(usize, usize, usize), String> {
+/// done and returns false to cancel.
+pub fn export(scene: &Scene, settings: &MeshSettings, field: Option<&mut dyn Field>, path: &std::path::Path, progress: &mut dyn FnMut(f32) -> bool) -> Result<MeshResult, String> {
     let driven = crate::animation::still_scene(scene);
     let scene = driven.as_ref().unwrap_or(scene);
     let prog = Program::for_scene(scene);
@@ -484,7 +734,17 @@ pub fn export(scene: &Scene, settings: &MeshSettings, field: Option<&mut dyn Fie
     let reduce = settings.reduce > 0.0 && settings.reduce < 100.0;
     let extra = (settings.refine as u32 + (settings.colors && settings.format != MeshFormat::Stl) as u32) as f32 * 0.1 + if reduce { 0.3 } else { 0.0 };
     let share = 1.0 / (1.0 + extra);
-    let mut mesh = surface_nets(field, &grid, iso, &mut |f| progress(f * share))?;
+    let (mut mesh, sampled, fallback) = if settings.sparse {
+        let mut sparse = SparseField::new(field, &prog, iso as f64, sparse_trust(scene));
+        match surface_nets(&mut sparse, &grid, iso, &mut |f| progress(f * share)) {
+            Ok(mesh) => (mesh, sparse.share(), false),
+            // The estimates run too large: every sample after all.
+            Err(e) if e == SPARSE_FAILED => (surface_nets(field, &grid, iso, &mut |f| progress(f * share))?, 1.0, true),
+            Err(e) => return Err(e),
+        }
+    } else {
+        (surface_nets(field, &grid, iso, &mut |f| progress(f * share))?, 1.0, false)
+    };
     let (pieces, _) = remove_small_pieces(&mut mesh, settings.min_piece.max(0.0) / 100.0);
     if mesh.triangles.is_empty() {
         return Err("no surface in the box".into());
@@ -510,7 +770,128 @@ pub fn export(scene: &Scene, settings: &MeshSettings, field: Option<&mut dyn Fie
     }
     write(&mesh, settings.format, path).map_err(|e| format!("{}: {e}", path.display()))?;
     progress(1.0);
-    Ok((mesh.positions.len(), mesh.triangles.len(), pieces))
+    Ok(MeshResult { vertices: mesh.positions.len(), triangles: mesh.triangles.len(), pieces, sampled, fallback })
+}
+
+/// A rough forecast of an export from a coarse probe of the box (`estimate`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Estimate {
+    /// Samples of the grid.
+    pub samples: u64,
+    /// Share of the samples that will be computed (1 without sparse sampling).
+    pub sampled_share: f64,
+    /// Grid cells the surface passes through: about the vertex count of a mesh and the shell
+    /// voxels (fractal surfaces gain detail with the resolution, so this tends to be low).
+    pub surface_cells: f64,
+    /// Voxels inside the fractal (about).
+    pub inside: f64,
+    /// Seconds of all CPU cores for the distance samples, and for one estimate at every
+    /// surface cell (colors and refinement take a few each).
+    pub sample_seconds: f64,
+    pub surface_seconds: f64,
+}
+
+impl Estimate {
+    /// Working memory of a mesh export in bytes: the streamed slices and the mesh.
+    pub fn mesh_memory(&self, g: &Grid, s: &MeshSettings) -> f64 {
+        let slices = ((g.n[0] + 2) * (g.n[1] + 2)) as f64 * 16.0 + (g.n[0] * g.n[1]) as f64 * 4.0;
+        // Position, normal, color, two triangles; quadrics and heap when reducing.
+        let per_vertex = 27.0 + 24.0 + if s.reduce > 0.0 && s.reduce < 100.0 { 220.0 } else { 0.0 };
+        slices + self.surface_cells * per_vertex
+    }
+
+    /// Seconds of a mesh export on the CPU (distances, refinement and colors).
+    pub fn mesh_seconds(&self, s: &MeshSettings) -> f64 {
+        let per_cell = if s.refine { 3.0 } else { 0.0 } + if s.colors && s.format != MeshFormat::Stl { 6.0 } else { 0.0 };
+        self.sample_seconds + self.surface_seconds * per_cell
+    }
+
+    /// Voxels a voxel export writes (about): the shell, or everything inside.
+    pub fn voxels(&self, hollow: bool) -> f64 {
+        if hollow { self.surface_cells } else { self.surface_cells + self.inside }
+    }
+
+    /// Working memory of a voxel export in bytes: three layers of flags, the distances, colors
+    /// and an image of one layer (MagicaVoxel voxels wait in spool files on the disk).
+    pub fn voxel_memory(&self, g: &Grid) -> f64 {
+        (g.n[0] * g.n[1]) as f64 * 20.0
+    }
+
+    /// Seconds of a voxel export on the CPU (distances, colors of the shell).
+    pub fn voxel_seconds(&self, v: &crate::voxel_export::VoxelSettings) -> f64 {
+        self.sample_seconds + if v.colors { self.surface_seconds * 5.0 } else { 0.0 }
+    }
+}
+
+/// "40 s", "3.5 min", "2.1 h".
+pub fn duration_text(seconds: f64) -> String {
+    if seconds < 90.0 {
+        format!("{:.0} s", seconds.max(1.0))
+    } else if seconds < 5400.0 {
+        format!("{:.1} min", seconds / 60.0)
+    } else {
+        format!("{:.1} h", seconds / 3600.0)
+    }
+}
+
+/// One sample of `estimate`'s probe: inside the surface, near it (within half a probe cell's
+/// diagonal), in a block sparse sampling computes, and the seconds its estimate took.
+struct ProbeSample {
+    inside: bool,
+    near: bool,
+    sampled: bool,
+    seconds: f64,
+}
+
+/// Estimates an export of `scene` with `settings` from a coarse probe (about 40 samples along
+/// the box's longest side; well under a second for most scenes).
+pub fn estimate(scene: &Scene, settings: &MeshSettings) -> Estimate {
+    let driven = crate::animation::still_scene(scene);
+    let scene = driven.as_ref().unwrap_or(scene);
+    let prog = Program::for_scene(scene);
+    let grid = Grid::new(settings);
+    let probe = Grid::new(&MeshSettings { resolution: 40, ..settings.clone() });
+    let iso = settings.thickness.max(0.0) * grid.step;
+    let trust = sparse_trust(scene);
+    // A block of the sparse sampling, for the same test as `SparseField`.
+    let side = (BLOCK - 1).min(grid.n.iter().copied().max().unwrap_or(1) - 1);
+    let (_, block_r) = block_sphere(&grid, (0, side), (0, side), (0, side));
+    let near_r = probe.step * 0.87;
+    let [px, py, pz] = probe.n;
+    let found: Vec<ProbeSample> = (0..px * py * pz)
+        .into_par_iter()
+        .map_init(
+            || prog.evaluator(),
+            |ev, i| {
+                let p = probe.origin + v3((i % px) as f64, (i / px % py) as f64, (i / (px * py)) as f64) * probe.step;
+                let t0 = std::time::Instant::now();
+                let d = ev.de(p, grid.step * 0.5);
+                let t = t0.elapsed().as_secs_f64();
+                let inside = d.is_finite() && d <= iso;
+                let near = !inside && !(d.is_finite() && d > near_r);
+                let sampled = !settings.sparse || empty_block(d, trust, block_r, iso, grid.step).is_none();
+                ProbeSample { inside, near, sampled, seconds: t }
+            },
+        )
+        .collect();
+    let n = found.len().max(1) as f64;
+    let count = |f: &dyn Fn(&ProbeSample) -> bool| found.iter().filter(|e| f(e)).count() as f64;
+    let mean_time = |f: &dyn Fn(&ProbeSample) -> bool| {
+        let (sum, k) = found.iter().filter(|e| f(e)).fold((0.0, 0usize), |(s, k), e| (s + e.seconds, k + 1));
+        if k == 0 { found.iter().map(|e| e.seconds).sum::<f64>() / n } else { sum / k as f64 }
+    };
+    let samples = grid.samples();
+    let sampled_share = count(&|e| e.sampled) / n;
+    // A probe cell (cells^3 grid cells) near the surface holds about cells^2 / 0.87 of surface
+    // area; surface nets cross about 1.5 cells per unit of area.
+    let cells = probe.step / grid.step;
+    let surface_cells = count(&|e| e.near) * cells * cells / 0.87 * 1.5;
+    let inside = count(&|e| e.inside) / n * samples as f64;
+    let threads = rayon::current_num_threads().max(1) as f64;
+    let blocks = block_counts(&grid).iter().map(|&b| b as f64).product::<f64>();
+    let sample_seconds = (samples as f64 * sampled_share * mean_time(&|e| e.sampled) + if settings.sparse { blocks * mean_time(&|_| true) } else { 0.0 }) / threads;
+    let surface_seconds = surface_cells * mean_time(&|e| e.near || e.inside) / threads;
+    Estimate { samples, sampled_share, surface_cells, inside, sample_seconds, surface_seconds }
 }
 
 /// Writes the mesh in `format`.
@@ -683,7 +1064,8 @@ mod tests {
         for format in MeshFormat::ALL {
             let s = MeshSettings { resolution: 40, format, ..MeshSettings::default() };
             let path = dir.join(format!("bulb.{}", format.extension()));
-            let (v, t, _) = export(&scene, &s, None, &path, &mut |_| true).unwrap();
+            let r = export(&scene, &s, None, &path, &mut |_| true).unwrap();
+            let (v, t) = (r.vertices, r.triangles);
             assert!(v > 1000 && t > 2000, "{v} vertices, {t} triangles");
             let len = std::fs::metadata(&path).unwrap().len();
             assert!(len > 50_000, "{format:?}: {len} bytes");
@@ -691,5 +1073,101 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
         let (lo, hi) = fit_bounds(&scene).unwrap();
         assert!(lo.x < -0.9 && hi.x > 0.9 && hi.x < 1.6, "{lo:?} {hi:?}");
+    }
+
+    /// Sparse sampling gives the same mesh as computing every sample, and skips most of a box
+    /// much larger than the fractal.
+    #[test]
+    fn sparse_sampling_matches_dense() {
+        let mut boxed = Scene::default();
+        boxed.fractal.slots = vec![crate::scene::Slot::new("Amazing Box")];
+        // The bulb in a box much larger than it; the Amazing Box fills most of its box (no
+        // skipping to speak of, but nothing may change either).
+        for (scene, size, most) in [(Scene::default(), 3.0, 0.6), (boxed, 14.0, 1.0)] {
+            let prog = Program::for_scene(&scene);
+            let s = MeshSettings { min: v3(-size, -size, -size), max: v3(size, size * 0.7, size), resolution: 128, ..MeshSettings::default() };
+            let grid = Grid::new(&s);
+            let iso = (s.thickness * grid.step) as f32;
+            let dense = surface_nets(&mut CpuField { prog: &prog }, &grid, iso, &mut |_| true).unwrap();
+            let mut cpu = CpuField { prog: &prog };
+            let mut sparse = SparseField::new(&mut cpu, &prog, iso as f64, sparse_trust(&scene));
+            let m = surface_nets(&mut sparse, &grid, iso, &mut |_| true).unwrap();
+            let share = sparse.share();
+            assert!(dense.triangles.len() > 1000);
+            assert_eq!(m.positions, dense.positions);
+            assert_eq!(m.triangles, dense.triangles);
+            assert!(share <= most, "sampled {share} of the box {size}");
+            // Skipped samples get a value above the surface level, and their own estimates lie
+            // above it too.
+            let n = grid.n[0] * grid.n[1];
+            let (mut a, mut b) = (vec![0f32; n], vec![0f32; n]);
+            let mut sparse = SparseField::new(&mut cpu, &prog, iso as f64, sparse_trust(&scene));
+            for z in [0, grid.n[2] / 4, grid.n[2] / 2] {
+                sparse.slice(&grid, z, &mut a).unwrap();
+                CpuField { prog: &prog }.slice(&grid, z, &mut b).unwrap();
+                for (x, y) in a.iter().zip(&b) {
+                    assert!(x == y || (*x > iso && *y > iso), "{x} vs {y}");
+                }
+            }
+        }
+    }
+
+    /// A surface the CPU estimate does not know (a field other than the scene's) reaches into
+    /// skipped blocks: the export notices and computes every sample.
+    #[test]
+    fn sparse_sampling_falls_back_when_estimates_are_wrong() {
+        struct Off;
+        impl Field for Off {
+            fn slice(&mut self, g: &Grid, z: usize, out: &mut [f32]) -> Result<(), String> {
+                for (i, v) in out.iter_mut().enumerate() {
+                    let p = g.origin + v3((i % g.n[0]) as f64, (i / g.n[0]) as f64, z as f64) * g.step;
+                    *v = ((p - v3(2.2, 0.0, 0.0)).length() - 0.4) as f32;
+                }
+                Ok(())
+            }
+        }
+        let scene = Scene::default();
+        let dir = std::env::temp_dir().join(format!("rmb-mesh-fallback-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let s = MeshSettings { min: v3(-3.0, -3.0, -3.0), max: v3(3.0, 3.0, 3.0), resolution: 128, refine: false, colors: false, ..MeshSettings::default() };
+        let sparse = export(&scene, &s, Some(&mut Off), &dir.join("a.ply"), &mut |_| true).unwrap();
+        let dense = export(&scene, &MeshSettings { sparse: false, ..s.clone() }, Some(&mut Off), &dir.join("b.ply"), &mut |_| true).unwrap();
+        assert!(sparse.fallback && !dense.fallback && sparse.sampled == 1.0);
+        assert_eq!(sparse.triangles, dense.triangles);
+        assert_eq!(std::fs::read(dir.join("a.ply")).unwrap(), std::fs::read(dir.join("b.ply")).unwrap());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn rects_equal_the_slice() {
+        let scene = Scene::default();
+        let prog = Program::for_scene(&scene);
+        let grid = Grid::new(&MeshSettings { resolution: 40, ..MeshSettings::default() });
+        let n = grid.n[0] * grid.n[1];
+        let (mut a, mut b) = (vec![-1f32; n], vec![0f32; n]);
+        let rects = [[0, 0, 5, 3], [7, 2, 20, 9], [30, 30, grid.n[0] - 30, grid.n[1] - 30]];
+        let mut f = CpuField { prog: &prog };
+        f.rects(&grid, 17, &rects, &mut a).unwrap();
+        f.slice(&grid, 17, &mut b).unwrap();
+        for (i, (x, y)) in a.iter().zip(&b).enumerate() {
+            let (px, py) = (i % grid.n[0], i / grid.n[0]);
+            let inside = rects.iter().any(|r| px >= r[0] && px < r[0] + r[2] && py >= r[1] && py < r[1] + r[3]);
+            if inside {
+                assert_eq!(x, y, "at {px}, {py}");
+            } else {
+                assert_eq!(*x, -1.0, "at {px}, {py}");
+            }
+        }
+    }
+
+    #[test]
+    fn estimate_is_plausible() {
+        let scene = Scene::default();
+        let s = MeshSettings { min: v3(-2.0, -2.0, -2.0), max: v3(2.0, 2.0, 2.0), resolution: 512, ..MeshSettings::default() };
+        let e = estimate(&scene, &s);
+        assert_eq!(e.samples, Grid::new(&s).samples());
+        assert!(e.sampled_share > 0.05 && e.sampled_share < 0.8, "{e:?}");
+        assert!(e.surface_cells > 1e5 && e.inside > 1e6, "{e:?}");
+        assert!(e.sample_seconds > 0.0 && e.mesh_memory(&Grid::new(&s), &s) > 1e6);
     }
 }

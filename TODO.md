@@ -242,7 +242,10 @@ Features the two programs have that RMandelbulb3D does not have yet, in the plan
   - [x] Mesh decimation: quadric edge collapse (`mesh_simplify.rs`; Keep triangles,
         `--reduce`), non-manifold spots of the surface nets frozen, closed meshes stay closed;
         about 5 s per million triangles (heap traffic dominates)
-  - [ ] Possible: sparse sampling (skip empty blocks; 2048³ grids), texture-baked colors
+  - [x] Sparse sampling: empty 16³ blocks skipped by the estimate at their centers (same
+        result, dense fallback when the estimates run too large), 2048³ grids, size / memory /
+        time estimate in the window and the CLI (`SparseField`, `estimate`, `--dense`)
+  - [ ] Possible: texture-baked colors
 - [x] Voxel export: PNG slices per z layer (colors with transparency or white on black, hollow
       option) and MagicaVoxel `.vox` (≤256³, median-cut palette); File › Export voxels…,
       `rmb-cli voxels`. MB3D `VoxelExport`, Mandelbulber `voxel_export`
@@ -250,7 +253,9 @@ Features the two programs have that RMandelbulb3D does not have yet, in the plan
       depth and coverage in the w components of the aux buffer). MB3D `zbuf16bit`, Mandelbulber
   - [x] EXR / 16-bit PNG frame sequences for animations (export window, `animate --exr /
         --16bit`, render queue, network renders: `JobSpec::frame_kind`, protocol 2)
-  - [ ] Possible: an emission pass, larger MagicaVoxel scenes (several 256³ models)
+  - [x] Larger MagicaVoxel scenes: several 256³ models in one `.vox` (scene graph nTRN/nGRP/
+        nSHP, shared palette), up to 2048 per side; voxels spooled per model while streaming
+  - [ ] Possible: an emission pass
 - [x] Big renders in tiles (sizes beyond the GPU memory, for prints; up to 32768 px): tiles
       render the full image's pixels (identical without the denoiser), denoised per tile with a
       64 px overlap, post processing on the stitched image. Export window › Tiles,

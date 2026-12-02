@@ -21,10 +21,9 @@ USAGE:
                  [--shutter fraction] [--16bit | --exr] [--vr-metadata | --no-vr-metadata]
   rmb-cli mesh <scene> [-o out.ply|.obj|.stl] [-r resolution] [--box x0,y0,z0,x1,y1,z1]
                  [--thickness cells] [--no-colors] [--no-refine] [--y-up] [--min-piece percent]
-                 [--reduce percent]
-                 [--cpu]
+                 [--reduce percent] [--dense] [--cpu]
   rmb-cli voxels <scene> [-o folder|out.vox] [-r resolution] [--box …] [--thickness cells]
-                 [--no-colors] [--hollow] [--cpu]
+                 [--no-colors] [--hollow] [--dense] [--cpu]
   rmb-cli --network [--name name] [--key key] [--port n] [--cpu]
                                            Render client for network rendering
   rmb-cli net-render <scene> [-o out.mp4|folder|out.png|out.exr] [-W width] [-H height]
@@ -78,12 +77,16 @@ surface); --thickness how many cells outside the fractal the surface lies (defau
 thickens thin parts); --y-up writes y up instead of z up; --min-piece removes loose pieces
 with fewer triangles than that percentage of the mesh; --reduce keeps that percentage of the
 triangles (merging vertices where the surface is flat). The distances come from the GPU
-unless --cpu is given.
+unless --cpu is given. Resolutions up to 4096; blocks of 16³ samples that the distance
+estimate shows to be empty are skipped (same result, much faster in large boxes); --dense
+computes every sample (for formulas whose estimates run far too large). Before the export
+starts, an estimate of the sampled share, output size, memory and CPU time is printed.
 
 voxels writes the same grid as voxels: a folder of PNG images, one per z layer from the bottom
-(colors with transparency, or white on black with --no-colors), or a MagicaVoxel model when -o
-ends in .vox (at most 256 voxels per side, colors in a 255-color palette). --hollow keeps only
-the voxels next to empty space.
+(colors with transparency, or white on black with --no-colors), or a MagicaVoxel file when -o
+ends in .vox (models of at most 256 voxels per side; larger grids, up to 2048 per side, become
+several models in one scene, sharing a 255-color palette). --hollow keeps only the voxels next
+to empty space.
 
 Network rendering: start `rmb-cli --network` on every machine that should help (same version;
 UDP port 47810 and TCP port 47811 open in the firewall). `net-render` on the server finds them
@@ -231,6 +234,7 @@ fn mesh(args: &[String], voxels: bool) -> Result<(), String> {
             "--min-piece" => s.min_piece = val("--min-piece")?.parse().map_err(|_| "bad piece size")?,
             "--reduce" => s.reduce = val("--reduce")?.parse::<f64>().map_err(|_| "bad --reduce percentage")?.clamp(0.1, 100.0),
             "--y-up" => s.y_up = true,
+            "--dense" => s.sparse = false,
             "--cpu" => cpu = true,
             o if o.starts_with('-') => return Err(format!("unknown option '{o}'")),
             o => input = Some(PathBuf::from(o)),
@@ -253,11 +257,33 @@ fn mesh(args: &[String], voxels: bool) -> Result<(), String> {
         None => rmb_core::mesh_export::fit_bounds(&scene).ok_or("no surface found within ±64; give --box")?,
     };
     (s.min, s.max) = (lo, hi);
+    if !(4..=4096).contains(&s.resolution) {
+        return Err(format!("resolution {} is outside 4..4096", s.resolution));
+    }
     if voxels {
+        let before = s.resolution;
         s = rmb_core::voxel_export::limited(&s, &vs);
+        if s.resolution < before {
+            eprintln!("MagicaVoxel: resolution {} instead of {before} (whole models of 256 voxels per side, at most {})", s.resolution, rmb_core::voxel_export::VOX_SCENE_MAX);
+        }
     }
     let g = rmb_core::mesh_export::Grid::new(&s);
     eprintln!("box ({:.4}, {:.4}, {:.4}) .. ({:.4}, {:.4}, {:.4}), grid {} × {} × {}", lo.x, lo.y, lo.z, hi.x, hi.y, hi.z, g.n[0], g.n[1], g.n[2]);
+    let e = rmb_core::mesh_export::estimate(&scene, &s);
+    let (memory, size) = if voxels {
+        (e.voxel_memory(&g), format!("about {:.1} million voxels", e.voxels(vs.hollow) / 1e6))
+    } else {
+        (e.mesh_memory(&g, &s), format!("about {:.1} million triangles before reducing", e.surface_cells * 2.0 / 1e6))
+    };
+    let models = if voxels && vs.format == VoxelFormat::MagicaVoxel {
+        let m = rmb_core::voxel_export::vox_models(g.n);
+        format!(", {} .vox model{} at most", m[0] * m[1] * m[2], if m[0] * m[1] * m[2] == 1 { "" } else { "s" })
+    } else {
+        String::new()
+    };
+    let sampled = if s.sparse { format!("about {:.0} % of the grid sampled", e.sampled_share * 100.0) } else { "every sample computed".to_string() };
+    let secs = if voxels { e.voxel_seconds(&vs) } else { e.mesh_seconds(&s) };
+    eprintln!("estimate: {sampled}, {size}{models}, {:.0} MB of memory, about {} on the CPU", memory / 1e6, rmb_core::mesh_export::duration_text(secs));
     let start = std::time::Instant::now();
     let mut gpu = if cpu {
         None
@@ -281,12 +307,13 @@ fn mesh(args: &[String], voxels: bool) -> Result<(), String> {
         true
     };
     let summary = if voxels {
-        let (n, files) = rmb_core::voxel_export::export(&scene, &s, &vs, field, &output, &mut report)?;
-        format!("{n} voxels in {} file{}", files.len(), if files.len() == 1 { "" } else { "s" })
+        let r = rmb_core::voxel_export::export(&scene, &s, &vs, field, &output, &mut report)?;
+        let models = if r.models > 1 { format!(", {} models", r.models) } else { String::new() };
+        format!("{} voxels in {} file{}{models}{}", r.voxels, r.files.len(), if r.files.len() == 1 { "" } else { "s" }, rmb_gpu::batch::sampled_note(r.sampled, r.fallback))
     } else {
-        let (v, t, pieces) = rmb_core::mesh_export::export(&scene, &s, field, &output, &mut report)?;
-        let removed = if pieces > 0 { format!(", {pieces} loose pieces removed") } else { String::new() };
-        format!("{v} vertices, {t} triangles{removed}")
+        let r = rmb_core::mesh_export::export(&scene, &s, field, &output, &mut report)?;
+        let removed = if r.pieces > 0 { format!(", {} loose pieces removed", r.pieces) } else { String::new() };
+        format!("{} vertices, {} triangles{removed}{}", r.vertices, r.triangles, rmb_gpu::batch::sampled_note(r.sampled, r.fallback))
     };
     eprintln!();
     println!("{} ({summary}, {:.1} s)", output.display(), start.elapsed().as_secs_f64());

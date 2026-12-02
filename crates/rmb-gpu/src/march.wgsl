@@ -6503,12 +6503,12 @@ fn march_main(@builtin(global_invocation_id) gid: vec3<u32>) {
 }
 
 // Mesh export (rmb-core mesh_export): the distance estimates of one grid slice, packed four per
-// accum entry. Size and band rows as for march_main; its own pipeline, compiled only for
-// exports.
+// accum entry. Size and band rows as for march_main, grid2.x the slice, grid2.y the first
+// column (sparse sampling dispatches rectangles); its own pipeline, compiled only for exports.
 @compute @workgroup_size(8, 8)
 fn grid_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     dd_one = u.deep_hi.w;
-    let x = gid.x;
+    let x = gid.x + u32(u.grid2.y);
     let y = gid.y + u.band.x;
     if (x >= u.size.x || gid.y >= u.band.y || y >= u.size.y) {
         return;
