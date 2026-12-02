@@ -32,6 +32,9 @@ and the release workflow uses it as the release notes.
 - Scenes with imported 3D models render faster: up to about 3x with finely tessellated models
   (the exact distance to the triangles is only searched where the view needs it), with the
   same picture.
+- Faster CPU rendering of hybrids and box-like formulas: the whole iteration loop with all
+  formulas of the hybrid now runs as one piece of native code (about 1.1-1.6x, e.g. Amazing
+  Box 1.5x, MB3D hybrids 1.4x), with the same picture.
 
 ## [1.9.0] - 2026-12-02
 

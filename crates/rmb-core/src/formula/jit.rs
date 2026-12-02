@@ -23,6 +23,8 @@ use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
 use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::{Module, default_libcall_names};
 
+pub mod chain;
+
 use super::cpu::{BREAK, CONTINUE, Layout, NEXT};
 use super::lang::{BinOp, COUNT_SLOTS, Expr, Func, LOOP_CAP, Stmt, VarRef};
 
@@ -78,13 +80,7 @@ fn build(stmts: &[Stmt], l: Layout, regs: usize) -> Option<usize> {
     let mut fctx = FunctionBuilderContext::new();
     {
         let mut b = FunctionBuilder::new(&mut ctx.func, &mut fctx);
-        let helper_sig = |n: usize| {
-            let mut s = Signature::new(module.isa().default_call_conv());
-            s.params.extend((0..n).map(|_| AbiParam::new(types::F64)));
-            s.returns.push(AbiParam::new(types::F64));
-            s
-        };
-        let sigs = [helper_sig(1), helper_sig(2), helper_sig(3), helper_sig(4), helper_sig(5)].map(|s| b.import_signature(s));
+        let sigs = helper_sigs(&mut b, &module);
         let entry = b.create_block();
         b.append_block_params_for_function_params(entry);
         b.switch_to_block(entry);
@@ -127,6 +123,17 @@ fn build(stmts: &[Stmt], l: Layout, regs: usize) -> Option<usize> {
     module.clear_context(&mut ctx);
     module.finalize_definitions().ok()?;
     Some(module.get_finalized_function(id) as usize)
+}
+
+/// Signatures of the Rust helpers by argument count - 1 (`f64` arguments, `f64` result).
+fn helper_sigs(b: &mut FunctionBuilder, module: &JITModule) -> [SigRef; 5] {
+    let helper_sig = |n: usize| {
+        let mut s = Signature::new(module.isa().default_call_conv());
+        s.params.extend((0..n).map(|_| AbiParam::new(types::F64)));
+        s.returns.push(AbiParam::new(types::F64));
+        s
+    };
+    [helper_sig(1), helper_sig(2), helper_sig(3), helper_sig(4), helper_sig(5)].map(|s| b.import_signature(s))
 }
 
 fn mark(l: Layout, v: VarRef, regs: &mut [bool]) {

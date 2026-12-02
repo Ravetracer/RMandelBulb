@@ -93,6 +93,11 @@ impl CpuFormula {
         }
     }
 
+    /// The `iter` block, its register layout and the registers it needs (for the chain JIT).
+    pub(super) fn parts(&self) -> (&[Stmt], Layout, usize) {
+        (&self.iter_ast, self.iter_layout, self.iter_regs)
+    }
+
     /// [`Self::iter`] through the closures, never the native code.
     pub fn iter_closure(&self, r: &mut [f64]) -> u8 {
         (self.closure)(r)

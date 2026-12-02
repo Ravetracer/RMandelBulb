@@ -116,6 +116,16 @@ cargo clippy -j 8 --workspace --all-targets
   `%` (Rust remainder), smoothstep and map lookups call Rust helpers, so results are
   bit-identical. `jit::tests` compares every library formula with the closures on random
   points. A change to the language (`lang.rs` functions or statements) needs both compilers.
+- `formula/jit/chain.rs` compiles the whole hybrid loop of `fractal::iterate_from` (slot
+  dispatch, iteration ranges, run lengths, add C, weights, transforms, escape test, overflow
+  undo, dIFS distance tracking) around the inlined `iter` blocks into one function
+  (`Program::chain_native`, compiled on the first orbit, cached per chain). Chains with
+  `setcount`, interpolation or more than 16 slots keep the Rust loop. The state stays in
+  memory; each slot loads what its formula uses and stores what it wrote (whole-orbit SSA
+  variables measured at most a few percent faster, as floats live across libm calls are
+  spilled anyway). `fractal::tests::chain_jit_matches_the_slot_loop` compares it bit for bit
+  with the Rust loop (every library formula and 300 random hybrids). A change to the loop in
+  `iterate_from` needs the same change in `chain.rs`.
 
 ## Denoiser
 

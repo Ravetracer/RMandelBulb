@@ -417,9 +417,13 @@ Curvichrome 1052 -> 254 ms, AboxShapes-Misty 44 -> 17 ms, temple 71 -> 35 ms, Ho
       ApolloBalloons dIFS 515 → 54 s (9.5x). Load/store per register access instead of
       SSA variables was 5-50 % slower.
   - [ ] Possible: SIMD ray packets (AVX2, 4 × f64 via `core::arch`; needs a vectorized
-        formula variant, masks for branches and vector libm); compiling the whole hybrid
-        iteration loop (state copies, slot switching) into one function; native
-        polynomial sin/cos/atan2 would help the bulbs but break bit-identity with the closures
+        formula variant, masks for branches and vector libm); native polynomial
+        sin/cos/atan2 would help the bulbs but break bit-identity with the closures
+- [x] Whole hybrid loop JIT (`formula/jit/chain.rs`): the slot loop with all formulas in one
+      native function, bit-identical to the Rust loop. Same benchmark, before → after:
+      presets (24 samples) amazing-box 3.1 → 2.1 s (1.5x), hybrid 2.2 → 1.4 s (1.6x), menger
+      1.2x, kifs 1.14x, bulbs unchanged (libm-bound); MB3D imports Aexion 10bulbs 1.4x, Torii
+      temple (dIFS) 1.1x. Not for `setcount` chains and interpolation hybrids
 - [x] ~~Split rows between CPU and GPU~~ (measured, dropped): the CPU renderer was 700-1900x
       slower than the GPU per pass (8 threads, MB3D test scenes), so it would add 0.1-0.3 %.
       With the JIT (4-10x on MB3D scenes) it is still about 100-400x slower: below 1 %, still

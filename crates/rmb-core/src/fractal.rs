@@ -89,6 +89,9 @@ pub struct Program {
     pub rotation_4d: Option<[[f64; 4]; 4]>,
     /// Second chain of a DE combination.
     pub part2: Option<Box<Program>>,
+    /// The whole chain as native code (`formula::jit::chain`), compiled on the first orbit;
+    /// None where it does not apply (`setcount`, interpolation) or fails.
+    chain_jit: std::sync::OnceLock<Option<crate::formula::jit::chain::ChainFn>>,
     pub combine_mode: CombineMode,
     pub combine_smooth: f64,
     /// Mix mode: distance divisor per iteration of the first chain.
@@ -403,6 +406,7 @@ impl Program {
             missing,
             rotation_4d: None,
             part2: None,
+            chain_jit: std::sync::OnceLock::new(),
             combine_mode: CombineMode::Min,
             combine_smooth: 0.0,
             mix_pow: 2.0,
@@ -568,6 +572,23 @@ impl Program {
     /// keeps the counts per point and skips slots whose count is 0.
     pub fn sets_counts(&self) -> bool {
         self.slots.iter().any(|s| s.formula.def.sets_counts)
+    }
+
+    /// The chain as native code (see `chain_jit`), compiled on first use. The slots must not
+    /// change after that.
+    fn chain_native(&self) -> Option<crate::formula::jit::chain::ChainFn> {
+        *self.chain_jit.get_or_init(|| {
+            use crate::formula::jit::chain::{ChainSlot, ChainSpec, compile};
+            if self.sets_counts() || self.blend.is_some() || self.slots.len() > CHAIN_SLOTS {
+                return None;
+            }
+            let slots = self
+                .slots
+                .iter()
+                .map(|s| ChainSlot { formula: &s.formula.cpu, iterations: s.iterations, transform: s.transform, start: s.start, stop: s.stop, weight: s.weight, add_c: s.add_c, check_bailout: s.check_bailout })
+                .collect();
+            compile(&ChainSpec { slots, repeat_from: self.repeat_from, min_iterations: self.min_iterations, difs: self.difs })
+        })
     }
 
     /// Identifies the generated shader: formulas per slot and the DE variant of each part, and
@@ -764,6 +785,15 @@ pub fn color2_value(option: u32, mul: f64, s: [f64; 4], c: [f64; 3], r2: f64, ro
     if v.is_finite() { (v / 32767.0).clamp(0.0, 1.0) } else { 0.0 }
 }
 
+/// Largest chain that runs as one native function (`Program::chain_native`).
+const CHAIN_SLOTS: usize = 16;
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: run the Rust slot loop instead of the chain's native code.
+    static NO_CHAIN_JIT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Iterates `p` through the chain `prog`. `top` holds the shared settings (Julia, 4D rotation).
 fn iterate(top: &Program, prog: &Program, regs: &mut [Vec<f64>], p: V3, fixed: Option<u32>) -> Iterated {
     iterate_from(top, prog, regs, p, fixed, None, false)
@@ -850,6 +880,37 @@ fn iterate_from(top: &Program, prog: &Program, regs: &mut [Vec<f64>], p: V3, fix
         out.dr = st[STATE_DR];
         return out;
     }
+    // Transforms do not count as iterations; the step cap ends chains of only transforms.
+    let cap = limit.saturating_mul(8).saturating_add(64);
+    #[cfg(test)]
+    let native = !NO_CHAIN_JIT.get();
+    #[cfg(not(test))]
+    let native = true;
+    if let Some(f) = prog.chain_native().filter(|_| native) {
+        use crate::formula::jit::chain::{CTL_BAIL2, CTL_CAP, CTL_CHECK, CTL_DIFS_DE, CTL_ESCAPED, CTL_LEN, CTL_LIMIT, CTL_N, CTL_TRAP};
+        let mut ptrs = [std::ptr::null_mut(); CHAIN_SLOTS];
+        for (p, r) in ptrs.iter_mut().zip(regs.iter_mut()) {
+            *p = r.as_mut_ptr();
+        }
+        let mut ctl = [0.0; CTL_LEN];
+        ctl[CTL_LIMIT] = limit as f64;
+        ctl[CTL_CAP] = cap as f64;
+        ctl[CTL_BAIL2] = bail2;
+        ctl[CTL_CHECK] = if check { 1.0 } else { 0.0 };
+        ctl[CTL_DIFS_DE] = out.difs_de;
+        // SAFETY: `regs` holds one register file per slot (`Program::evaluator`), each at least
+        // the slot formula's `iter_regs` long, and `st` / `ctl` have the sizes `ChainFn` needs.
+        unsafe { f(st.as_mut_ptr(), ptrs.as_ptr(), ctl.as_mut_ptr()) };
+        out.n = ctl[CTL_N] as u32;
+        out.trap = ctl[CTL_TRAP];
+        out.escaped = ctl[CTL_ESCAPED] != 0.0;
+        out.difs_de = ctl[CTL_DIFS_DE];
+        out.state.copy_from_slice(&st[..4]);
+        out.rold = st[STATE_ROLD];
+        out.dr = st[STATE_DR];
+        out.custom = st[crate::formula::lang::STATE_DIST];
+        return out;
+    }
     let (mut slot, mut count) = (0usize, 0u32);
     // Iteration counts of the slots for this point: formulas may change them (`setcount`,
     // Mandelbulb3D's `_Cond*`). A slot's run length is fixed when it is entered; slots with
@@ -861,8 +922,6 @@ fn iterate_from(top: &Program, prog: &Program, regs: &mut [Vec<f64>], p: V3, fix
         *c = s.iterations;
     }
     let mut run = 0u32;
-    // Transforms do not count as iterations; the step cap ends chains of only transforms.
-    let cap = limit.saturating_mul(8).saturating_add(64);
     let mut steps = 0u32;
     // Slots skipped in a row (iteration ranges): all of them out of range ends the orbit.
     let mut skipped = 0usize;
@@ -1278,6 +1337,98 @@ mod tests {
         assert!(d > 1.0 && d < 2.2, "{d}");
         // The origin is inside.
         assert_eq!(ev.de(V3::ZERO, 1e-5), 0.0);
+    }
+
+    /// Orbits of `prog` at random points, through the chain's native code and through the Rust
+    /// slot loop; returns the first difference.
+    fn chain_differs(prog: &Program, seed: u64, points: usize) -> Option<String> {
+        let mut rng = seed;
+        let mut next = || {
+            rng ^= rng << 13;
+            rng ^= rng >> 7;
+            rng ^= rng << 17;
+            (rng >> 11) as f64 / (1u64 << 53) as f64 * 3.0 - 1.5
+        };
+        let same = |a: f64, b: f64| a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan());
+        let mut ev = prog.evaluator();
+        for i in 0..points {
+            let p = v3(next(), next(), next());
+            let (fixed, bail) = match i % 4 {
+                0 => (Some(5), false),
+                1 => (Some(7), true),
+                _ => (None, false),
+            };
+            let a = iterate_from(prog, prog, &mut ev.regs, p, fixed, None, bail);
+            NO_CHAIN_JIT.set(true);
+            let b = iterate_from(prog, prog, &mut ev.regs, p, fixed, None, bail);
+            NO_CHAIN_JIT.set(false);
+            let fields = |o: &Iterated| [o.state[0], o.state[1], o.state[2], o.state[3], o.rold, o.dr, o.trap, o.custom, o.difs_de];
+            if a.n != b.n || a.escaped != b.escaped || !fields(&a).iter().zip(fields(&b)).all(|(x, y)| same(*x, y)) {
+                return Some(format!("at {p:?} ({fixed:?}, {bail}): native n {} esc {} {:?}, loop n {} esc {} {:?}", a.n, a.escaped, fields(&a), b.n, b.escaped, fields(&b)));
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn chain_jit_matches_the_slot_loop() {
+        let lib = crate::formula::library();
+        let names: Vec<String> = lib.all().iter().map(|f| f.def.name.clone()).collect();
+        let mut native = 0;
+        // Every formula alone.
+        for name in &names {
+            let mut s = Scene::default();
+            s.fractal.slots = vec![crate::scene::Slot::new(name)];
+            let prog = Program::for_scene(&s);
+            assert_eq!(prog.chain_native().is_some(), !prog.sets_counts(), "{name}: chain compilation");
+            native += prog.chain_native().is_some() as usize;
+            if let Some(d) = chain_differs(&prog, 0x9e37_79b9_7f4a_7c15 ^ name.len() as u64, 24) {
+                panic!("{name}: {d}");
+            }
+        }
+        assert!(native > names.len() * 3 / 4, "only {native} of {} formulas compiled as chains", names.len());
+        // Random hybrids with the per-slot settings.
+        let mut r = 0x2545_f491_4f6c_dd1du64;
+        let mut pick = |n: u64| {
+            r ^= r << 13;
+            r ^= r >> 7;
+            r ^= r << 17;
+            r % n.max(1)
+        };
+        let mut native_hybrids = 0;
+        for case in 0..300 {
+            let mut s = Scene::default();
+            let k = 2 + pick(3) as usize;
+            s.fractal.slots = (0..k)
+                .map(|_| {
+                    let mut slot = crate::scene::Slot::new(&names[pick(names.len() as u64) as usize]);
+                    slot.iterations = pick(4) as u32;
+                    if pick(4) == 0 {
+                        slot.start = pick(4) as u32;
+                        slot.stop = if pick(2) == 0 { Some(slot.start + pick(6) as u32) } else { None };
+                    }
+                    if pick(5) == 0 {
+                        slot.weight = 0.3 + pick(7) as f64 * 0.1;
+                    }
+                    slot.add_c = pick(5) != 0;
+                    slot.check_bailout = pick(6) != 0;
+                    slot
+                })
+                .collect();
+            s.fractal.repeat_from = pick(k as u64) as usize;
+            s.fractal.min_iterations = if pick(4) == 0 { pick(5) as u32 } else { 0 };
+            s.fractal.julia = pick(4) == 0;
+            s.fractal.max_iterations = 4 + pick(30) as u32;
+            let prog = Program::for_scene(&s);
+            let eligible = !prog.slots.is_empty() && !prog.sets_counts();
+            assert_eq!(prog.chain_native().is_some(), eligible, "case {case}: chain compilation");
+            native_hybrids += eligible as usize;
+            let slots: Vec<_> = s.fractal.slots.iter().map(|x| (x.formula.as_str(), x.iterations, x.start, x.stop, x.weight, x.add_c, x.check_bailout)).collect();
+            if let Some(d) = chain_differs(&prog, case + 1, 16) {
+                panic!("case {case} {slots:?} repeat {}: {d}", s.fractal.repeat_from);
+            }
+        }
+        assert!(native_hybrids > 100, "only {native_hybrids} of 300 hybrids without setcount");
     }
 
     #[test]
