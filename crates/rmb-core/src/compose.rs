@@ -70,7 +70,93 @@ pub struct SceneObject {
     /// Plants growing on this object (any shape but the seabed and water; baked roots).
     #[serde(skip_serializing_if = "crate::plant_cover::PlantCover::is_empty")]
     pub cover: crate::plant_cover::PlantCover,
+    /// The boolean group (`Scene::groups`) this object belongs to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<usize>,
 }
+
+/// Most boolean groups of a scene (the GPU's uniform table) and their deepest nesting.
+pub const MAX_GROUPS: usize = 8;
+pub const MAX_GROUP_DEPTH: usize = 4;
+
+/// A boolean group of objects (Mandelbulber's object tree): its members are combined with
+/// each other in list order (the first one's operation does not count), and the result is
+/// combined with everything before the group like one object.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ObjectGroup {
+    pub name: String,
+    pub enabled: bool,
+    pub op: BoolOp,
+    /// Blend distance of the smooth operations (world units).
+    pub smooth: f64,
+    /// The group this group belongs to (nesting).
+    pub parent: Option<usize>,
+}
+
+impl Default for ObjectGroup {
+    fn default() -> Self {
+        ObjectGroup { name: "Group".into(), enabled: true, op: BoolOp::Union, smooth: 0.1, parent: None }
+    }
+}
+
+/// One step of the composition order with groups (`compose_plan`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ComposeStep {
+    /// Combine this object (an index into the object list the plan was made for).
+    Object(usize),
+    /// Start a group (`Scene::groups` index): its members fold into an empty distance.
+    Begin(usize),
+    /// End group `g`: combine it with what came before by the group's operation.
+    End(usize),
+}
+
+/// The groups object `k` lies in, outermost first. Missing or disabled-free checks are left to
+/// the caller; cycles, groups beyond `MAX_GROUPS` and nesting beyond `MAX_GROUP_DEPTH` cut the
+/// chain there.
+pub fn group_chain(groups: &[ObjectGroup], first: Option<usize>) -> Vec<usize> {
+    let mut chain = Vec::new();
+    let mut g = first;
+    while let Some(i) = g {
+        if i >= groups.len().min(MAX_GROUPS) || chain.contains(&i) || chain.len() >= MAX_GROUP_DEPTH {
+            break;
+        }
+        chain.push(i);
+        g = groups[i].parent;
+    }
+    chain.reverse();
+    chain
+}
+
+/// The composition order of `items` (object index, its group chain from `group_chain`, in
+/// list order): every group appears where its first member is, with all its members (and
+/// nested groups) inside. Without any group: the objects in order.
+pub fn compose_plan(items: &[(usize, Vec<usize>)]) -> Vec<ComposeStep> {
+    fn emit(items: &[(usize, Vec<usize>)], depth: usize, out: &mut Vec<ComposeStep>) {
+        let mut done: Vec<usize> = Vec::new();
+        for (i, (k, chain)) in items.iter().enumerate() {
+            if chain.len() <= depth {
+                out.push(ComposeStep::Object(*k));
+                continue;
+            }
+            let g = chain[depth];
+            if done.contains(&g) {
+                continue;
+            }
+            done.push(g);
+            let members: Vec<(usize, Vec<usize>)> = items[i..].iter().filter(|(_, c)| c.len() > depth && c[depth] == g).cloned().collect();
+            out.push(ComposeStep::Begin(g));
+            emit(&members, depth + 1, out);
+            out.push(ComposeStep::End(g));
+        }
+    }
+    let mut out = Vec::new();
+    emit(items, 0, &mut out);
+    out
+}
+
+/// The distance an empty group starts from (finite: the smooth operations multiply by it).
+pub const EMPTY_DISTANCE: f64 = 3.0e38;
 
 impl Default for SceneObject {
     fn default() -> Self {
@@ -87,6 +173,7 @@ impl Default for SceneObject {
             bubble_source: false,
             plants: Vec::new(),
             cover: Default::default(),
+            group: None,
         }
     }
 }
@@ -1665,6 +1752,46 @@ impl Default for ObjectMaterial {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn groups_fold_where_their_first_member_is() {
+        use ComposeStep::*;
+        let groups = vec![ObjectGroup::default(), ObjectGroup { parent: Some(0), ..Default::default() }, ObjectGroup { parent: Some(2), ..Default::default() }];
+        // Group 2 is its own parent: a cycle, cut off.
+        assert_eq!(group_chain(&groups, Some(2)), vec![2]);
+        assert_eq!(group_chain(&groups, Some(1)), vec![0, 1]);
+        assert_eq!(group_chain(&groups, Some(7)), Vec::<usize>::new());
+        // Objects 0..5: 1 and 4 in group 0, 2 in group 1 (inside 0), 3 ungrouped.
+        let items = vec![(0, vec![]), (1, vec![0]), (2, vec![0, 1]), (3, vec![]), (4, vec![0])];
+        assert_eq!(compose_plan(&items), vec![Object(0), Begin(0), Object(1), Begin(1), Object(2), End(1), Object(4), End(0), Object(3)]);
+        let flat = vec![(0, vec![]), (1, vec![])];
+        assert_eq!(compose_plan(&flat), vec![Object(0), Object(1)]);
+    }
+
+    #[test]
+    fn a_cut_inside_a_group_cuts_only_its_group() {
+        let mut s = crate::Scene::default();
+        let sphere = |x: f64, r: f64, op: BoolOp| SceneObject { shape: Shape::Primitive(Primitive::Sphere { radius: r }), transform: Transform { position: v3(x, 0.0, 0.0), ..Default::default() }, op, ..Default::default() };
+        // A ball beside the bulb and a cut at the origin, inside the bulb.
+        s.objects = vec![sphere(2.5, 0.5, BoolOp::Union), sphere(0.0, 0.4, BoolOp::Subtract)];
+        let de = |s: &crate::Scene, p: V3| crate::fractal::Program::for_scene(s).evaluator().de(p, 1e-5);
+        // Without a group the cut opens the bulb at the origin.
+        assert!(de(&s, V3::ZERO) > 0.3);
+        // In a group with the ball, it only cuts the ball: the bulb stays solid there.
+        s.groups = vec![ObjectGroup::default()];
+        s.objects[0].group = Some(0);
+        s.objects[1].group = Some(0);
+        assert_eq!(de(&s, V3::ZERO), 0.0);
+        assert!((de(&s, v3(3.5, 0.0, 0.0)) - 0.5).abs() < 1e-9);
+        // A cutting group cuts its members out of the bulb.
+        s.groups[0].op = BoolOp::Subtract;
+        s.objects[1].op = BoolOp::Union;
+        assert!(de(&s, V3::ZERO) > 0.3);
+        // A hidden group takes its members with it.
+        s.groups[0].enabled = false;
+        assert_eq!(de(&s, V3::ZERO), 0.0);
+        assert!(de(&s, v3(3.5, 0.0, 0.0)) > 1.0);
+    }
 
     #[test]
     fn caustics_keep_the_light_and_shafts_follow_it() {

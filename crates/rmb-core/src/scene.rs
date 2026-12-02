@@ -35,6 +35,10 @@ pub struct Scene {
     pub notes: String,
     /// Objects combined with the main fractal (scene composition).
     pub objects: Vec<crate::compose::SceneObject>,
+    /// Boolean groups of objects (`SceneObject::group`): their members are combined first,
+    /// the result then like one object.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<crate::compose::ObjectGroup>,
     /// The sky (background mode Sky).
     pub sky: crate::sky::Sky,
     /// Plants growing on the main fractal.
@@ -73,6 +77,7 @@ impl Default for Scene {
             cut: Cutting::default(),
             notes: String::new(),
             objects: Vec::new(),
+            groups: Vec::new(),
             sky: Default::default(),
             plant_cover: Default::default(),
             animation: None,

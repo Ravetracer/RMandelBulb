@@ -200,6 +200,15 @@ cargo clippy -j 8 --workspace --all-targets
 - Repetition: `ObjectProgram::local` (= `compose::to_local` + `repeat_fold`) gives every
   local object point, on the GPU `obj_local` (fields `rep`, `rep_lim`); distances, materials
   and layers all go through it.
+- Boolean groups (`Scene::groups`, `SceneObject::group`, `compose::ObjectGroup`): `group_chain`
+  (≤ `MAX_GROUPS`, depth ≤ `MAX_GROUP_DEPTH`, cycles cut) and `compose_plan` (each group at
+  its first member) give `Program::compose` (only with groups; else the objects fold in
+  order). `Evaluator::orbit` keeps a stack per open group (empty start
+  `EMPTY_DISTANCE`; the first member of a group combines as a union); codegen emits
+  `outer{depth}` copies, group operation and blend in uniform `grp` (two per entry), the
+  plan is part of the signature. Members of hidden groups are left out. Water stays outside
+  groups (last). Tests `a_cut_inside_a_group_cuts_only_its_group`,
+  `gpu_matches_cpu_with_nested_boolean_groups`.
 - Object fractals are built with `Program::new_at` (DE combination, interpolation; no 4D
   rotation, no cuts) and evaluated by `fractal_orbit` like the main fractal. GPU: per object
   `fractal_de_o{j}` with a second chain `o{j}b` (`Uni::object2`; `comb`, `comb2` in `Obj`; both

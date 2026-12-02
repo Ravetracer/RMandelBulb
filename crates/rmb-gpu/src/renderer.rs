@@ -171,6 +171,8 @@ struct Uniforms {
     spray: [[f32; 4]; 3],
     /// Light maps (`light_maps_gpu`).
     lmap: [[f32; 4]; 16],
+    /// Boolean groups: operation and blend distance, two per entry.
+    grp: [[f32; 4]; 4],
 }
 
 /// Splits an f64 into the high and low f32 of a double-float.
@@ -1020,6 +1022,14 @@ fn uniforms(scene: &Scene, prog: &Program, w: u32, h: u32, fast: bool, tile: Opt
         weather: weather_gpu(scene, &fr.lights),
         spray: spray_gpu(scene, &fr.lights),
         lmap: light_maps_gpu(&fr.light_maps),
+        grp: {
+            let mut g = [[0.0; 4]; 4];
+            for (i, (op, k)) in prog.groups.iter().take(rmb_core::compose::MAX_GROUPS).enumerate() {
+                g[i / 2][2 * (i % 2)] = *op as f32;
+                g[i / 2][2 * (i % 2) + 1] = *k as f32;
+            }
+            g
+        },
         haze2: [if scene.fog.haze_shape == rmb_core::scene::HazeShape::Iterations { 1.0 } else { 0.0 }, scene.fog.haze_size as f32, 0.0, 0.0],
     }
 }

@@ -144,6 +144,8 @@ struct U {
     // of the matrix from a world direction to the image's frame, [0].w: on; [3] color ×
     // intensity, w: occlusion.
     lmap: array<vec4<f32>, 16>,
+    // Boolean groups (Program::groups): operation and blend distance, two groups per entry.
+    grp: array<vec4<f32>, 4>,
 }
 
 @group(0) @binding(0) var<uniform> u: U;

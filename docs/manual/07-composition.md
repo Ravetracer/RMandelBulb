@@ -44,6 +44,7 @@ The **+** button next to the SCENE title opens a menu:
 | Seabed | An ocean floor: rolling hills and sand ripples. Added with water in the scene, it goes 1.5 units below the water. |
 | Landscape | Mountains and valleys with sand, grass, rock and snow. Added with water in the scene, it goes a quarter of its height below the water, so the sea fills the lower valleys. Adding it raises **Max steps** to at least 1000 and **Max distance** to at least 200 (ray marching), so distant mountains show. |
 | 3D model… | A model file: OBJ (with its MTL materials), STL, PLY, glTF/GLB or FBX. |
+| Group | A boolean group (see "Boolean groups" below). The selected object goes into it. |
 
 New objects appear in front of the camera (the plane and the water below the scene). The
 menu is disabled once the scene has eight objects.
@@ -56,6 +57,7 @@ menu is disabled once the scene has eight objects.
 | Visible | Includes the object in the scene. |
 | Operation | How the object is combined with everything above it (see below). |
 | Blend | For the smooth operations: the distance over which the object melts into the others, in world units. Default 0.1. |
+| Group | The boolean group the object belongs to (shown only when the scene has groups). |
 
 ### Operations
 
@@ -71,6 +73,29 @@ menu is disabled once the scene has eight objects.
 !!! tip
     A large sphere set to **Intersect** keeps only a ball-shaped piece of the fractal. A box set
     to **Cut away** opens the fractal like a cross section.
+
+## Boolean groups
+
+A group combines its members first and then treats the result like one object, the way
+Mandelbulber's object tree does. That makes shapes like "a box with a hole, added to the
+fractal" possible: without a group, the cut would also go through the fractal.
+
+- **+ › Group** adds a group (up to eight per scene); the selected object goes into it, and
+  objects added while the group is selected go into it too. An object's **Group** setting
+  moves it in or out.
+- The scene list shows each group where its first member is, with its members indented below.
+  The arrows move an object up or down among the members of its own group.
+- Inside a group, the members are combined in list order; the first member starts the group,
+  so its operation does not count.
+- Click a group to edit it: **Name**, **Visible** (hides the group with all its members),
+  **Operation** and **Blend** (how the group's result is combined with everything above it)
+  and **In group**, which nests it in another group (up to four levels).
+- **Remove group** deletes the group; its members and nested groups move to the group around
+  it.
+
+!!! tip
+    For a carved object: put the object and the cutting shape (set to **Cut away**) into one
+    group, then set the group to **Add** or **Add smoothly**.
 
 ## Placement and gizmos
 

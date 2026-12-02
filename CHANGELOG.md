@@ -30,6 +30,9 @@ and the release workflow uses it as the release notes.
   surface normal (image-based lighting), with tint, intensity, occlusion, rotation and a
   cosine-weighted **Spread**; path-traced bounces see the images. Mandelbulb3D light maps
   are imported from `.m3p` files.
+- Scene composition: boolean groups (**+ › Group**), like Mandelbulber's object tree. A
+  group combines its members first and the result like one object (add, cut away,
+  intersect, smoothly or not); groups can be nested up to four levels.
 - Render queue: mesh and voxel exports as queue jobs (**Add to queue** in the mesh/voxel
   export window; also run by `rmb-cli batch`).
 - Render queue: **On network clients** renders image and animation jobs on the network

@@ -152,9 +152,10 @@
   - [x] More DE kinds: `de maxaxis`, `de custom` (the formula writes `dist`; no escape test),
         Kleinian formulas (Pseudo Kleinian, Jos Kleinian) with presets. Inside rendering
         (Mandelbulber's interior mode) is covered by the existing MB3D inside rendering
-  - [ ] Possible later: nested boolean groups (Mandelbulber's object tree), per-slot
-        settings and 4D rotation for object fractals, language helpers (functions, vectors,
-        enum parameters)
+  - [x] Nested boolean groups (Mandelbulber's object tree; `Scene::groups`)
+  - [ ] Possible later: per-slot settings and 4D rotation for object fractals, language
+        helpers (functions, vectors, enum parameters), group placement (move a group as a
+        whole)
 - [x] Explore lane: own presets (thumbnails), random batches, mutations (like RWildFire)
   - [x] Quality filter (`explore::thumb_quality`: brightness change between half and all
         samples, relative to the contrast; above 0.22 the scene is made again, up to four

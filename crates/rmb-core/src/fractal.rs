@@ -106,6 +106,11 @@ pub struct Program {
     pub inside: bool,
     /// Objects combined with this fractal (scene composition), in order.
     pub objects: Vec<ObjectProgram>,
+    /// Boolean groups (`Scene::groups`): the composition order with `objects` indexes (water
+    /// left out; it comes last), and per scene group its operation (`BoolOp::index`) and blend
+    /// distance. Empty without groups (the objects fold in order).
+    pub compose: Vec<crate::compose::ComposeStep>,
+    pub groups: Vec<(u32, f64)>,
     /// Placement of the main fractal (`Fractal::transform`) when it is not the identity:
     /// inverse rotation rows, position, scale per own axis and the smallest of those.
     pub main_transform: Option<MainTransform>,
@@ -408,6 +413,8 @@ impl Program {
             color_on_it: -1,
             inside: f.inside,
             objects: Vec::new(),
+            compose: Vec::new(),
+            groups: Vec::new(),
             main_transform: None,
             layers: false,
             bump: false,
@@ -436,9 +443,19 @@ impl Program {
         p.color_on_it = m.color_on_iteration;
         p.glass_shadows = m.glass_shadows && m.transmission && m.reflection > 0.0;
         p.light_maps = scene.lighting.light_maps.iter().any(|l| l.enabled && l.intensity > 0.0 && !l.image.trim().is_empty());
+        // Objects in boolean groups: (program index, group chain) of the non-water objects.
+        let mut grouped: Vec<(usize, Vec<usize>)> = Vec::new();
         for (i, o) in scene.objects.iter().enumerate().take(MAX_OBJECTS) {
             if !o.enabled {
                 continue;
+            }
+            if !matches!(o.shape, Shape::Primitive(crate::compose::Primitive::Water { .. })) {
+                let chain = crate::compose::group_chain(&scene.groups, o.group);
+                // Members of a hidden group are left out with it.
+                if chain.iter().any(|g| !scene.groups[*g].enabled) {
+                    continue;
+                }
+                grouped.push((p.objects.len(), chain));
             }
             if o.bubble_source && p.bubble_sources.len() < crate::compose::MAX_BUBBLE_SOURCES {
                 p.bubble_sources.push(o.transform.position);
@@ -494,6 +511,10 @@ impl Program {
                     _ => None,
                 },
             });
+        }
+        if grouped.iter().any(|(_, c)| !c.is_empty()) {
+            p.compose = crate::compose::compose_plan(&grouped);
+            p.groups = scene.groups.iter().take(crate::compose::MAX_GROUPS).map(|g| (g.op.index(), g.smooth.max(0.0))).collect();
         }
         // The landscape's sea level follows the water: where the water's mean plane crosses
         // the landscape's up axis.
@@ -623,6 +644,9 @@ impl Program {
         s.push_str(if self.weather { "|weather" } else { "" });
         s.push_str(if self.glass_shadows { "|gsh" } else { "" });
         s.push_str(if self.light_maps { "|lmaps" } else { "" });
+        if !self.compose.is_empty() {
+            s.push_str(&format!("|groups{:?}", self.compose));
+        }
         if let Some(j) = self.spray {
             s.push_str(&format!("|spray{j}"));
         }
@@ -675,7 +699,7 @@ impl Program {
                 ObjectShape::Primitive(..) | ObjectShape::Model(_) => (Vec::new(), Vec::new()),
             })
             .collect();
-        Evaluator { prog: self, regs: regs(self), regs2: self.part2.as_deref().map(regs).unwrap_or_default(), regs_obj, flip: false, water_mode: WATER_SOLID, normal_pass: false }
+        Evaluator { prog: self, regs: regs(self), regs2: self.part2.as_deref().map(regs).unwrap_or_default(), regs_obj, stack: Vec::new(), flip: false, water_mode: WATER_SOLID, normal_pass: false }
     }
 }
 
@@ -689,6 +713,8 @@ pub struct Evaluator<'a> {
     regs2: Vec<Vec<f64>>,
     /// Per object: the register files of its chains (first, second).
     regs_obj: Vec<(Regs, Regs)>,
+    /// Boolean groups: the distance and orbit before each open group.
+    stack: Vec<(f64, Orbit)>,
     /// Swaps inside and outside rendering (rays travelling inside glass).
     pub flip: bool,
     /// How the water medium (`Program::medium`) takes part: `WATER_SOLID` (rays in the air
@@ -1093,9 +1119,36 @@ impl Evaluator<'_> {
         let mut o = fractal_orbit(prog, &mut self.regs, &mut self.regs2, p, h);
         let mut de = (o.de * prog.scene_de_scale * t_scale).max(0.0);
         let (p, h) = (p_world, h_world);
-        // Scene composition: the objects in order, each in its own coordinates; water last,
-        // so it knows its distance to the rest (shore waves, spray).
-        for (k, ob) in prog.objects.iter().enumerate() {
+        // Scene composition: the objects in order (with boolean groups: `Program::compose`),
+        // each in its own coordinates; water last, so it knows its distance to the rest
+        // (shore waves, spray).
+        self.stack.clear();
+        let steps = prog.compose.len().max(prog.objects.len());
+        for step in 0..steps {
+            let k = if prog.compose.is_empty() {
+                step
+            } else {
+                match prog.compose[step] {
+                    crate::compose::ComposeStep::Object(k) => k,
+                    crate::compose::ComposeStep::Begin(_) => {
+                        self.stack.push((de, o));
+                        de = crate::compose::EMPTY_DISTANCE;
+                        continue;
+                    }
+                    crate::compose::ComposeStep::End(g) => {
+                        let (inner, inner_o) = (de, o);
+                        let Some((outer, outer_o)) = self.stack.pop() else { continue };
+                        let (op, k) = prog.groups.get(g).copied().unwrap_or((0, 0.0));
+                        // A group that starts its parent group: as its first member.
+                        let op = if outer >= crate::compose::EMPTY_DISTANCE { 0 } else { op };
+                        let (nd, wins) = crate::compose::combine(op, outer, inner, k);
+                        de = nd;
+                        o = if wins { inner_o } else { outer_o };
+                        continue;
+                    }
+                }
+            };
+            let ob = &prog.objects[k];
             if matches!(ob.shape, ObjectShape::Primitive(WATER_KIND, _)) {
                 continue;
             }
@@ -1120,7 +1173,9 @@ impl Evaluator<'_> {
                 }
                 ObjectShape::Model(m) => (m.as_ref().map_or(crate::compose::NO_MODEL, |m| m.vol.distance(q.to_array())) * ob.scale, Orbit { dr: 1.0, escaped: true, ..Orbit::default() }),
             };
-            let (nd, wins) = crate::compose::combine(ob.op, de, d, ob.smooth);
+            // The first member of a group starts it (its operation does not count).
+            let op = if de >= crate::compose::EMPTY_DISTANCE { 0 } else { ob.op };
+            let (nd, wins) = crate::compose::combine(op, de, d, ob.smooth);
             de = nd;
             if wins {
                 o = Orbit { object: k as u32 + 1, ..orbit };

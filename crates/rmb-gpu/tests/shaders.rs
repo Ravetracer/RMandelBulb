@@ -654,6 +654,27 @@ fn gpu_matches_cpu_with_light_maps() {
 }
 
 #[test]
+fn gpu_matches_cpu_with_nested_boolean_groups() {
+    use rmb_core::compose::{BoolOp, ObjectGroup, Primitive, SceneObject, Shape, Transform};
+    let mut scene = Scene::default();
+    scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
+    let obj = |p: Primitive, x: f64, z: f64, op: BoolOp, group: Option<usize>| SceneObject { shape: Shape::Primitive(p), transform: Transform { position: rmb_core::v3(x, -0.6, z), ..Default::default() }, op, smooth: 0.15, group, ..Default::default() };
+    // Group 0 (smoothly cut from the bulb): a box minus group 1 (a ball smoothly joined with a
+    // torus); a plain ball after the groups.
+    scene.groups = vec![ObjectGroup { op: BoolOp::SmoothSubtract, smooth: 0.1, ..Default::default() }, ObjectGroup { op: BoolOp::Subtract, parent: Some(0), ..Default::default() }];
+    scene.objects = vec![
+        obj(Primitive::Box { size: [0.5, 0.5, 0.5], rounding: 0.05 }, 0.3, 0.3, BoolOp::Union, Some(0)),
+        obj(Primitive::Sphere { radius: 0.3 }, 0.4, 0.5, BoolOp::Union, Some(1)),
+        obj(Primitive::Torus { major: 0.3, minor: 0.06 }, 0.2, 0.4, BoolOp::SmoothUnion, Some(1)),
+        obj(Primitive::Sphere { radius: 0.25 }, -0.8, 0.2, BoolOp::Union, None),
+    ];
+    let prog = Program::for_scene(&scene);
+    assert_eq!(prog.compose.len(), 8, "{:?}", prog.compose);
+    validate(&rmb_gpu::codegen::march_shader(&prog), "boolean groups");
+    parity(scene);
+}
+
+#[test]
 fn animation_frames_render_and_differ() {
     use rmb_core::animation::{Animation, AnimationPlan, Keyframe};
     let Ok(ctx) = rmb_gpu::GpuContext::new_headless() else {

@@ -5,7 +5,7 @@
 //! operation and material.
 
 use egui::{Color32, RichText, Ui};
-use rmb_core::compose::{BoolOp, MAX_OBJECTS, ModelRef, ObjectMaterial, Pattern, Primitive, SceneObject, Shape, Transform};
+use rmb_core::compose::{BoolOp, ComposeStep, MAX_GROUPS, MAX_OBJECTS, ModelRef, ObjectGroup, ObjectMaterial, Pattern, Primitive, SceneObject, Shape, Transform};
 use rmb_core::formula::{ParamKind, find, library};
 use rmb_core::mesh::MaterialOverride;
 use rmb_core::scene::{ColorMode, DeMode, Fractal, MAX_SLOTS, Scene, Slot};
@@ -21,6 +21,8 @@ pub struct FormulasPanel {
     chosen: Option<(usize, String)>,
     /// Report for the status bar (taken by the app).
     pub message: Option<String>,
+    /// The boolean group being edited (instead of an object or the main fractal).
+    group: Option<usize>,
 }
 
 impl FormulasPanel {
@@ -29,6 +31,9 @@ impl FormulasPanel {
     pub fn show(&mut self, ui: &mut Ui, scene: &mut Scene, selected: &mut Option<usize>, main_gizmos: &mut bool) {
         if selected.is_some_and(|k| k >= scene.objects.len()) {
             *selected = None;
+        }
+        if selected.is_some() || self.group.is_some_and(|g| g >= scene.groups.len()) {
+            self.group = None;
         }
         // Models that bake in the background show up when they are done.
         let baking = scene.objects.iter().any(|o| matches!(&o.shape, Shape::Model(m) if matches!(rmb_core::mesh::request(&m.path, &m.options), rmb_core::mesh::Status::Baking(_))))
@@ -47,6 +52,13 @@ impl FormulasPanel {
             }
             ui.separator();
             match *selected {
+                None if self.group.is_some() => {
+                    let g = self.group.unwrap_or(0);
+                    if let Some(msg) = group_editor(ui, scene, g) {
+                        self.message = Some(msg);
+                        self.group = None;
+                    }
+                }
                 None => {
                     self.chain(ui, &mut scene.fractal);
                     if let Some((i, prev)) = self.chosen.take() {
@@ -79,7 +91,7 @@ impl FormulasPanel {
                 }
                 Some(k) => {
                     let glass = scene.material.transmission;
-                    self.object(ui, &mut scene.objects[k], &scene.camera, glass, cover_status.as_ref());
+                    self.object(ui, &mut scene.objects[k], &scene.groups, &scene.camera, glass, cover_status.as_ref());
                 }
             }
         });
@@ -137,6 +149,24 @@ impl FormulasPanel {
                         {
                             add = Some(model_object(&p, ahead));
                         }
+                        ui.separator();
+                        let full = scene.groups.len() >= MAX_GROUPS;
+                        let r = ui
+                            .add_enabled(!full, egui::Button::new("Group"))
+                            .on_hover_text("A boolean group (like Mandelbulber's object tree): its members are combined with each other first, and the result is added to, cut from or intersected with the rest like one object. Put objects into it with their Group setting; groups can be nested")
+                            .on_disabled_hover_text(format!("A scene has at most {MAX_GROUPS} groups"));
+                        if r.clicked() {
+                            // The selected object goes into the new group.
+                            let parent = selected.and_then(|k| scene.objects.get(k)).and_then(|o| o.group);
+                            scene.groups.push(ObjectGroup { name: format!("Group {}", scene.groups.len() + 1), parent, ..Default::default() });
+                            let g = scene.groups.len() - 1;
+                            if let Some(o) = selected.and_then(|k| scene.objects.get_mut(k)) {
+                                o.group = Some(g);
+                            }
+                            *selected = None;
+                            self.group = Some(g);
+                            ui.close();
+                        }
                         if let Some(mut o) = add {
                             // An ocean floor goes 1.5 units below the first water.
                             if matches!(o.shape, Shape::Primitive(Primitive::Seabed { .. }))
@@ -156,13 +186,17 @@ impl FormulasPanel {
                                 scene.march.max_steps = scene.march.max_steps.max(1000);
                                 scene.march.max_distance = scene.march.max_distance.max(200.0);
                             }
+                            // With a group selected, the new object goes into it.
+                            if !matches!(o.shape, Shape::Primitive(Primitive::Water { .. })) {
+                                o.group = self.group.filter(|_| selected.is_none());
+                            }
                             scene.objects.push(o);
                             *selected = Some(scene.objects.len() - 1);
                             ui.close();
                         }
                     })
                     .response
-                    .on_hover_text("Add an object (fractal, basic shape or 3D model)");
+                    .on_hover_text("Add an object (fractal, basic shape or 3D model) or a boolean group");
                 });
             });
         });
@@ -176,44 +210,83 @@ impl FormulasPanel {
             r.on_hover_text(tip).clicked()
         };
         ui.horizontal(|ui| {
-            if row(ui, selected.is_none(), icons::ATOM, "Main fractal", "", "The main fractal (formulas, colors and all settings of the inspector)") {
+            if row(ui, selected.is_none() && self.group.is_none(), icons::ATOM, "Main fractal", "", "The main fractal (formulas, colors and all settings of the inspector)") {
                 *selected = None;
+                self.group = None;
             }
         });
-        for (k, o) in scene.objects.iter_mut().enumerate() {
-            ui.horizontal(|ui| {
-                let icon = match o.shape {
-                    Shape::Fractal(_) => icons::ATOM,
-                    Shape::Primitive(_) => icons::CUBE,
-                    Shape::Model(_) => egui_phosphor::regular::SHAPES,
-                };
-                let badge = match o.op {
-                    BoolOp::Union => "+",
-                    BoolOp::Subtract => "−",
-                    BoolOp::Intersect => "∩",
-                    BoolOp::SmoothUnion => "~+",
-                    BoolOp::SmoothSubtract => "~−",
-                    BoolOp::SmoothIntersect => "~∩",
-                };
-                let label = format!("{icon}  {}", o.name);
-                let name = if o.enabled { RichText::new(label) } else { RichText::new(label).color(theme::TEXT_MUTED) };
-                let r = ui.add(egui::Button::selectable(*selected == Some(k), name).min_size(egui::vec2(ui.available_width() - 70.0, 24.0)));
-                if r.on_hover_text(format!("{} ({})", o.name, o.op.label())).clicked() {
-                    *selected = Some(k);
+        // The objects as a tree: groups where their first member is (Program::compose), their
+        // members indented below them; empty groups at the end.
+        let items: Vec<(usize, Vec<usize>)> = scene.objects.iter().enumerate().map(|(k, o)| (k, rmb_core::compose::group_chain(&scene.groups, o.group))).collect();
+        let mut rows = rmb_core::compose::compose_plan(&items);
+        for g in 0..scene.groups.len().min(MAX_GROUPS) {
+            if !rows.contains(&ComposeStep::Begin(g)) {
+                rows.extend([ComposeStep::Begin(g), ComposeStep::End(g)]);
+            }
+        }
+        let badge_of = |op: BoolOp| match op {
+            BoolOp::Union => "+",
+            BoolOp::Subtract => "−",
+            BoolOp::Intersect => "∩",
+            BoolOp::SmoothUnion => "~+",
+            BoolOp::SmoothSubtract => "~−",
+            BoolOp::SmoothIntersect => "~∩",
+        };
+        let mut depth = 0usize;
+        for step in rows {
+            match step {
+                ComposeStep::End(_) => {
+                    depth = depth.saturating_sub(1);
                 }
-                ui.label(RichText::new(badge).color(theme::TEXT_MUTED).monospace()).on_hover_text(o.op.label());
-                let eye = if o.enabled { egui_phosphor::regular::EYE } else { egui_phosphor::regular::EYE_SLASH };
-                if widgets::icon_button(ui, eye, "Show or hide this object").clicked() {
-                    o.enabled = !o.enabled;
+                ComposeStep::Begin(g) => {
+                    let gr = &mut scene.groups[g];
+                    ui.horizontal(|ui| {
+                        ui.add_space(14.0 * depth as f32);
+                        let label = format!("{}  {}", egui_phosphor::regular::FOLDER_SIMPLE, gr.name);
+                        let name = if gr.enabled { RichText::new(label) } else { RichText::new(label).color(theme::TEXT_MUTED) };
+                        let r = ui.add(egui::Button::selectable(self.group == Some(g) && selected.is_none(), name).min_size(egui::vec2(ui.available_width() - 70.0, 24.0)));
+                        if r.on_hover_text(format!("Group {} ({}): its members are combined with each other first, the result like one object", gr.name, gr.op.label())).clicked() {
+                            *selected = None;
+                            self.group = Some(g);
+                        }
+                        ui.label(RichText::new(badge_of(gr.op)).color(theme::TEXT_MUTED).monospace()).on_hover_text(gr.op.label());
+                        let eye = if gr.enabled { egui_phosphor::regular::EYE } else { egui_phosphor::regular::EYE_SLASH };
+                        if widgets::icon_button(ui, eye, "Show or hide this group with all its members").clicked() {
+                            gr.enabled = !gr.enabled;
+                        }
+                    });
+                    depth += 1;
                 }
-            });
+                ComposeStep::Object(k) => {
+                    let o = &mut scene.objects[k];
+                    ui.horizontal(|ui| {
+                        ui.add_space(14.0 * depth as f32);
+                        let icon = match o.shape {
+                            Shape::Fractal(_) => icons::ATOM,
+                            Shape::Primitive(_) => icons::CUBE,
+                            Shape::Model(_) => egui_phosphor::regular::SHAPES,
+                        };
+                        let label = format!("{icon}  {}", o.name);
+                        let name = if o.enabled { RichText::new(label) } else { RichText::new(label).color(theme::TEXT_MUTED) };
+                        let r = ui.add(egui::Button::selectable(*selected == Some(k), name).min_size(egui::vec2(ui.available_width() - 70.0, 24.0)));
+                        if r.on_hover_text(format!("{} ({})", o.name, o.op.label())).clicked() {
+                            *selected = Some(k);
+                        }
+                        ui.label(RichText::new(badge_of(o.op)).color(theme::TEXT_MUTED).monospace()).on_hover_text(o.op.label());
+                        let eye = if o.enabled { egui_phosphor::regular::EYE } else { egui_phosphor::regular::EYE_SLASH };
+                        if widgets::icon_button(ui, eye, "Show or hide this object").clicked() {
+                            o.enabled = !o.enabled;
+                        }
+                    });
+                }
+            }
         }
         if let Some(k) = *selected {
             ui.horizontal(|ui| {
-                if widgets::icon_button(ui, icons::CARET_UP, "Move up (the order decides what is cut from what)").clicked() && k > 0 {
+                if widgets::icon_button(ui, icons::CARET_UP, "Move up within its group (the order decides what is cut from what)").clicked() && k > 0 {
                     action = Some((k, -1));
                 }
-                if widgets::icon_button(ui, icons::CARET_DOWN, "Move down").clicked() && k + 1 < scene.objects.len() {
+                if widgets::icon_button(ui, icons::CARET_DOWN, "Move down (within its group)").clicked() && k + 1 < scene.objects.len() {
                     action = Some((k, 1));
                 }
                 let single = matches!(&scene.objects[k].shape, Shape::Primitive(p) if p.single());
@@ -226,13 +299,22 @@ impl FormulasPanel {
             });
         }
         match action {
+            // Up and down move past the neighbor in the same group.
             Some((k, -1)) => {
-                scene.objects.swap(k, k - 1);
-                *selected = Some(k - 1);
+                let g = scene.objects[k].group;
+                if let Some(m) = (0..k).rev().find(|&m| scene.objects[m].group == g) {
+                    let o = scene.objects.remove(k);
+                    scene.objects.insert(m, o);
+                    *selected = Some(m);
+                }
             }
             Some((k, 1)) => {
-                scene.objects.swap(k, k + 1);
-                *selected = Some(k + 1);
+                let g = scene.objects[k].group;
+                if let Some(n) = (k + 1..scene.objects.len()).find(|&n| scene.objects[n].group == g) {
+                    let o = scene.objects.remove(k);
+                    scene.objects.insert(n, o);
+                    *selected = Some(n);
+                }
             }
             Some((k, 2)) => {
                 let mut c = scene.objects[k].clone();
@@ -249,7 +331,7 @@ impl FormulasPanel {
     }
 
     /// Editor of a composed object.
-    fn object(&mut self, ui: &mut Ui, o: &mut SceneObject, cam: &rmb_core::scene::Camera, glass: bool, cover: Option<&rmb_core::plant_cover::Status>) {
+    fn object(&mut self, ui: &mut Ui, o: &mut SceneObject, groups: &[ObjectGroup], cam: &rmb_core::scene::Camera, glass: bool, cover: Option<&rmb_core::plant_cover::Status>) {
         widgets::grid(ui, "object", |ui| {
             widgets::label(ui, "Name", "Name of the object");
             ui.text_edit_singleline(&mut o.name);
@@ -267,6 +349,18 @@ impl FormulasPanel {
             ui.end_row();
             if o.op.smooth() {
                 widgets::slider_log(ui, "Blend", "Distance over which the object melts into the others (world units)", &mut o.smooth, 0.0001..=2.0, 0.1);
+            }
+            let water = matches!(&o.shape, Shape::Primitive(Primitive::Water { .. }));
+            if !groups.is_empty() && !water {
+                widgets::label(ui, "Group", "The boolean group of the object: its members are combined with each other first, the result like one object");
+                let name = |g: Option<usize>| g.and_then(|g| groups.get(g)).map_or("None".to_string(), |g| g.name.clone());
+                egui::ComboBox::from_id_salt("obj-group").selected_text(name(o.group)).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut o.group, None, "None");
+                    for (g, gr) in groups.iter().enumerate().take(MAX_GROUPS) {
+                        ui.selectable_value(&mut o.group, Some(g), &gr.name);
+                    }
+                });
+                ui.end_row();
             }
         });
         if widgets::section(ui, "Placement", false).open {
@@ -1292,4 +1386,61 @@ fn combine(ui: &mut Ui, f: &mut Fractal) {
             }
         });
     }
+}
+
+/// Editor of a boolean group; returns a report when the group was removed.
+fn group_editor(ui: &mut Ui, scene: &mut Scene, g: usize) -> Option<String> {
+    let members = scene.objects.iter().filter(|o| o.group == Some(g)).count();
+    let names: Vec<String> = scene.groups.iter().map(|g| g.name.clone()).collect();
+    // Groups this one can go into: not itself and none inside it.
+    let inside = |c: usize| rmb_core::compose::group_chain(&scene.groups, Some(c)).contains(&g);
+    let parents: Vec<usize> = (0..scene.groups.len().min(MAX_GROUPS)).filter(|&c| !inside(c)).collect();
+    let gr = &mut scene.groups[g];
+    let mut remove = false;
+    widgets::grid(ui, "group", |ui| {
+        widgets::label(ui, "Name", "Name of the group");
+        ui.text_edit_singleline(&mut gr.name);
+        ui.end_row();
+        widgets::checkbox(ui, "Visible", "Include the group and all its members in the scene", &mut gr.enabled);
+        widgets::label(ui, "Operation", "How the group's result is combined with everything above it");
+        egui::ComboBox::from_id_salt("group-op").selected_text(gr.op.label()).show_ui(ui, |ui| {
+            for op in BoolOp::ALL {
+                ui.selectable_value(&mut gr.op, op, op.label());
+            }
+        });
+        ui.end_row();
+        if gr.op.smooth() {
+            widgets::slider_log(ui, "Blend", "Distance over which the group melts into the others (world units)", &mut gr.smooth, 0.0001..=2.0, 0.1);
+        }
+        widgets::label(ui, "In group", "Nest this group in another one (at most four levels)");
+        let name = |p: Option<usize>| p.and_then(|p| names.get(p)).cloned().unwrap_or_else(|| "None".into());
+        egui::ComboBox::from_id_salt("group-parent").selected_text(name(gr.parent)).show_ui(ui, |ui| {
+            ui.selectable_value(&mut gr.parent, None, "None");
+            for &c in &parents {
+                ui.selectable_value(&mut gr.parent, Some(c), &names[c]);
+            }
+        });
+        ui.end_row();
+    });
+    ui.label(RichText::new(format!("{members} object(s) in this group. Its members are combined with each other in list order (the first one's operation does not count); choose the group in an object's Group setting.")).size(theme::fs(11.0)).color(theme::TEXT_MUTED));
+    if ui.button(format!("{}  Remove group", icons::TRASH)).on_hover_text("Removes the group; its members and nested groups move to the group around it").clicked() {
+        remove = true;
+    }
+    if !remove {
+        return None;
+    }
+    let parent = scene.groups[g].parent;
+    let name = scene.groups.remove(g).name;
+    let fix = |x: Option<usize>| match x {
+        Some(i) if i == g => parent.map(|p| if p > g { p - 1 } else { p }),
+        Some(i) if i > g => Some(i - 1),
+        other => other,
+    };
+    for o in &mut scene.objects {
+        o.group = fix(o.group);
+    }
+    for gr in &mut scene.groups {
+        gr.parent = fix(gr.parent);
+    }
+    Some(format!("Removed group {name}; {members} object(s) moved out of it"))
 }

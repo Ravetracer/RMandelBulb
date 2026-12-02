@@ -331,18 +331,42 @@ fn objects(prog: &Program) -> String {
     s.push_str("\nfn compose_objects(p: vec3<f32>, h: f32, o_in: Orbit) -> Orbit {\n    var o = o_in;\n");
     // Water last: it sees the distance to the rest of the scene (mirrors Evaluator::orbit).
     let is_water = |o: &rmb_core::fractal::ObjectProgram| matches!(o.shape, ObjectShape::Primitive(rmb_core::fractal::WATER_KIND, _));
-    let order: Vec<usize> = (0..prog.objects.len()).filter(|&j| !is_water(&prog.objects[j])).chain((0..prog.objects.len()).filter(|&j| is_water(&prog.objects[j]))).collect();
+    use rmb_core::compose::ComposeStep;
+    // Boolean groups (Program::compose) or the objects in order; the water after them.
+    let grouped = !prog.compose.is_empty();
+    let steps: Vec<ComposeStep> = if grouped { prog.compose.clone() } else { (0..prog.objects.len()).filter(|&j| !is_water(&prog.objects[j])).map(ComposeStep::Object).collect() };
+    let order = steps.into_iter().chain((0..prog.objects.len()).filter(|&j| is_water(&prog.objects[j])).map(ComposeStep::Object));
     let mut dry = false;
     // Baked plants after all objects but the water (one call site).
     let cover = "    if (COVER) {\n        o = cover_union(p, o);\n    }\n";
-    for j in order {
+    let mut depth = 0;
+    for step in order {
+        let j = match step {
+            ComposeStep::Object(j) => j,
+            // A group: its members fold into an empty distance (mirrors Evaluator::orbit).
+            ComposeStep::Begin(_) => {
+                let _ = writeln!(s, "    let outer{depth} = o;\n    o.de = 3.0e38;");
+                depth += 1;
+                continue;
+            }
+            ComposeStep::End(g) => {
+                depth -= 1;
+                let (v, c) = (g / 2, if g % 2 == 0 { "xy" } else { "zw" });
+                let _ = writeln!(s, "    {{\n        let inner = o;\n        o = outer{depth};\n        let gs = u.grp[{v}].{c};\n        var gop = u32(gs.x);\n        if (o.de >= 3.0e38) {{\n            gop = 0u;\n        }}\n        let c = combine_op(gop, o.de, inner.de, gs.y);\n        if (c.y > 0.5) {{\n            o = inner;\n        }}\n        o.de = c.x;\n    }}");
+                continue;
+            }
+        };
         let o = &prog.objects[j];
         if is_water(o) && !dry {
             s.push_str(cover);
             s.push_str("    let dry = o.de;\n");
             dry = true;
         }
-        let _ = writeln!(s, "    {{\n        let ob = objs[{j}];\n        let q = obj_local({j}u, p);\n        let sc = ob.inv0.w;\n        let op = u32(ob.inv1.w);\n        var b: Orbit;");
+        let _ = writeln!(s, "    {{\n        let ob = objs[{j}];\n        let q = obj_local({j}u, p);\n        let sc = ob.inv0.w;\n        var op = u32(ob.inv1.w);\n        var b: Orbit;");
+        if grouped && !is_water(o) {
+            // The first member of a group starts it (its operation does not count).
+            s.push_str("        if (o.de >= 3.0e38) {\n            op = 0u;\n        }\n");
+        }
         match &o.shape {
             ObjectShape::Primitive(rmb_core::fractal::WATER_KIND, _) if prog.medium.is_some_and(|(m, _)| m == j) => {
                 // The medium (mirrors Evaluator::orbit): seen from inside the air above is the
