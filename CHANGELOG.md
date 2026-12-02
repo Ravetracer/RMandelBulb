@@ -12,6 +12,8 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-02
+
 - **File › Import Mandelbulb3D formulas › Files… / Folder…** (also in Preferences › Formulas)
   imports single `.m3f` files or a whole folder. The formulas go into their own category
   **Imported** and are kept in the formula folder, so they load at every start; `.m3f` files
