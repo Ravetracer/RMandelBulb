@@ -81,9 +81,10 @@ scene (Mandelbulb3D keeps the changed counts from one pixel to the next, so its 
 depend on the render order).
 
 A formula that is not available stays in the hybrid as a slot with a warning sign and is
-skipped when rendering; the view shows "Formulas not available" with its name. To add formulas
-from your own Mandelbulb3D installation, use **Import .m3f…** in **Edit › Preferences… ›
-Formulas** (chapter 6). Formulas that cannot be translated are counted in the status message.
+skipped when rendering; the view shows "Formulas not available" with its name. If you have its
+`.m3f` file, use **File › Import Mandelbulb3D formulas** (also in **Edit › Preferences… ›
+Formulas**, chapter 6): the formula goes into the category **Imported** and is kept for the
+next starts. Files that cannot be translated are listed in the status message.
 
 ## The maps folder
 

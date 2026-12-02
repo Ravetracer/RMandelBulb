@@ -151,13 +151,15 @@ This section shows the folder your own formulas (`*.mbf`) are loaded from at sta
 
 - **Open folder** opens it in the file manager and creates it if needed.
 - **Reload formulas** loads the formula files again, after you edited them outside the program.
-- **Import .m3f…** asks for a folder with Mandelbulb3D formula files (`*.m3f`, also JIT
-  formulas), translates them and adds those that translate to the library for this session. A
-  message tells how many were added and how many could not be translated.
+- **Import Mandelbulb3D formulas: Files… / Folder…** imports Mandelbulb3D formula files
+  (`*.m3f`, also JIT formulas): single files or all of a folder. Those that translate go into
+  the formula category **Imported** and are copied into the formula folder, so they load at
+  every start. Formulas that are built in already are skipped. A message tells how many were
+  imported, skipped and not translated (same as **File › Import Mandelbulb3D formulas**).
 
 !!! note
-    Formulas imported with **Import .m3f…** are gone after a restart, but a scene saved with them
-    carries their code, so it opens again anywhere. Most Mandelbulb3D formulas are already built
+    Imported formulas stay until you delete their `.m3f` files from the formula folder (**Open
+    folder**). A scene saved with them carries their code, so it opens anywhere. Most Mandelbulb3D formulas are already built
     in (chapter "Mandelbulb3D import"); the formula editor is described in chapter "The formula
     editor".
 

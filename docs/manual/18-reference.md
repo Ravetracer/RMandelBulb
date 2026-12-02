@@ -86,7 +86,7 @@ The flying speed follows the distance to the surface, so flying stays controllab
 | Configuration folder | `~/.config/rmandelbulb3d/` (or `$XDG_CONFIG_HOME/rmandelbulb3d/`) | `%APPDATA%\rmandelbulb3d\` |
 | Preferences | `prefs.json` in the configuration folder | same |
 | Saved palettes | `palettes.json` in the configuration folder | same |
-| Your formulas | `formulas/` in the configuration folder | same |
+| Your formulas (`*.mbf`) and imported Mandelbulb3D formulas (`*.m3f`) | `formulas/` in the configuration folder | same |
 | Cache of baked 3D models | `~/.cache/rmandelbulb/models/` | `%LOCALAPPDATA%\rmandelbulb\models\` |
 
 On macOS the model cache is `~/Library/Caches/rmandelbulb/models/`. It holds one file per model
@@ -135,7 +135,7 @@ shader, which takes 10–20 seconds. Zooms beyond about 1e11 need the CPU render
 Not every Mandelbulb3D formula is translated: formulas that use random numbers and a few others
 are missing. The scene opens without those slots and the
 **Notes** tab lists what could not be converted. If you have the formula's `.m3f` file, try
-**Preferences › Formulas › Import .m3f…**. See chapter "Mandelbulb3D import".
+**File › Import Mandelbulb3D formulas**. See chapter "Mandelbulb3D import".
 
 **A formula, color map or background image says "not found".**
 Formulas and images that use Mandelbulb3D map numbers need the `M3Maps` folder: set it in

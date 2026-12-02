@@ -56,10 +56,18 @@ to the list, unless the list already has the same code.
 ## Importing Mandelbulb3D formulas
 
 Mandelbulb3D stores its formulas as `.m3f` files: machine code, or Pascal source for the "JIT"
-formulas. More than 470 of them come translated with RMandelbulb3D. To add others, use **Import
-.m3f…** in **Edit › Preferences… › Formulas** and choose a folder. RMandelbulb3D translates every
-`.m3f` file of the folder and reports how many it added and how many could not be translated.
-The added formulas are available for this session; scenes that use them carry their code along.
+formulas. More than 470 of them come translated with RMandelbulb3D. To add others (formulas you
+collected or wrote yourself), use **File › Import Mandelbulb3D formulas › Files…** to choose one
+or more files, or **› Folder…** to import every `.m3f` file of a folder. The same two buttons are
+in **Edit › Preferences… › Formulas**.
+
+RMandelbulb3D translates the files and puts the formulas into their own category, **Imported**,
+in the formula list. It copies the files into your formula folder (`formulas/` in the
+configuration folder), so they are there again at the next start; you can also copy `.m3f`
+files into that folder yourself. Files named like a formula that is built in already are
+skipped, the built-in version stays. A message tells how many formulas were imported, how many
+were skipped and which files could not be translated, and why. Scenes that use imported
+formulas carry their code along, so they open on other computers too.
 
 ## The formula language
 

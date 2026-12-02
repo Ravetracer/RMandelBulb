@@ -29,6 +29,8 @@ enum Action {
     ExportAnimation,
     ExportMesh,
     ExportVoxels,
+    ImportFormulaFiles,
+    ImportFormulaFolder,
     NetRender,
     Queue,
     Render,
@@ -126,6 +128,32 @@ impl App {
         self.status = Some((msg.into(), Instant::now(), true));
     }
 
+    /// Imports Mandelbulb3D formula files into the category "Imported" and keeps copies in the
+    /// user formula folder (loaded at every start); reports what happened.
+    fn import_formulas(&mut self, files: &[PathBuf]) {
+        let r = rmb_core::formula::import_m3f(files, &crate::prefs::user_formula_dir());
+        let mut parts = Vec::new();
+        if !r.added.is_empty() {
+            let n = r.added.len();
+            parts.push(format!("{n} Mandelbulb3D formula{} imported into the category \"{}\"", if n == 1 { "" } else { "s" }, rmb_core::formula::IMPORTED_CATEGORY));
+        }
+        if !r.builtin.is_empty() {
+            let n = r.builtin.len();
+            parts.push(format!("{n} skipped (built in already{})", if n <= 3 { format!(": {}", r.builtin.join(", ")) } else { String::new() }));
+        }
+        if !r.failed.is_empty() {
+            let list: Vec<String> = r.failed.iter().take(3).map(|(p, e)| format!("{} ({e})", p.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default())).collect();
+            let more = if r.failed.len() > 3 { format!(" and {} more", r.failed.len() - 3) } else { String::new() };
+            parts.push(format!("{} not imported: {}{more}", r.failed.len(), list.join(", ")));
+        }
+        let msg = if parts.is_empty() { "Nothing imported".to_string() } else { parts.join("; ") };
+        if r.added.is_empty() {
+            self.notify_err(msg);
+        } else {
+            self.notify(msg);
+        }
+    }
+
     fn save_prefs(&mut self) {
         crate::prefs::set_dialog_dirs(&self.prefs);
         if let Err(e) = self.prefs.save() {
@@ -219,6 +247,21 @@ impl App {
             Action::ExportAnimation => self.export.open_animation(&self.doc.scene, self.doc.path.as_ref()),
             Action::ExportMesh => self.mesh.open_for(&self.doc.scene, self.doc.path.as_ref(), false),
             Action::ExportVoxels => self.mesh.open_for(&self.doc.scene, self.doc.path.as_ref(), true),
+            Action::ImportFormulaFiles => {
+                if let Some(files) = rfd::FileDialog::new().set_title("Mandelbulb3D formulas to import").add_filter("Mandelbulb3D formulas", &["m3f", "M3F"]).pick_files() {
+                    self.import_formulas(&files);
+                }
+            }
+            Action::ImportFormulaFolder => {
+                if let Some(folder) = rfd::FileDialog::new().set_title("Folder with Mandelbulb3D formulas (*.m3f)").pick_folder() {
+                    let files = rmb_core::formula::m3f_files_in(&folder);
+                    if files.is_empty() {
+                        self.notify_err(format!("No Mandelbulb3D formulas (*.m3f) in {}", folder.display()));
+                    } else {
+                        self.import_formulas(&files);
+                    }
+                }
+            }
             Action::NetRender => self.net.open_for(&self.doc.scene, self.doc.path.as_ref()),
             Action::Queue => self.queue.open = true,
             Action::Undo => self.doc.undo(),
@@ -370,6 +413,17 @@ impl App {
                     action = Some(Action::NetRender);
                     ui.close();
                 }
+                ui.separator();
+                ui.menu_button("Import Mandelbulb3D formulas", |ui| {
+                    if ui.button("Files…").on_hover_text("Choose one or more Mandelbulb3D formula files (*.m3f, also JIT formulas). Those that translate go into the formula category \"Imported\" and are kept for the next starts").clicked() {
+                        action = Some(Action::ImportFormulaFiles);
+                        ui.close();
+                    }
+                    if ui.button("Folder…").on_hover_text("Import all Mandelbulb3D formula files (*.m3f) of a folder, e.g. M3Formulas of a Mandelbulb3D installation; formulas that are built in already are skipped").clicked() {
+                        action = Some(Action::ImportFormulaFolder);
+                        ui.close();
+                    }
+                });
                 ui.separator();
                 if item(ui, "Quit", "Ctrl+Q").clicked() {
                     action = Some(Action::Quit);
@@ -553,7 +607,7 @@ impl App {
         }
         let mut open = true;
         let before = self.prefs.clone();
-        let mut m3f_result = None;
+        let mut import = None;
         egui::Window::new("Preferences").open(&mut open).resizable(false).collapsible(false).default_width(400.0).show(ctx, |ui| {
             let d = Prefs::default();
             let p = &mut self.prefs;
@@ -649,7 +703,11 @@ impl App {
             }
             if widgets::section(ui, "Formulas", false).open {
                 let dir = crate::prefs::user_formula_dir();
-                ui.label(RichText::new(format!("Your formulas (*.mbf) are loaded from {} at start.", dir.display())).size(theme::fs(11.5)).color(theme::TEXT_MUTED));
+                ui.label(
+                    RichText::new(format!("Your formulas (*.mbf) and imported Mandelbulb3D formulas (*.m3f, category \"{}\") are loaded from {} at start.", rmb_core::formula::IMPORTED_CATEGORY, dir.display()))
+                        .size(theme::fs(11.5))
+                        .color(theme::TEXT_MUTED),
+                );
                 ui.horizontal(|ui| {
                     if ui.button("Open folder").on_hover_text("Creates the folder if needed").clicked() {
                         let _ = std::fs::create_dir_all(&dir);
@@ -661,11 +719,14 @@ impl App {
                             rmb_core::formula::load_user_formulas(d);
                         }
                     }
-                    if ui.button("Import .m3f…").on_hover_text("Translate the Mandelbulb3D formula files (*.m3f, also JIT formulas) of a folder and add those that translate to the library for this session; save scenes to keep them").clicked()
-                        && let Some(folder) = rfd::FileDialog::new().set_title("Folder with Mandelbulb3D formulas (*.m3f)").pick_folder()
-                    {
-                        let (ok, failed) = rmb_core::formula::load_m3f_formulas(&folder);
-                        m3f_result = Some(format!("Mandelbulb3D formulas from {}: {ok} added, {failed} could not be translated", folder.display()));
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Import Mandelbulb3D formulas:");
+                    if ui.button("Files…").on_hover_text("Choose one or more Mandelbulb3D formula files (*.m3f, also JIT formulas). Those that translate go into the formula category \"Imported\" and are copied into the folder above").clicked() {
+                        import = Some(Action::ImportFormulaFiles);
+                    }
+                    if ui.button("Folder…").on_hover_text("Import all Mandelbulb3D formula files (*.m3f) of a folder, e.g. M3Formulas of a Mandelbulb3D installation; formulas that are built in already are skipped").clicked() {
+                        import = Some(Action::ImportFormulaFolder);
                     }
                 });
             }
@@ -713,8 +774,8 @@ impl App {
             ui.label(RichText::new("Changes are saved right away.").size(theme::fs(11.0)).color(theme::TEXT_MUTED));
             });
         });
-        if let Some(msg) = m3f_result {
-            self.notify(msg);
+        if let Some(a) = import {
+            self.run(a, ctx);
         }
         if self.prefs != before {
             if self.prefs.font_percent != before.font_percent {

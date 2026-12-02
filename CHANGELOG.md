@@ -12,6 +12,11 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- **File › Import Mandelbulb3D formulas › Files… / Folder…** (also in Preferences › Formulas)
+  imports single `.m3f` files or a whole folder. The formulas go into their own category
+  **Imported** and are kept in the formula folder, so they load at every start; `.m3f` files
+  copied into that folder load too. Formulas that are built in already are skipped.
+
 ## [1.7.4] - 2026-12-02
 
 - With an interface scale other than 100 % the app ran out of GPU memory at start again

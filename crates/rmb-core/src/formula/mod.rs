@@ -94,8 +94,13 @@ impl Library {
         self.by_name.insert(name, idx);
     }
 
-    /// Loads user formula files (`*.mbf`) from a folder; they may replace built-ins.
+    /// Loads user formula files from a folder: Mandelbulb3D formulas (`*.m3f`, category
+    /// [`IMPORTED_CATEGORY`], skipped where a built-in has the name) first, then formula files
+    /// (`*.mbf`), which may replace built-ins.
     pub fn load_dir(&mut self, dir: &std::path::Path) {
+        for (p, e) in self.load_m3f_files(&m3f_files_in(dir)).failed {
+            self.errors.push(format!("{}: {e}", p.display()));
+        }
         let Ok(rd) = std::fs::read_dir(dir) else { return };
         let mut paths: Vec<_> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "mbf")).collect();
         paths.sort();
@@ -107,23 +112,28 @@ impl Library {
         }
     }
 
-    /// Translates Mandelbulb3D formula files (`*.m3f`) of a folder and adds those that
-    /// translate. Returns (translated, failed).
-    pub fn load_m3f_dir(&mut self, dir: &std::path::Path) -> (usize, usize) {
-        let Ok(rd) = std::fs::read_dir(dir) else { return (0, 0) };
-        let mut paths: Vec<_> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("m3f"))).collect();
-        paths.sort();
-        let (mut ok, mut failed) = (0, 0);
+    /// Translates Mandelbulb3D formula files and adds those that translate, in the category
+    /// [`IMPORTED_CATEGORY`]. Files named like a built-in formula (or one of its Mandelbulb3D
+    /// aliases) are skipped: the built-in translation stays.
+    pub fn load_m3f_files(&mut self, paths: &[std::path::PathBuf]) -> M3fImport {
+        let mut out = M3fImport::default();
         for p in paths {
-            match m3f::translate_file(&p).and_then(|t| lang::parse_library_texts(&t.source).map_err(|e| e.to_string())) {
+            let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            if self.find_alias(&stem).is_some_and(|f| f.builtin) {
+                out.builtin.push(stem);
+                continue;
+            }
+            let defs = m3f::translate_file(p).and_then(|t| lang::parse_library_texts(&m3f::with_category(&t.source, IMPORTED_CATEGORY)).map_err(|e| e.to_string()));
+            match defs {
                 Ok(defs) => {
-                    ok += 1;
+                    let name = defs.first().map_or(stem, |(d, _)| d.name.clone());
                     defs.into_iter().for_each(|(d, t)| self.add(d, &p.display().to_string(), t, false));
+                    out.added.push((p.clone(), name));
                 }
-                Err(_) => failed += 1,
+                Err(e) => out.failed.push((p.clone(), e)),
             }
         }
-        (ok, failed)
+        out
     }
 
     /// Adds (or replaces) the formulas of a source text; returns their names.
@@ -189,9 +199,53 @@ pub fn load_user_formulas(dir: &std::path::Path) {
     change(|lib| lib.load_dir(dir));
 }
 
-/// Adds the translatable Mandelbulb3D formulas (`*.m3f`) of `dir`; returns (translated, failed).
-pub fn load_m3f_formulas(dir: &std::path::Path) -> (usize, usize) {
-    change(|lib| lib.load_m3f_dir(dir))
+/// Category of the Mandelbulb3D formulas the user imported.
+pub const IMPORTED_CATEGORY: &str = "Imported";
+
+/// What an import of Mandelbulb3D formula files did.
+#[derive(Debug, Default)]
+pub struct M3fImport {
+    /// Files that translated, with the name of the formula they added.
+    pub added: Vec<(std::path::PathBuf, String)>,
+    /// Names of files that were skipped because a built-in formula has that name.
+    pub builtin: Vec<String>,
+    /// Files that could not be translated or copied, with the reason.
+    pub failed: Vec<(std::path::PathBuf, String)>,
+}
+
+/// The Mandelbulb3D formula files (`*.m3f`, any case) directly in `dir`, sorted.
+pub fn m3f_files_in(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut paths: Vec<_> = rd.flatten().map(|e| e.path()).filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("m3f"))).collect();
+    paths.sort();
+    paths
+}
+
+/// Imports Mandelbulb3D formula files: those that translate are added to the library in the
+/// category [`IMPORTED_CATEGORY`] and copied into `keep` (the user formula folder), so they are
+/// loaded again at every start.
+pub fn import_m3f(paths: &[std::path::PathBuf], keep: &std::path::Path) -> M3fImport {
+    let mut out = change(|lib| lib.load_m3f_files(paths));
+    if out.added.is_empty() {
+        return out;
+    }
+    if let Err(e) = std::fs::create_dir_all(keep) {
+        let reason = format!("cannot create {}: {e}", keep.display());
+        out.failed.extend(out.added.drain(..).map(|(p, _)| (p, reason.clone())));
+        return out;
+    }
+    let mut kept = Vec::new();
+    for (p, name) in std::mem::take(&mut out.added) {
+        let Some(file) = p.file_name() else { continue };
+        let dest = keep.join(file);
+        let same = std::fs::canonicalize(&p).ok().is_some_and(|a| std::fs::canonicalize(&dest).ok() == Some(a));
+        match if same { Ok(0) } else { std::fs::copy(&p, &dest) } {
+            Ok(_) => kept.push((p, name)),
+            Err(e) => out.failed.push((p, format!("cannot copy to {}: {e}", dest.display()))),
+        }
+    }
+    out.added = kept;
+    out
 }
 
 /// Looks a formula up in the global library (name or alias).
@@ -254,6 +308,40 @@ mod tests {
         assert!(loaded.formulas.is_empty(), "registered and emptied");
         assert!(find("Test Embedded").is_some_and(|f| f.text.contains("cx * 3")));
         assert_ne!(sig1, crate::Program::for_scene(&scene).signature());
+    }
+
+    #[test]
+    fn imported_m3f_formulas_get_their_own_category_and_are_kept() {
+        let base = std::env::temp_dir().join(format!("rmb-m3f-import-{}", std::process::id()));
+        let (src, keep) = (base.join("src"), base.join("keep"));
+        std::fs::create_dir_all(&src).expect("temp dir");
+        let jit = "[OPTIONS]\n.DEScale = 1\n.SIPow = 2\n.Version = 9\n.Double Scale = 2\n[SOURCE]\nprocedure TestScale(var x, y, z, w: Double; PIteration3D: TPIteration3D);\nbegin\n  x := x * Scale;\n  y := y * Scale;\n  z := z * Scale;\nend;\n[END]\n\nTest formula\n";
+        std::fs::write(src.join("TestImportScale.M3F"), jit).expect("write");
+        // A file named like a built-in Mandelbulb3D formula is skipped; garbage fails.
+        let builtin = library().all().iter().find(|f| f.builtin && f.def.category.starts_with("MB3D")).and_then(|f| f.def.aliases.first().map(|a| a.name.clone())).expect("a built-in MB3D formula");
+        std::fs::write(src.join(format!("{builtin}.m3f")), jit).expect("write");
+        std::fs::write(src.join("Broken.m3f"), "not a formula").expect("write");
+        std::fs::write(src.join("notes.txt"), "ignored").expect("write");
+
+        let files = m3f_files_in(&src);
+        assert_eq!(files.len(), 3, "only .m3f files, any case");
+        let r = import_m3f(&files, &keep);
+        assert_eq!(r.added.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>(), ["TestImportScale"]);
+        assert_eq!(r.builtin, [builtin]);
+        assert_eq!(r.failed.len(), 1);
+        let f = find("TestImportScale").expect("added");
+        assert_eq!(f.def.category, IMPORTED_CATEGORY);
+        assert!(!f.builtin && f.text.contains(&format!("category \"{IMPORTED_CATEGORY}\"")));
+        assert!(keep.join("TestImportScale.M3F").is_file(), "kept for the next start");
+        assert!(!keep.join("Broken.m3f").exists());
+
+        // At start the formula folder is read again; importing from it does not copy onto itself.
+        let mut lib = Library::builtin();
+        lib.load_dir(&keep);
+        assert!(lib.get("TestImportScale").is_some_and(|f| f.def.category == IMPORTED_CATEGORY));
+        assert!(lib.errors.is_empty(), "{:?}", lib.errors);
+        assert_eq!(import_m3f(&m3f_files_in(&keep), &keep).added.len(), 1);
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

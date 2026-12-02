@@ -571,6 +571,21 @@ pub fn translate(m: &M3f) -> Result<Translated, String> {
     Ok(Translated { source: s })
 }
 
+/// The translated source with its category replaced.
+pub fn with_category(source: &str, category: &str) -> String {
+    let mut done = false;
+    let mut out = String::with_capacity(source.len());
+    for line in source.split_inclusive('\n') {
+        if !done && line.trim_start().starts_with("category \"") {
+            out.push_str(&format!("    category \"{}\"\n", category.replace('"', "'")));
+            done = true;
+        } else {
+            out.push_str(line);
+        }
+    }
+    out
+}
+
 fn num(v: f64) -> String {
     crate::formula::wgsl::lit(if v.is_finite() { v } else { 0.0 })
 }
