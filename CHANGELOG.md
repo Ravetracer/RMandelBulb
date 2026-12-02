@@ -22,6 +22,13 @@ and the release workflow uses it as the release notes.
   Video V1 and V2, with the stereo layout), so video sites and VR headsets play them as VR
   video. Export window: **VR metadata** (on by default for panoramas, can also mark flat
   side-by-side / over-under movies as 3D); `rmb-cli animate --vr-metadata / --no-vr-metadata`.
+- Mesh and voxel exports skip empty space: only the blocks of 16³ grid points near the surface
+  or inside are sampled, with the same result (it falls back to computing every sample when
+  a formula's distance estimates are too large). Grids up to 2048 per side in the export
+  window (4096 on the command line); **Skip empty space**, `--dense`. The window and the CLI
+  show an estimate of the sampled share, size, memory and time before the export.
+- MagicaVoxel exports larger than 256³ become several 256³ models in one `.vox` scene (up to
+  2048 per side, shared palette).
 
 ## [1.9.0] - 2026-12-02
 

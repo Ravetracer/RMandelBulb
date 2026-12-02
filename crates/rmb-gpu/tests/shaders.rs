@@ -1523,7 +1523,7 @@ fn mesh_export_rects_and_sparse_sampling_match_on_the_gpu() {
         return;
     };
     let scene = Scene::default();
-    let s = MeshSettings { min: v3(-3.0, -3.0, -3.0), max: v3(3.0, 3.0, 3.0), resolution: 96, ..MeshSettings::default() };
+    let s = MeshSettings { min: v3(-3.0, -3.0, -3.0), max: v3(3.0, 3.0, 3.0), resolution: 128, ..MeshSettings::default() };
     let grid = Grid::new(&s);
     let mut gpu = rmb_gpu::GridField::new(ctx, &scene, grid).expect("grid shader");
     let [nx, ny, nz] = grid.n;
