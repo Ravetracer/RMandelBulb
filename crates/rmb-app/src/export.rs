@@ -12,6 +12,7 @@ use std::time::Instant;
 use egui::RichText;
 use rmb_core::Scene;
 use rmb_core::animation::{Animation, AnimationPlan};
+use rmb_core::video::spherical::Spherical;
 use rmb_core::video::{VideoFormat, VideoSink};
 use rmb_gpu::GpuContext;
 
@@ -55,6 +56,8 @@ pub struct Export {
     format: VideoFormat,
     from: usize,
     to: usize,
+    /// Spherical (VR) metadata in MP4 / MOV movies; None: as the projection asks (panoramas).
+    vr_metadata: Option<bool>,
     /// Frame count of the last animation seen (rebuilt when it changes).
     frames: Option<(Animation, Result<usize, String>)>,
     /// Folder of the scene file (relative sound paths).
@@ -83,6 +86,7 @@ impl Export {
             format: VideoFormat::Mp4,
             from: 0,
             to: usize::MAX,
+            vr_metadata: None,
             frames: None,
             doc_dir: None,
             job: None,
@@ -191,7 +195,7 @@ impl Export {
             });
             ui.add_space(6.0);
             match (self.mode, &anim) {
-                (Mode::Animation, Some(a)) => self.animation_settings(ui, a, &program),
+                (Mode::Animation, Some(a)) => self.animation_settings(ui, a, &scene.view, &program),
                 _ => self.image_settings(ui),
             }
             ui.add_space(6.0);
@@ -322,7 +326,7 @@ impl Export {
         });
     }
 
-    fn animation_settings(&mut self, ui: &mut egui::Ui, anim: &Animation, program: &Path) {
+    fn animation_settings(&mut self, ui: &mut egui::Ui, anim: &Animation, view: &rmb_core::scene::View, program: &Path) {
         let count = self.frame_count(anim);
         let has_ffmpeg = rmb_core::video::ffmpeg_available(program);
         widgets::grid(ui, "export-anim", |ui| {
@@ -338,6 +342,15 @@ impl Export {
                 && let Some(p) = &self.movie_path
             {
                 self.movie_path = Some(movie_path(p, self.format));
+            }
+            // Only where the view could use it: panoramas and stereo pairs.
+            let vr_view = Spherical::for_view(view).is_ok() || Spherical::default_on(view);
+            if self.format.has_spherical() && vr_view {
+                let mut on = self.vr_metadata.unwrap_or_else(|| Spherical::default_on(view));
+                let tip = "Writes spherical video metadata (Spherical Video V1 and V2) into the movie: the projection (360° or 180° equirectangular) and the stereo layout (side by side, over-under), so video sites and VR headsets play it as VR or 3D video. On by default for panoramas. Render queue and network jobs follow that default";
+                if widgets::checkbox(ui, "VR metadata", tip, &mut on).changed() {
+                    self.vr_metadata = Some(on);
+                }
             }
             match &count {
                 Ok(n) => {
@@ -376,6 +389,14 @@ impl Export {
                 (format!("Sound: {name} from {:.2} s", a.start_s), theme::TEXT_MUTED)
             };
             ui.label(RichText::new(text).size(theme::fs(11.5)).color(color)).on_hover_text("The animation's sound track (Animation panel › Movie)");
+        }
+        if self.format.has_spherical() {
+            let (meta, note) = Spherical::for_movie(view, self.vr_metadata);
+            if let Some(m) = meta {
+                ui.label(RichText::new(format!("VR metadata: {}", m.describe())).size(theme::fs(11.5)).color(theme::TEXT_MUTED)).on_hover_text("What the movie will tell players about its picture");
+            } else if let Some(n) = note {
+                ui.label(RichText::new(n).size(theme::fs(11.5)).color(theme::WARN)).on_hover_text("Projection and stereo: Camera › Projection");
+            }
         }
         if !has_ffmpeg {
             ui.label(RichText::new("ffmpeg not found: only PNG images (set it in Preferences › Movies)").size(theme::fs(11.5)).color(theme::WARN));
@@ -481,6 +502,7 @@ impl Export {
         let (tx, rx) = mpsc::channel();
         let (w, h, n, from, to, format) = (self.width, self.height, self.samples, self.from, self.to, self.format);
         let audio = anim.audio_track(from, self.doc_dir.as_deref());
+        let (vr_meta, vr_note) = if format.needs_ffmpeg() { Spherical::for_movie(&scene.view, self.vr_metadata) } else { (None, None) };
         let anim = anim.clone();
         let doc_dir = self.doc_dir.clone();
         let size = (scene.width, scene.height);
@@ -491,6 +513,7 @@ impl Export {
                 anim.ensure_audio_levels(doc_dir.as_deref(), &ffmpeg)?;
                 let plan = AnimationPlan::new(&anim)?;
                 let mut sink = VideoSink::new(&path, format, w, h, plan.fps(), &ffmpeg, audio.as_ref())?;
+                sink.set_spherical(vr_meta);
                 let frame_scene = |t: f64| {
                     let mut s = plan.scene_at_time(t);
                     (s.width, s.height) = size;
@@ -503,8 +526,8 @@ impl Export {
                     }
                     sink.write(f - from, frame)
                 })?;
-                sink.finish()?;
-                Ok((path.clone(), format!(", {} frames", to + 1 - from)))
+                let vr = sink.finish()?.or(vr_note).map(|n| format!(", {n}")).unwrap_or_default();
+                Ok((path.clone(), format!(", {} frames{vr}", to + 1 - from)))
             };
             let _ = tx.send(run());
         });

@@ -40,7 +40,7 @@ Open work and wished features: `TODO.md`.
 
 | Path | Content |
 |------|---------|
-| `crates/rmb-core` | `mesh_export.rs` (mesh export: grid, surface nets, PLY/OBJ/STL), `compose.rs` (scene composition: objects, primitives, boolean ops, transforms; mirrored in march.wgsl), `mesh.rs` (3D model import and distance grid bake), `texture.rs` (texture layers), `palette.rs` (palette generator and edits), `flare.rs` (lens flares: model, presets, screen-space layer added before post processing), `animation.rs` (keyframes, camera path, timing, cameraman smoothing, flight → keyframes), `video.rs` (PNG sequences, movies through ffmpeg), `scene.rs` (model), `formula/` (language `lang.rs`, `cpu.rs` closure compiler, `jit.rs` Cranelift JIT of it, `wgsl.rs` emitter, `lib/*.mbf` built-ins, `m3f/` MB3D machine-code translator, `lib/mb3d.mbf` its generated output), `fractal.rs` (hybrid `Program`, CPU evaluator), `render/` (`cpu.rs` reference renderer, `mod.rs` frame setup and post processing), `io/` (`.rmb` JSON, `m3p.rs` MB3D import, PNG with scene) |
+| `crates/rmb-core` | `mesh_export.rs` (mesh export: grid, surface nets, PLY/OBJ/STL), `compose.rs` (scene composition: objects, primitives, boolean ops, transforms; mirrored in march.wgsl), `mesh.rs` (3D model import and distance grid bake), `texture.rs` (texture layers), `palette.rs` (palette generator and edits), `flare.rs` (lens flares: model, presets, screen-space layer added before post processing), `animation.rs` (keyframes, camera path, timing, cameraman smoothing, flight → keyframes), `video.rs` (PNG sequences, movies through ffmpeg; `video/spherical.rs` VR metadata), `scene.rs` (model), `formula/` (language `lang.rs`, `cpu.rs` closure compiler, `jit.rs` Cranelift JIT of it, `wgsl.rs` emitter, `lib/*.mbf` built-ins, `m3f/` MB3D machine-code translator, `lib/mb3d.mbf` its generated output), `fractal.rs` (hybrid `Program`, CPU evaluator), `render/` (`cpu.rs` reference renderer, `mod.rs` frame setup and post processing), `io/` (`.rmb` JSON, `m3p.rs` MB3D import, PNG with scene) |
 | `crates/rmb-gpu` | `march.wgsl` (kernel, mirrors `render/cpu.rs`), `codegen.rs` (hybrid `iterate` function), `display.wgsl` (post), `renderer.rs` (progressive bands, async shader compile) |
 | `crates/rmb-app` | egui app: `app.rs`, `viewport.rs` (preview and navigation), `formulas_panel.rs` (scene list, object editors), `inspector.rs`, `layers.rs` (texture layer editor), `palette_editor.rs` (gradient editor: stops on the strip, generator, tools, saved palettes in `palettes.json`), `export.rs` (image and animation export), `render_view.rs` (test render window: `render_progressive`, keeps the raw image and develops it again when the post processing changes), `timeline.rs` (animation panel: keyframes, recording, playback), `gizmos.rs` (light gizmos; object gizmos: move, rotate rings, scale/stretch handles), `doc.rs` (undo), `prefs.rs`, `theme.rs` (from RWildFire) |
 | `crates/rmb-cli` | Command line (`net.rs`: network render commands) |
@@ -257,11 +257,27 @@ cargo clippy -j 8 --workspace --all-targets
   (`Shader::sample_aux` → `sample_eye`; GPU `sample_image` loops over `sample_pixel` with one
   call site) and mix them (`ViewFrame::anaglyph`). GPU: uniforms `view`, `view2`,
   `eye_screen`, `view_dir` in march.wgsl. Pixel angle per projection in `Frame::new`.
-- Screen-space overlays (gizmos, guides, path overlay) assume the plain perspective; they are
-  skipped unless `View::is_plain()`. Lens flares (`flare::layer`) work in perspective stereo:
+- Screen-space overlays (gizmos, guides, export box, path overlay) go through
+  `ViewFrame::project` (world point → eye screen, the exact inverse of `ray`; test
+  `project_inverts_the_view_rays`; panorama eyes by fixed-point iteration, as the eye turns
+  with the screen point) and `ViewFrame::eye_parts` (eye sub-images; anaglyphs: one, eye 0).
+  App: `gizmos::Proj::views` (one `Proj` per eye, clipped to its rect), `Proj::runs` / `line`
+  (perspective: straight, clipped at the eye's near plane; else sampled by angle, broken at
+  `None` and at jumps > `JUMP` of the eye image = panorama seam), handles filtered to their
+  eye's rect, drags in the eye where they started (`Viewport::gizmo_origin`; non-perspective
+  drags solve a numeric screen Jacobian). Lens flares (`flare::layer`) work in perspective stereo:
   one `mono_layer` per eye (camera moved by half the eye distance), placed into the eye's
   half or mixed like the anaglyph. `cpu::pick` / `pick_object` take
   the projection into account; `cpu::pick_center` marches along the camera's forward axis.
+- VR video metadata: `video::spherical` (`Spherical::for_view` / `for_movie`, `inject`,
+  `read`). `VideoSink::set_spherical` → `finish` rewrites the MP4/MOV: parses `moov` (containers
+  moov/trak/mdia/minf/stbl, `stsd` entries raw, the video entry split after its 78 bytes),
+  replaces `st3d` + `sv3d` (svhd, proj > prhd + equi; 180°: left/right bounds 0x40000000) in the
+  video sample entry and the V1 `uuid` XML in the video `trak`, then shifts every `stco`/`co64`
+  offset after the old `moov` by its size change (stco → co64 on overflow) and copies the rest
+  through a temp file. Default on for panoramas (export toggle `Export::vr_metadata`, CLI
+  `--vr-metadata` / `--no-vr-metadata`; queue and network jobs use the default). Tests build
+  tiny MP4s and, with ffmpeg, check ffprobe's side data for H.264 (moov first), H.265, ProRes.
 
 ## Mesh export
 

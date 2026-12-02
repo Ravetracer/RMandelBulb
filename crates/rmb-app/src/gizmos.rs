@@ -14,7 +14,8 @@
 //!   with the center for the uniform scale.
 
 use egui::{Color32, Painter, Pos2, Rect, Stroke, Vec2, pos2, vec2};
-use rmb_core::scene::{Camera, LightKind, Scene};
+use rmb_core::render::ViewFrame;
+use rmb_core::scene::{Camera, LightKind, Projection, Scene};
 use rmb_core::{V3, v3};
 
 use crate::theme;
@@ -91,73 +92,197 @@ pub const AXES: [(V3, Color32, &str); 3] = [
 /// Length of the move arrows in pixels.
 const ARROW_PX: f64 = 70.0;
 
-/// Projection of the view (camera and image rectangle).
+/// Projection of the view for one eye: camera, projection and stereo of the scene
+/// (`ViewFrame::project`, the inverse of the renderers' rays) and the eye's part of the view.
+/// Without stereo and for anaglyphs there is one, for the camera itself.
+#[derive(Clone)]
 pub struct Proj {
     cam: Camera,
-    t: f64,
+    view: ViewFrame,
+    /// -1 left, 1 right, 0 the camera itself.
+    eye: f64,
+    /// Width / height of the eye's image.
     aspect: f64,
-    rect: Rect,
+    t: f64,
+    /// The eye's part of the view.
+    pub rect: Rect,
 }
 
+/// Screen distance (in eye images) above which neighbor points of a curve are not joined: the
+/// seam of a panorama, the far side of a fisheye.
+const JUMP: f32 = 0.35;
+
 impl Proj {
-    pub fn new(cam: &Camera, aspect: f64, rect: Rect) -> Proj {
-        Proj { cam: cam.clone(), t: cam.tan_half_fov(), aspect, rect }
+    /// One projection per eye image of `scene` shown in `rect`.
+    pub fn views(scene: &Scene, rect: Rect) -> Vec<Proj> {
+        let view = ViewFrame::new(scene);
+        let aspect = view.eye_aspect(scene.aspect());
+        let cam = &scene.camera;
+        view.eye_parts()
+            .into_iter()
+            .map(|(eye, [l, t, r, b])| {
+                let x = |f: f64| rect.left() + rect.width() * f as f32;
+                let y = |f: f64| rect.top() + rect.height() * f as f32;
+                Proj { cam: cam.clone(), view, eye, aspect, t: cam.tan_half_fov(), rect: Rect::from_min_max(pos2(x(l), y(t)), pos2(x(r), y(b))) }
+            })
+            .collect()
+    }
+
+    /// The projection whose eye image holds `p` (the first one if none).
+    pub fn at(projs: &[Proj], p: Pos2) -> Option<&Proj> {
+        projs.iter().find(|q| q.rect.contains(p)).or(projs.first())
+    }
+
+    /// Straight lines stay straight (perspective, also per eye).
+    fn linear(&self) -> bool {
+        self.view.projection == Projection::Perspective
+    }
+
+    /// Where the eye's rays start.
+    fn origin(&self) -> V3 {
+        self.cam.position + self.cam.right * (self.eye * self.view.half_eye)
     }
 
     fn depth(&self, p: V3) -> f64 {
-        (p - self.cam.position).dot(self.cam.forward)
+        (p - self.origin()).dot(self.cam.forward)
+    }
+
+    fn pos(&self, sx: f64, sy: f64) -> Pos2 {
+        pos2(self.rect.center().x + sx as f32 * self.rect.width() * 0.5, self.rect.center().y - sy as f32 * self.rect.height() * 0.5)
     }
 
     pub fn screen(&self, p: V3) -> Option<Pos2> {
-        let d = p - self.cam.position;
-        let z = d.dot(self.cam.forward);
-        if z <= 1e-9 {
-            return None;
+        let (sx, sy) = self.view.project(&self.cam, p, self.aspect, self.eye)?;
+        (sx.abs() < 50.0 && sy.abs() < 50.0).then(|| self.pos(sx, sy))
+    }
+
+    /// Two directions across the view ray to `p` (screen right and up near the image center).
+    fn across(&self, p: V3) -> (V3, V3) {
+        let d = (p - self.origin()).normalize();
+        let mut up = self.cam.up - d * d.dot(self.cam.up);
+        if up.length() < 1e-6 {
+            up = self.cam.forward - d * d.dot(self.cam.forward);
         }
-        let sx = d.dot(self.cam.right) / (z * self.t * self.aspect);
-        let sy = d.dot(self.cam.up) / (z * self.t);
-        (sx.abs() < 50.0 && sy.abs() < 50.0).then(|| pos2(self.rect.center().x + sx as f32 * self.rect.width() * 0.5, self.rect.center().y - sy as f32 * self.rect.height() * 0.5))
+        let up = up.normalize();
+        (d.cross(up).normalize(), up)
+    }
+
+    /// Screen offsets (pixels) of a small move from `p` along `a` and `b` (`eps` world units).
+    fn jacobian(&self, p: V3, a: V3, b: V3, eps: f64) -> Option<(Vec2, Vec2)> {
+        let s0 = self.screen(p)?;
+        let (sa, sb) = (self.screen(p + a * eps)? - s0, self.screen(p + b * eps)? - s0);
+        let limit = self.rect.width().max(self.rect.height()) * JUMP;
+        (sa.length() < limit && sb.length() < limit).then_some((sa, sb))
     }
 
     /// World length of one pixel at `p`.
     fn world_per_px(&self, p: V3) -> f64 {
-        2.0 * self.depth(p).max(1e-9) * self.t / self.rect.height() as f64
+        let flat = 2.0 * self.depth(p).max(1e-9) * self.t / self.rect.height() as f64;
+        if self.linear() {
+            return flat;
+        }
+        let dist = (p - self.origin()).length().max(1e-12);
+        let eps = dist * 1e-3;
+        let (_, up) = self.across(p);
+        match self.screen(p).zip(self.screen(p + up * eps)) {
+            Some((a, b)) if (b - a).length() > 1e-6 && (b - a).length() < self.rect.height() * JUMP => eps / (b - a).length() as f64,
+            _ => 2.0 * dist * self.t / self.rect.height() as f64,
+        }
     }
 
-    /// A world segment on screen, clipped where it passes behind the camera.
-    pub fn segment(&self, a: V3, b: V3) -> Option<(Pos2, Pos2)> {
-        let near = 1e-4 * (self.cam.position.length() + 1.0);
-        let (za, zb) = (self.depth(a), self.depth(b));
-        if za < near && zb < near {
-            return None;
+    /// A world segment on screen as runs of points: straight in the perspective (clipped where
+    /// it passes behind the eye), else sampled densely enough for the curve, broken where it
+    /// leaves the projection or jumps (a panorama's seam).
+    pub fn runs(&self, a: V3, b: V3) -> Vec<Vec<Pos2>> {
+        if self.linear() {
+            let near = 1e-4 * (self.cam.position.length() + 1.0);
+            let (za, zb) = (self.depth(a), self.depth(b));
+            if za < near && zb < near {
+                return Vec::new();
+            }
+            let (a, b) = if za < near {
+                (a + (b - a) * ((near - za) / (zb - za)), b)
+            } else if zb < near {
+                (a, a + (b - a) * ((near - za) / (zb - za)))
+            } else {
+                (a, b)
+            };
+            return match (self.view.project(&self.cam, a, self.aspect, self.eye), self.view.project(&self.cam, b, self.aspect, self.eye)) {
+                (Some(p), Some(q)) => vec![vec![self.pos(p.0, p.1), self.pos(q.0, q.1)]],
+                _ => Vec::new(),
+            };
         }
-        let (a, b) = if za < near {
-            (a + (b - a) * ((near - za) / (zb - za)), b)
-        } else if zb < near {
-            (a, a + (b - a) * ((near - za) / (zb - za)))
-        } else {
-            (a, b)
+        let o = self.origin();
+        let angle = (a - o).normalize().dot((b - o).normalize()).clamp(-1.0, 1.0).acos();
+        let span = match self.view.projection {
+            Projection::Fisheye | Projection::FisheyeCircle => self.view.fisheye_half,
+            _ => std::f64::consts::FRAC_PI_2,
         };
-        let s = |p: V3| {
-            let d = p - self.cam.position;
-            let z = d.dot(self.cam.forward).max(near);
-            let sx = d.dot(self.cam.right) / (z * self.t * self.aspect);
-            let sy = d.dot(self.cam.up) / (z * self.t);
-            pos2(self.rect.center().x + sx as f32 * self.rect.width() * 0.5, self.rect.center().y - sy as f32 * self.rect.height() * 0.5)
-        };
-        Some((s(a), s(b)))
+        let n = ((angle / (span / 48.0)).ceil() as usize).clamp(1, 256);
+        let limit = self.rect.width().max(self.rect.height()) * JUMP;
+        let mut out: Vec<Vec<Pos2>> = Vec::new();
+        let mut run: Vec<Pos2> = Vec::new();
+        for k in 0..=n {
+            let p = a + (b - a) * (k as f64 / n as f64);
+            let s = self.view.project(&self.cam, p, self.aspect, self.eye).map(|(x, y)| self.pos(x, y));
+            match s {
+                Some(s) if run.last().is_none_or(|l| l.distance(s) < limit) => run.push(s),
+                _ => {
+                    if run.len() > 1 {
+                        out.push(std::mem::take(&mut run));
+                    }
+                    run.clear();
+                    run.extend(s);
+                }
+            }
+        }
+        if run.len() > 1 {
+            out.push(run);
+        }
+        out
+    }
+
+    /// Draws the world segment `a`–`b`.
+    pub fn line(&self, painter: &Painter, a: V3, b: V3, stroke: Stroke) {
+        for run in self.runs(a, b) {
+            if run.len() == 2 {
+                painter.line_segment([run[0], run[1]], stroke);
+            } else {
+                painter.add(egui::Shape::line(run, stroke));
+            }
+        }
     }
 
     /// `p` moved by the screen offset `delta` in the plane facing the camera (with `depth`:
     /// toward or away from the camera instead).
     fn drag(&self, p: V3, delta: Vec2, depth: bool) -> V3 {
-        let z = self.depth(p).max(1e-9);
-        if depth {
-            return p - self.cam.forward * (delta.y as f64 * z * 0.005);
+        if self.linear() {
+            let z = self.depth(p).max(1e-9);
+            if depth {
+                return p - self.cam.forward * (delta.y as f64 * z * 0.005);
+            }
+            let dx = delta.x as f64 * 2.0 * z * self.t * self.aspect / self.rect.width() as f64;
+            let dy = -(delta.y as f64) * 2.0 * z * self.t / self.rect.height() as f64;
+            return p + self.cam.right * dx + self.cam.up * dy;
         }
-        let dx = delta.x as f64 * 2.0 * z * self.t * self.aspect / self.rect.width() as f64;
-        let dy = -(delta.y as f64) * 2.0 * z * self.t / self.rect.height() as f64;
-        p + self.cam.right * dx + self.cam.up * dy
+        let d = p - self.origin();
+        let dist = d.length().max(1e-12);
+        if depth {
+            return p - d * (delta.y as f64 * 0.005);
+        }
+        // Solve the screen move for a move across the view ray (the projection's local scale
+        // and turn at that point).
+        let (r, u) = self.across(p);
+        let eps = dist * 1e-3;
+        let Some((ja, jb)) = self.jacobian(p, r, u, eps) else { return p };
+        let det = (ja.x * jb.y - ja.y * jb.x) as f64;
+        if det.abs() < 1e-9 {
+            return p;
+        }
+        let (dx, dy) = (delta.x as f64, delta.y as f64);
+        let a = (dx * jb.y as f64 - dy * jb.x as f64) / det;
+        let b = (ja.x as f64 * dy - ja.y as f64 * dx) / det;
+        p + (r * a + u * b) * eps
     }
 }
 
@@ -190,13 +315,28 @@ fn rim_point(cam: &Camera, pos: V3, target: V3, angle: f64) -> V3 {
 
 /// Screen positions of the handles: the selected light's handles and the icons of all lights
 /// (for selecting by click).
-pub fn handles(scene: &Scene, selected: usize, proj: &Proj, rect: Rect) -> Vec<(Handle, Pos2)> {
+pub fn handles(scene: &Scene, selected: usize, projs: &[Proj], rect: Rect) -> Vec<(Handle, Pos2)> {
     let mut out = Vec::new();
     let (dc, dr) = dial(rect);
+    if let Some(p) = projs.first() {
+        for (i, l) in scene.lighting.lights.iter().enumerate().filter(|(_, l)| l.kind == LightKind::Directional) {
+            let (x, y, _) = dial_coords(&p.cam, l.direction(&p.cam));
+            out.push((Handle::Dial(i), dc + vec2(x as f32 * dr, -y as f32 * dr)));
+        }
+    }
+    for proj in projs {
+        let mut v = Vec::new();
+        light_handles(scene, selected, proj, &mut v);
+        // Each eye's handles only in its own image.
+        out.extend(v.into_iter().filter(|(_, s)| proj.rect.contains(*s)));
+    }
+    out
+}
+
+/// The light handles of one eye's image.
+fn light_handles(scene: &Scene, selected: usize, proj: &Proj, out: &mut Vec<(Handle, Pos2)>) {
     for (i, l) in scene.lighting.lights.iter().enumerate() {
         if l.kind == LightKind::Directional {
-            let (x, y, _) = dial_coords(&proj.cam, l.direction(&proj.cam));
-            out.push((Handle::Dial(i), dc + vec2(x as f32 * dr, -y as f32 * dr)));
             continue;
         }
         if let Some(s) = proj.screen(l.position) {
@@ -223,7 +363,6 @@ pub fn handles(scene: &Scene, selected: usize, proj: &Proj, rect: Rect) -> Vec<(
             _ => {}
         }
     }
-    out
 }
 
 /// The handle under `p` (the selected object's and light's handles first).
@@ -293,7 +432,16 @@ fn placement_mut(scene: &mut Scene, k: usize) -> Option<&mut rmb_core::compose::
 }
 
 /// Handles of composed object `k` (or the main fractal, [`MAIN`]) for `mode`.
-pub fn object_handles(scene: &Scene, k: usize, proj: &Proj, mode: GizmoMode) -> Vec<(Handle, Pos2)> {
+pub fn object_handles(scene: &Scene, k: usize, projs: &[Proj], mode: GizmoMode) -> Vec<(Handle, Pos2)> {
+    let mut out = Vec::new();
+    for proj in projs {
+        out.extend(eye_object_handles(scene, k, proj, mode).into_iter().filter(|(_, s)| proj.rect.contains(*s)));
+    }
+    out
+}
+
+/// The handles of object `k` in one eye's image.
+fn eye_object_handles(scene: &Scene, k: usize, proj: &Proj, mode: GizmoMode) -> Vec<(Handle, Pos2)> {
     let Some((t, _)) = placement(scene, k) else { return Vec::new() };
     let p = t.position;
     let center = if mode == GizmoMode::Scale { Handle::ObjScaleAll(k) } else { Handle::ObjCenter(k) };
@@ -456,11 +604,16 @@ pub fn apply(h: Handle, scene: &mut Scene, proj: &Proj, rect: Rect, pointer: Pos
 }
 
 /// Draws all light gizmos; `hover` is the handle under the pointer.
-pub fn draw(painter: &Painter, scene: &Scene, selected: usize, proj: &Proj, rect: Rect, hover: Option<Handle>) {
-    let painter = painter.with_clip_rect(rect);
-    let cam = &proj.cam;
+pub fn draw(painter: &Painter, scene: &Scene, selected: usize, projs: &[Proj], rect: Rect, hover: Option<Handle>) {
+    let Some(first) = projs.first() else { return };
+    let clipped = painter.with_clip_rect(rect);
+    for proj in projs {
+        draw_eye(&painter.with_clip_rect(proj.rect.intersect(rect)), scene, selected, proj, hover);
+    }
+    let painter = clipped;
+    let cam = &first.cam;
     let lights = &scene.lighting.lights;
-    // Directional lights on the dial.
+    // Directional lights on the dial (once: they do not depend on the eye).
     if lights.iter().any(|l| l.kind == LightKind::Directional) {
         let (c, r) = dial(rect);
         painter.circle(c, r, Color32::from_black_alpha(110), Stroke::new(1.0, Color32::from_white_alpha(70)));
@@ -484,6 +637,12 @@ pub fn draw(painter: &Painter, scene: &Scene, selected: usize, proj: &Proj, rect
             }
         }
     }
+}
+
+/// The light gizmos in one eye's image (`painter` clipped to it).
+fn draw_eye(painter: &Painter, scene: &Scene, selected: usize, proj: &Proj, hover: Option<Handle>) {
+    let cam = &proj.cam;
+    let lights = &scene.lighting.lights;
     for (i, l) in lights.iter().enumerate() {
         if l.kind == LightKind::Directional {
             continue;
@@ -492,11 +651,7 @@ pub fn draw(painter: &Painter, scene: &Scene, selected: usize, proj: &Proj, rect
         let alpha = if l.enabled { 1.0 } else { 0.35 };
         let col = color32(l.color, alpha);
         let wire = Stroke::new(if sel { 1.6 } else { 1.0 }, color32(l.color, alpha * if sel { 0.95 } else { 0.6 }));
-        let seg = |a: V3, b: V3, s: Stroke| {
-            if let (Some(x), Some(y)) = (proj.screen(a), proj.screen(b)) {
-                painter.line_segment([x, y], s);
-            }
-        };
+        let seg = |a: V3, b: V3, s: Stroke| proj.line(painter, a, b, s);
         match l.kind {
             LightKind::Spot => {
                 let a = (l.target - l.position).normalize();
@@ -522,11 +677,16 @@ pub fn draw(painter: &Painter, scene: &Scene, selected: usize, proj: &Proj, rect
                 let c = l.position;
                 let corners = [c + u + v, c - u + v, c - u - v, c + u - v];
                 let pts: Vec<Pos2> = corners.iter().filter_map(|p| proj.screen(*p)).collect();
-                if pts.len() == 4 {
+                if pts.len() == 4 && proj.linear() {
                     // Lit side toward the camera: filled; the back side only outlined.
                     let front = n.dot(cam.position - c) > 0.0;
                     let fill = if front { color32(l.color, 0.35 * alpha) } else { Color32::TRANSPARENT };
                     painter.add(egui::Shape::convex_polygon(pts.clone(), fill, wire));
+                } else {
+                    // Curved projections: the outline only.
+                    for k in 0..4 {
+                        seg(corners[k], corners[(k + 1) % 4], wire);
+                    }
                 }
                 let reach = u.length().max(v.length()).max(1e-6) * 1.2;
                 seg(c, c + n * reach, wire);
@@ -551,15 +711,17 @@ pub fn draw(painter: &Painter, scene: &Scene, selected: usize, proj: &Proj, rect
     // Selected positional light: a dashed line down to the ground (z = 0) with a mark there,
     // and the move arrows along the world axes.
     if let Some(l) = lights.get(selected).filter(|l| l.kind.positional()) {
-        drop_line(&painter, proj, l.position);
+        drop_line(painter, proj, l.position);
         let hot = match hover {
             Some(Handle::Axis(i, a)) if i == selected => Some(a),
             _ => None,
         };
-        move_arrows(&painter, proj, l.position, hot);
+        move_arrows(painter, proj, l.position, hot);
     }
     // Handles of the selected light.
-    for (h, p) in handles(scene, selected, proj, rect) {
+    let mut hs = Vec::new();
+    light_handles(scene, selected, proj, &mut hs);
+    for (h, p) in hs {
         if light_of(h) != selected || matches!(h, Handle::Position(_) | Handle::Dial(_) | Handle::Axis(..)) {
             continue;
         }
@@ -580,17 +742,23 @@ pub fn draw(painter: &Painter, scene: &Scene, selected: usize, proj: &Proj, rect
 /// A dashed line from `p` down to the ground (z = 0) with a ring there.
 fn drop_line(painter: &Painter, proj: &Proj, p: V3) {
     let ground = v3(p.x, p.y, 0.0);
-    if let Some((a, b)) = proj.segment(p, ground) {
-        let dash = Stroke::new(1.0, Color32::from_white_alpha(140));
-        painter.add(egui::Shape::dashed_line(&[a, b], dash, 5.0, 4.0));
-        let r = 0.04 * proj.world_per_px(ground) * 150.0;
-        let ring: Vec<Pos2> = (0..=24)
-            .filter_map(|k| {
-                let w = k as f64 / 24.0 * std::f64::consts::TAU;
-                proj.screen(ground + v3(r * w.cos(), r * w.sin(), 0.0))
-            })
-            .collect();
-        painter.add(egui::Shape::line(ring, Stroke::new(1.2, Color32::from_white_alpha(160))));
+    let runs = proj.runs(p, ground);
+    if runs.is_empty() {
+        return;
+    }
+    let dash = Stroke::new(1.0, Color32::from_white_alpha(140));
+    for run in &runs {
+        painter.extend(egui::Shape::dashed_line(run, dash, 5.0, 4.0));
+    }
+    let r = 0.04 * proj.world_per_px(ground) * 150.0;
+    let ring: Vec<V3> = (0..=24)
+        .map(|k| {
+            let w = k as f64 / 24.0 * std::f64::consts::TAU;
+            ground + v3(r * w.cos(), r * w.sin(), 0.0)
+        })
+        .collect();
+    for w in ring.windows(2) {
+        proj.line(painter, w[0], w[1], Stroke::new(1.2, Color32::from_white_alpha(160)));
     }
 }
 
@@ -599,7 +767,7 @@ fn move_arrows(painter: &Painter, proj: &Proj, p: V3, hot: Option<usize>) {
     let len = ARROW_PX * proj.world_per_px(p);
     let Some(p0) = proj.screen(p) else { return };
     for (a, (e, col, name)) in AXES.iter().enumerate() {
-        let Some(p1) = proj.screen(p + *e * len) else { continue };
+        let Some(p1) = proj.screen(p + *e * len).filter(|p1| p1.distance(p0) < 4.0 * ARROW_PX as f32) else { continue };
         let hot = hot == Some(a);
         let w = if hot { 3.5 } else { 2.0 };
         painter.line_segment([p0, p1], Stroke::new(w, *col));
@@ -612,11 +780,17 @@ fn move_arrows(painter: &Painter, proj: &Proj, p: V3, hot: Option<usize>) {
 }
 
 /// Draws the gizmo of composed object `k` for `mode`.
-pub fn draw_object(painter: &Painter, scene: &Scene, k: usize, proj: &Proj, rect: Rect, hover: Option<Handle>, mode: GizmoMode) {
+pub fn draw_object(painter: &Painter, scene: &Scene, k: usize, projs: &[Proj], rect: Rect, hover: Option<Handle>, mode: GizmoMode) {
+    for proj in projs {
+        draw_object_eye(&painter.with_clip_rect(proj.rect.intersect(rect)), scene, k, proj, hover, mode);
+    }
+}
+
+/// The gizmo of object `k` in one eye's image (`painter` clipped to it).
+fn draw_object_eye(painter: &Painter, scene: &Scene, k: usize, proj: &Proj, hover: Option<Handle>, mode: GizmoMode) {
     let Some((t, name)) = placement(scene, k) else { return };
-    let painter = painter.with_clip_rect(rect);
     let p = t.position;
-    drop_line(&painter, proj, p);
+    drop_line(painter, proj, p);
     let len = ARROW_PX * proj.world_per_px(p);
     let axes = own_axes(t);
     match mode {
@@ -625,7 +799,7 @@ pub fn draw_object(painter: &Painter, scene: &Scene, k: usize, proj: &Proj, rect
                 Some(Handle::ObjAxis(i, a)) if i == k => Some(a),
                 _ => None,
             };
-            move_arrows(&painter, proj, p, hot);
+            move_arrows(painter, proj, p, hot);
         }
         GizmoMode::Rotate => {
             let to_cam = proj.cam.position - p;
@@ -636,16 +810,14 @@ pub fn draw_object(painter: &Painter, scene: &Scene, k: usize, proj: &Proj, rect
                     // The far half of the ring is dimmer.
                     let front = ((w[0] + w[1]) * 0.5 - p).dot(to_cam) >= 0.0;
                     let c = if front { col } else { col.gamma_multiply(0.35) };
-                    if let (Some(x), Some(y)) = (proj.screen(w[0]), proj.screen(w[1])) {
-                        painter.line_segment([x, y], Stroke::new(if hot { 3.5 } else { 2.0 }, c));
-                    }
+                    proj.line(painter, w[0], w[1], Stroke::new(if hot { 3.5 } else { 2.0 }, c));
                 }
             }
         }
         GizmoMode::Scale => {
             let Some(p0) = proj.screen(p) else { return };
             for (a, e) in axes.iter().enumerate() {
-                let Some(p1) = proj.screen(p + *e * len) else { continue };
+                let Some(p1) = proj.screen(p + *e * len).filter(|p1| p1.distance(p0) < 4.0 * ARROW_PX as f32) else { continue };
                 let hot = hover == Some(Handle::ObjScale(k, a));
                 let col = AXES[a].1;
                 painter.line_segment([p0, p1], Stroke::new(if hot { 3.5 } else { 2.0 }, col));
@@ -718,30 +890,32 @@ pub fn position_text(h: Handle, scene: &Scene) -> Option<String> {
 /// Draws the ground grid (plane z = 0) around the camera's spot on it, the x and y axes on
 /// it and the z axis through the origin.
 /// The box of the mesh and voxel export (corners `lo`, `hi`) as a wire frame.
-pub fn draw_box(painter: &Painter, proj: &Proj, rect: Rect, lo: V3, hi: V3) {
-    let painter = painter.with_clip_rect(rect);
+pub fn draw_box(painter: &Painter, projs: &[Proj], rect: Rect, lo: V3, hi: V3) {
     let c = |i: usize| V3 { x: if i & 1 == 0 { lo.x } else { hi.x }, y: if i & 2 == 0 { lo.y } else { hi.y }, z: if i & 4 == 0 { lo.z } else { hi.z } };
     let stroke = Stroke::new(1.5, Color32::from_rgba_unmultiplied(255, 200, 80, 220));
-    for (a, b) in [(0, 1), (2, 3), (4, 5), (6, 7), (0, 2), (1, 3), (4, 6), (5, 7), (0, 4), (1, 5), (2, 6), (3, 7)] {
-        if let Some((p, q)) = proj.segment(c(a), c(b)) {
-            painter.line_segment([p, q], stroke);
+    for proj in projs {
+        let painter = painter.with_clip_rect(proj.rect.intersect(rect));
+        for (a, b) in [(0, 1), (2, 3), (4, 5), (6, 7), (0, 2), (1, 3), (4, 6), (5, 7), (0, 4), (1, 5), (2, 6), (3, 7)] {
+            proj.line(&painter, c(a), c(b), stroke);
         }
     }
 }
 
-pub fn draw_grid(painter: &Painter, proj: &Proj, rect: Rect) {
-    let painter = painter.with_clip_rect(rect);
+pub fn draw_grid(painter: &Painter, projs: &[Proj], rect: Rect) {
+    for proj in projs {
+        grid_eye(&painter.with_clip_rect(proj.rect.intersect(rect)), proj);
+    }
+}
+
+/// The ground grid in one eye's image (`painter` clipped to it).
+fn grid_eye(painter: &Painter, proj: &Proj) {
     let cam = &proj.cam;
     // Spacing by the camera's height above the plane (or its distance to the origin).
     let h = cam.position.z.abs().max(cam.position.length() * 0.05).max(1e-9);
     let unit = 10f64.powf(h.log10().round());
     let minor = unit / 10.0;
     let (cx, cy) = ((cam.position.x / unit).round() * unit, (cam.position.y / unit).round() * unit);
-    let line = |a: V3, b: V3, alpha: u8, w: f32, col: Color32| {
-        if let Some((p, q)) = proj.segment(a, b) {
-            painter.line_segment([p, q], Stroke::new(w, col.gamma_multiply(alpha as f32 / 255.0)));
-        }
-    };
+    let line = |a: V3, b: V3, alpha: u8, w: f32, col: Color32| proj.line(painter, a, b, Stroke::new(w, col.gamma_multiply(alpha as f32 / 255.0)));
     let gray = Color32::from_gray(200);
     // Fine lines near the camera, unit lines farther out.
     for (step, n, alpha) in [(minor, 30i64, 40u8), (unit, 15, 70)] {
@@ -827,4 +1001,70 @@ pub fn look_along(cam: &mut Camera, a: usize, sign: f64, target: V3) {
     // Top and bottom views keep +y up on the screen, the others +z.
     let up = if a == 2 { v3(0.0, 1.0, 0.0) } else { v3(0.0, 0.0, 1.0) };
     cam.look_at(target, up);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rmb_core::scene::StereoMode;
+
+    fn scene(projection: Projection, stereo: StereoMode) -> Scene {
+        let mut s = Scene::default();
+        s.camera.position = v3(0.0, -3.0, 0.5);
+        s.camera.look_at(V3::ZERO, v3(0.0, 0.0, 1.0));
+        s.view.projection = projection;
+        s.view.stereo = stereo;
+        s.view.convergence = 3.0;
+        (s.width, s.height) = (800, 400);
+        s
+    }
+
+    const RECT: Rect = Rect { min: pos2(0.0, 0.0), max: pos2(800.0, 400.0) };
+
+    #[test]
+    fn eyes_get_their_half_of_the_view() {
+        let s = scene(Projection::Perspective, StereoMode::SideBySide);
+        let projs = Proj::views(&s, RECT);
+        assert_eq!(projs.len(), 2);
+        assert_eq!(projs[0].rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 400.0)));
+        // The point the camera looks at is in the middle of each half, shifted by the parallax
+        // (behind the convergence distance: the left eye sees it farther left).
+        let target = s.camera.position + s.camera.forward * 6.0;
+        let (l, r) = (projs[0].screen(target).unwrap(), projs[1].screen(target).unwrap());
+        assert!((l.x - 200.0).abs() < 20.0 && (r.x - 600.0).abs() < 20.0 && l.x - 200.0 < r.x - 600.0, "{l:?} {r:?}");
+        assert_eq!(Proj::at(&projs, pos2(700.0, 100.0)).unwrap().rect, projs[1].rect);
+        // Anaglyphs: one view, the center camera.
+        assert_eq!(Proj::views(&scene(Projection::Perspective, StereoMode::Anaglyph), RECT).len(), 1);
+    }
+
+    #[test]
+    fn lines_bend_and_break_at_the_seam() {
+        let s = scene(Projection::Panorama, StereoMode::Off);
+        let p = &Proj::views(&s, RECT)[0];
+        let (c, f, r) = (s.camera.position, s.camera.forward, s.camera.right);
+        // A line passing behind the camera crosses the seam: two runs.
+        assert_eq!(p.runs(c - f * 2.0 - r * 2.0, c - f * 2.0 + r * 2.0).len(), 2);
+        // A line in front stays one curved run.
+        let (a, b) = (c + f * 2.0 - r * 2.0, c + f * 2.0 + r * 2.0);
+        let runs = p.runs(a, b);
+        assert_eq!(runs.len(), 1);
+        assert!(runs[0].len() > 10);
+        // The perspective keeps straight lines as two points.
+        let q = &Proj::views(&scene(Projection::Perspective, StereoMode::Off), RECT)[0];
+        assert_eq!(q.runs(a, b).iter().map(Vec::len).collect::<Vec<_>>(), vec![2]);
+    }
+
+    #[test]
+    fn drags_follow_the_pointer_in_curved_projections() {
+        for (projection, stereo) in [(Projection::Fisheye, StereoMode::Off), (Projection::Panorama, StereoMode::OverUnder), (Projection::HalfPanorama, StereoMode::SideBySide)] {
+            let s = scene(projection, stereo);
+            for p in Proj::views(&s, RECT) {
+                let pt = v3(0.3, 0.2, 0.4);
+                let before = p.screen(pt).unwrap();
+                let after = p.screen(p.drag(pt, vec2(6.0, -4.0), false)).unwrap();
+                assert!(((after - before) - vec2(6.0, -4.0)).length() < 0.3, "{projection:?}: {:?}", after - before);
+                assert!(p.world_per_px(pt) > 0.0);
+            }
+        }
+    }
 }

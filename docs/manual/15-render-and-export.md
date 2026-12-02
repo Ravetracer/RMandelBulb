@@ -121,6 +121,9 @@ The animation part has the same size and sample settings, plus:
 | **Frames** | First and last frame to render, both included. **All** selects all frames. |
 | **Length** | Frames and duration at the animation's frame rate. |
 | **File…** / **Folder…** | The movie file, or the folder for the numbered images. |
+| **VR metadata** | Only for panoramas and side-by-side / over-under stereo, with MP4 and MOV: writes spherical video metadata into the movie so video sites and VR headsets play it as 360°, VR180 or 3D video (see "VR video" in chapter 14). On by default for panoramas. Render queue jobs and network renders follow that default. |
+
+A line under the settings says which VR metadata the movie gets, or why it is left out.
 
 A line tells whether the animation's sound track goes into the movie, is left out (GIF and PNG
 images have no sound) or cannot be found. While rendering, the window shows the last finished
@@ -318,7 +321,7 @@ output ends in `.exr` (see "Export window" above).
 rmb-cli animate <scene> [-o out.mp4|folder] [-W width] [-H height] [-s samples] [--cpu]
                 [--fps n] [--from frame] [--to frame] [--denoise [blend] | --no-denoise]
                 [--ffmpeg path] [--audio file [--audio-offset s] | --no-audio]
-                [--shutter fraction] [--16bit | --exr]
+                [--shutter fraction] [--16bit | --exr] [--vr-metadata | --no-vr-metadata]
 ```
 
 Renders the scene's keyframe animation. The extension of `-o` picks the format: `.mp4` H.264,
@@ -335,6 +338,8 @@ output: the scene's name with `.mp4`.
 | `--audio-offset s` | Where in the sound frame 0 starts, in seconds. |
 | `--no-audio` | Leaves the sound out. |
 | `--shutter fraction` | Motion blur: exposure as a fraction of the frame time (0 = off, 0.5 = 180° shutter). |
+| `--vr-metadata` | Spherical video metadata in MP4 / MOV movies also for flat side-by-side / over-under stereo (stereo layout only). Panoramas get it by default. |
+| `--no-vr-metadata` | No spherical video metadata, also for panoramas. |
 
 `-W`, `-H`, `-s`, `--cpu` and the denoise options work as for `render`.
 

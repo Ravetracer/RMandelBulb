@@ -282,3 +282,16 @@ All movie formats are written by **ffmpeg**, which must be installed. If it is n
 path, choose the program in **Preferences › Movies**. Without ffmpeg only PNG images are
 available. Chapter "Render and export" describes the export window, and the command line program
 can render animations as well (`rmb-cli animate`).
+
+### VR video
+
+Movies of the 360° and 180° panoramas (chapter "Camera", Projection and stereo) get spherical
+video metadata, so video sites such as YouTube and VR headsets play them as 360° or VR180
+video: the projection (equirectangular, full sphere or the front half) and, for stereo, the
+layout of the eyes (over / under or side by side). RMandelbulb3D writes both versions of
+Google's spherical video metadata (V2 boxes in the video track and the older V1 XML) into the
+finished MP4 or MOV file; WebM and GIF cannot carry it. **VR metadata** in the export window
+turns it on or off; it is on by default for panoramas and can also mark a flat side-by-side
+or over / under movie as 3D (stereo layout only). With **Swap eyes** on, the metadata is left
+out (it needs the left eye first). The export window says what it will write, and the
+finished message what it wrote.
