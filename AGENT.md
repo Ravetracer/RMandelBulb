@@ -300,11 +300,18 @@ cargo clippy -j 8 --workspace --all-targets
 
 ## Render queue
 
-- `rmb_core::queue` (Queue, QueueJob with a scene snapshot or file, JobWhat image/animation,
-  JobState; JSON), `rmb_gpu::batch::run_job` (one job: tiles, CPU fallback, animation through
-  `render_animation`). App: `queue_window.rs` (file `prefs::config_dir()/queue.json`, one job
-  at a time on a thread, polled in `App::update`; export window "Add to queue" fills
-  `Export::queued`). CLI: `rmb-cli batch`.
+- `rmb_core::queue` (Queue, QueueJob with a scene snapshot or file, JobWhat
+  image/animation/mesh/voxels, JobState; JSON; `Queue::network`), `rmb_gpu::batch::run_job`
+  (one job: tiles, CPU fallback, animation through `render_animation`, mesh/voxels through
+  `batch::export_mesh`, which the mesh dialog uses too). App: `queue_window.rs` (file
+  `prefs::config_dir()/queue.json`, one job at a time on a thread, polled in `App::update`;
+  export window "Add to queue" fills `Export::queued`, the mesh dialog `MeshDialog::queued`).
+  CLI: `rmb-cli batch`.
+- Network queue jobs: `rmb_net::queue::request` / `run_job` turn an image/animation job into a
+  `JobRequest` for `server::run_job` (no protocol change). App: the clients picker
+  `net_window::Clients` (shared with the network window; `queue_listens` keeps discovery on;
+  the queue passes `busy = true`, as the previous job's busy flag lingers in the announcements
+  and the server retries busy clients). CLI: `batch --net` (`net::batch_options`).
 
 ## Network rendering
 

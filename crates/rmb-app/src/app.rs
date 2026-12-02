@@ -944,17 +944,17 @@ impl eframe::App for App {
                 self.notify(msg);
             }
         }
-        if let Some(job) = self.export.queued.take() {
+        if let Some(job) = self.export.queued.take().or_else(|| self.mesh.queued.take()) {
             self.queue.add(job);
         }
-        if let Some(msg) = self.queue.poll(self.view.gpu_context(), self.prefs.ffmpeg.as_deref()) {
-            if msg.contains("failed") {
+        if let Some(msg) = self.queue.poll(self.view.gpu_context(), self.prefs.ffmpeg.as_deref(), &mut self.net.clients) {
+            if msg.contains("failed") || msg.contains("Queue stopped:") {
                 self.notify_err(msg);
             } else {
                 self.notify(msg);
             }
         }
-        self.queue.show(&ctx);
+        self.queue.show(&ctx, &mut self.net.clients);
         if let Some(msg) = self.net.show(&ctx, &self.doc.scene, self.prefs.ffmpeg.as_deref()) {
             if msg.contains("failed") {
                 self.notify_err(msg);

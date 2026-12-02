@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-//! Render queue (batch rendering): images and animations rendered one after the other, for
-//! example overnight. The queue is a JSON file; the app keeps one in its settings folder and
-//! `rmb-cli batch` runs any queue file (or a list of scene files).
+//! Render queue (batch rendering): images, animations and mesh/voxel exports run one after the
+//! other, for example overnight. The queue is a JSON file; the app keeps one in its settings
+//! folder and `rmb-cli batch` runs any queue file (or a list of scene files).
 
 use std::path::{Path, PathBuf};
 
@@ -9,16 +9,29 @@ use serde::{Deserialize, Serialize};
 
 use crate::Scene;
 use crate::io::image::ImageKind;
+use crate::mesh_export::MeshSettings;
 use crate::video::VideoFormat;
+use crate::voxel_export::VoxelSettings;
 
 /// What a job renders.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "k")]
 pub enum JobWhat {
     /// The scene's view as one image; `tiles`: tile size (None: automatic, 0: off).
     Image { kind: ImageKind, tiles: Option<u32> },
     /// Frames `from..=to` of the scene's animation (`to` beyond the end: to the last frame).
     Animation { format: VideoFormat, from: usize, to: usize },
+    /// A triangle mesh of the surface in the settings' box (`mesh_export::export`).
+    Mesh { mesh: MeshSettings },
+    /// Voxels of the settings' box and grid (`voxel_export::export`).
+    Voxels { mesh: MeshSettings, voxels: VoxelSettings },
+}
+
+impl JobWhat {
+    /// An image or animation (the jobs that can run on the network clients).
+    pub fn is_render(&self) -> bool {
+        matches!(self, JobWhat::Image { .. } | JobWhat::Animation { .. })
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -96,17 +109,23 @@ impl QueueJob {
         }
     }
 
-    /// One line describing the job: "1920 × 1080, 128 samples, MP4, frames 0-240, film.mp4".
+    /// One line describing the job: "1920 × 1080, 128 samples, MP4, frames 0-240, film.mp4",
+    /// "mesh, resolution 512, PLY (colors), bulb.ply".
     pub fn summary(&self) -> String {
+        let out = self.output.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let size = if self.width == 0 && self.height == 0 { "scene size".to_string() } else { format!("{} × {}", self.width, self.height) };
-        let what = match self.what {
+        let what = match &self.what {
             JobWhat::Image { kind, .. } => kind.label().to_string(),
             JobWhat::Animation { format, from, to } => {
-                let to = if to == usize::MAX { "end".to_string() } else { to.to_string() };
+                let to = if *to == usize::MAX { "end".to_string() } else { to.to_string() };
                 format!("{}, frames {from}-{to}", format.label())
             }
+            JobWhat::Mesh { mesh } => return format!("mesh, resolution {}, {}, {out}", mesh.resolution, mesh.format.label()),
+            JobWhat::Voxels { mesh, voxels } => {
+                let res = crate::voxel_export::limited(mesh, voxels).resolution;
+                return format!("voxels, resolution {res}, {}, {out}", voxels.format.label());
+            }
         };
-        let out = self.output.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         format!("{size}, {} samples, {what}, {out}", self.samples)
     }
 
@@ -145,6 +164,9 @@ pub fn new_id() -> u64 {
 #[serde(default)]
 pub struct Queue {
     pub jobs: Vec<QueueJob>,
+    /// The app renders image and animation jobs on the network clients (mesh and voxel jobs
+    /// stay on this computer).
+    pub network: bool,
 }
 
 impl Queue {
@@ -195,5 +217,37 @@ mod tests {
         assert_eq!(back.jobs[0].size(&scene), (scene.width, scene.height));
         assert!(back.jobs[0].load_scene().is_ok());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn mesh_and_voxel_jobs_round_trip() {
+        use crate::mesh_export::MeshFormat;
+        use crate::voxel_export::VoxelFormat;
+        let mesh = MeshSettings { resolution: 300, format: MeshFormat::Stl, reduce: 40.0, ..Default::default() };
+        let voxels = VoxelSettings { format: VoxelFormat::MagicaVoxel, hollow: true, ..Default::default() };
+        let q = Queue {
+            jobs: vec![
+                QueueJob { id: new_id(), name: "m".into(), what: JobWhat::Mesh { mesh: mesh.clone() }, output: "a.stl".into(), ..Default::default() },
+                QueueJob { id: new_id(), name: "v".into(), what: JobWhat::Voxels { mesh, voxels }, output: "a.vox".into(), ..Default::default() },
+            ],
+            network: true,
+        };
+        let back: Queue = serde_json::from_str(&serde_json::to_string(&q).unwrap()).unwrap();
+        assert_eq!(back, q);
+        assert!(!back.jobs[0].what.is_render());
+        assert!(back.jobs[0].summary().contains("resolution 300"));
+        // MagicaVoxel limits the grid to 255 cells per side.
+        assert!(back.jobs[1].summary().contains("resolution 255"), "{}", back.jobs[1].summary());
+    }
+
+    #[test]
+    fn queue_files_without_mesh_jobs_still_load() {
+        let old = r#"{"jobs":[{"id":1,"name":"a","scene_file":"a.rmb","scene":null,"what":{"k":"Image","kind":"Png8","tiles":null},"width":0,"height":0,"samples":64,"output":"a.png","state":{"k":"Waiting"}},
+            {"id":2,"name":"b","what":{"k":"Animation","format":"Mp4","from":0,"to":10},"output":"b.mp4","state":{"k":"Done","seconds":3.0}}]}"#;
+        let q: Queue = serde_json::from_str(old).unwrap();
+        assert_eq!(q.jobs.len(), 2);
+        assert!(!q.network);
+        assert_eq!(q.jobs[0].what, JobWhat::Image { kind: ImageKind::Png8, tiles: None });
+        assert!(q.jobs[1].what.is_render());
     }
 }

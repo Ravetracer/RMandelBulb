@@ -2,7 +2,7 @@
 
 //! Mesh and voxel export window: samples the scene's distance estimate in a box (GPU when
 //! available) and saves a closed triangle mesh (PLY, OBJ, STL) or voxels (PNG slices,
-//! MagicaVoxel) in the background.
+//! MagicaVoxel) in the background, or adds the export to the render queue.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -44,11 +44,15 @@ pub struct MeshDialog {
     /// The shapes the box was fitted to (fitted again when they change).
     fitted: Option<String>,
     message: Option<String>,
+    /// The scene file (names queue jobs).
+    doc_path: Option<PathBuf>,
+    /// A job for the render queue ("Add to queue"), taken by the app.
+    pub queued: Option<rmb_core::queue::QueueJob>,
 }
 
 impl MeshDialog {
     pub fn new() -> Self {
-        MeshDialog { open: false, settings: MeshSettings::default(), path: None, voxels: false, vox: VoxelSettings::default(), vox_path: None, job: None, fitting: None, fitted: None, message: None }
+        MeshDialog { open: false, settings: MeshSettings::default(), path: None, voxels: false, vox: VoxelSettings::default(), vox_path: None, job: None, fitting: None, fitted: None, message: None, doc_path: None, queued: None }
     }
 
     /// The box to show in the view while the window is open.
@@ -64,6 +68,7 @@ impl MeshDialog {
     pub fn open_for(&mut self, scene: &Scene, doc_path: Option<&PathBuf>, voxels: bool) {
         self.open = true;
         self.voxels = voxels;
+        self.doc_path = doc_path.cloned();
         if self.path.is_none() {
             self.path = doc_path.map(|p| p.with_extension(self.settings.format.extension()));
         }
@@ -264,8 +269,13 @@ impl MeshDialog {
                     if ui.add_enabled(ready, egui::Button::new(RichText::new(format!("{}  {label}", crate::icons::EXPORT)).strong()).fill(theme::ACCENT_DIM)).clicked() {
                         self.start(scene, gpu.clone());
                     }
+                    if ui.add_enabled(ready, egui::Button::new("Add to queue")).on_hover_text("Adds an export with these settings (box, resolution, format, file) and a copy of the scene as it is now to the render queue (File › Render queue)").clicked() {
+                        self.queued = self.queue_job(scene);
+                    }
                     if !has_target {
                         ui.label(RichText::new("Choose where to save first").color(theme::TEXT_MUTED));
+                    } else if self.fitting.is_some() {
+                        ui.label(RichText::new("Fitting the box…").color(theme::TEXT_MUTED));
                     }
                 });
                 if let Some(m) = &self.message {
@@ -275,6 +285,29 @@ impl MeshDialog {
         });
         self.open = open;
         finished
+    }
+
+    /// A render queue job with the current settings and a copy of `scene`.
+    fn queue_job(&mut self, scene: &Scene) -> Option<rmb_core::queue::QueueJob> {
+        use rmb_core::queue::{JobWhat, QueueJob};
+        let output = if self.voxels { self.vox_path.clone() } else { self.path.clone() };
+        let Some(output) = output else {
+            self.message = Some("Not added: choose where to save first".into());
+            return None;
+        };
+        let what = if self.voxels { JobWhat::Voxels { mesh: self.settings.clone(), voxels: self.vox.clone() } } else { JobWhat::Mesh { mesh: self.settings.clone() } };
+        let name = self.doc_path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Untitled".into());
+        let sc = scene;
+        self.message = Some(format!("Added to the render queue: {}", output.display()));
+        Some(QueueJob {
+            id: rmb_core::queue::new_id(),
+            name: format!("{name} ({})", if self.voxels { "voxels" } else { "mesh" }),
+            scene_file: self.doc_path.clone(),
+            scene: Some(sc.to_json()),
+            what,
+            output,
+            ..Default::default()
+        })
     }
 
     fn start(&mut self, scene: &Scene, gpu: Option<GpuContext>) {
@@ -287,29 +320,12 @@ impl MeshDialog {
         let (sc, settings) = (scene.clone(), self.settings.clone());
         let (pr, ca) = (progress.clone(), cancel.clone());
         std::thread::spawn(move || {
-            let res = (|| {
-                for e in rmb_core::compose::load_models(&sc) {
-                    eprintln!("3D model not loaded: {e}");
-                }
-                // The GPU computes the distances when there is one; the CPU otherwise.
-                let used = if voxels { rmb_core::voxel_export::limited(&settings, &vox) } else { settings.clone() };
-                let mut gpu_field = match gpu {
-                    Some(ctx) => Some(rmb_gpu::GridField::new(ctx, &sc, Grid::new(&used))?),
-                    None => None,
-                };
-                let field = gpu_field.as_mut().map(|f| f as &mut dyn rmb_core::mesh_export::Field);
-                let mut report = |p: f32| {
-                    pr.store(p.to_bits(), Ordering::Relaxed);
-                    !ca.load(Ordering::Relaxed)
-                };
-                if voxels {
-                    let (n, files) = rmb_core::voxel_export::export(&sc, &used, &vox, field, &path, &mut report)?;
-                    return Ok(format!("Saved {} ({n} voxels, {} file{})", path.display(), files.len(), if files.len() == 1 { "" } else { "s" }));
-                }
-                let (v, t, pieces) = rmb_core::mesh_export::export(&sc, &used, field, &path, &mut report)?;
-                let removed = if pieces > 0 { format!(", {pieces} loose pieces removed") } else { String::new() };
-                Ok(format!("Saved {} ({v} vertices, {t} triangles{removed})", path.display()))
-            })();
+            let mut report = |p: f32| {
+                pr.store(p.to_bits(), Ordering::Relaxed);
+                !ca.load(Ordering::Relaxed)
+            };
+            // The GPU computes the distances when there is one; the CPU otherwise.
+            let res = rmb_gpu::batch::export_mesh(&sc, &settings, voxels.then_some(&vox), gpu, &path, &mut report).map(|s| format!("Saved {s}"));
             let _ = tx.send(res);
         });
         self.message = None;

@@ -134,14 +134,19 @@ Chapter "Animation" explains the formats, sound and motion blur.
 
 ## Render queue
 
-The render queue renders images and animations one after the other, for example overnight.
-Open it with **File › Render queue…** (the menu shows how many jobs are waiting).
+The render queue renders images and animations and runs mesh and voxel exports one after the
+other, for example overnight. Open it with **File › Render queue…** (the menu shows how many
+jobs are waiting).
 
 ![The render queue](images/render-queue.png)
 
 - **Add to queue** in the export window adds a job with the window's settings (size,
   samples, format, frames, output file) and a *copy* of the scene as it is at that moment:
   you can go on editing the scene, or load another one, and add more jobs.
+- **Add to queue** in the mesh and voxel export window does the same for an export: the box,
+  resolution, thickness and the other settings of the window, the format and the output file
+  (see Mesh and voxel export below). The job runs exactly like
+  **Export mesh** / **Export voxels** would.
 - **Add scene files…** adds one job per file: its animation when it has keyframes (MP4),
   otherwise an image (PNG), with 128 samples, saved next to the file.
 - **Start** renders the waiting jobs from the top; the preview pauses meanwhile. **Stop**
@@ -150,10 +155,19 @@ Open it with **File › Render queue…** (the menu shows how many jobs are wait
   render a finished or failed job once more, and the bin to remove it. **Remove finished**
   clears the jobs that are done.
 - While a job runs, its progress bar shows the time so far and the time left.
+- **On network clients** renders the image and animation jobs on the render clients of the
+  network instead of this computer (see Network rendering below): one job
+  after the other, each spread over all chosen clients like a job of the network render
+  window. Mesh and voxel jobs always run on this computer. **Network clients** below the
+  switch is the same client list as in the network render window (choosing clients there
+  chooses them here too), with **This computer too** and the **Key**. When no client is
+  chosen or ready, the queue stops at the next image or animation job and says why; the job
+  stays waiting. The switch takes effect from the next job and is saved with the queue.
 
 The queue is saved in the settings folder (`rmandelbulb3d/queue.json` in the user's
 configuration folder), so it survives closing the app. The command line can run the same file
-without the app: `rmb-cli batch ~/.config/rmandelbulb3d/queue.json` (see below).
+without the app: `rmb-cli batch ~/.config/rmandelbulb3d/queue.json` (see below; add `--net`
+to render its images and animations on the network clients).
 
 ## Network rendering
 
@@ -223,7 +237,9 @@ While the window is open, the view shows the box as an orange wire frame.
 **File › Export mesh…** saves the surface as a closed triangle mesh: for 3D printing, or to
 use the fractal in Blender and other 3D programs. The distance estimate is sampled on a grid in
 a box (on the GPU when there is one), and the surface between the samples becomes the mesh.
-The export runs in the background; the preview pauses meanwhile.
+The export runs in the background; the preview pauses meanwhile. **Add to queue** instead
+adds the export with the current settings and a copy of the scene to the render queue (see
+above; the box must be fitted and the file chosen first).
 
 ![The mesh export window](images/mesh-export.png){: .half}
 
@@ -402,16 +418,23 @@ need a key or run another version.
 
 ```
 rmb-cli batch <queue.json | scene…> [-o folder] [-s samples] [--cpu] [--ffmpeg path]
+              [--net [--clients all|a,b] [--client host[:port]] [--local] [--key key] [--wait s]]
 ```
 
 Renders a render queue without the app: the waiting jobs of a queue file (the app's
-`queue.json`, or one written by hand), marking each one done or failed in the file. Given scene
-files instead, it renders each of them: its animation (MP4) when it has keyframes, otherwise an
-image (PNG), with 128 samples (or `-s`), next to the scene or in the folder given with `-o`.
-It shows the progress of the current job and of the whole queue.
+`queue.json`, or one written by hand: images, animations, mesh and voxel exports), marking
+each one done or failed in the file. Given scene files instead, it renders each of them: its
+animation (MP4) when it has keyframes, otherwise an image (PNG), with 128 samples (or `-s`),
+next to the scene or in the folder given with `-o`. It shows the progress of the current job
+and of the whole queue.
+
+`--net` renders the image and animation jobs on the network clients, one job after the other
+on all of them; the client options are those of `net-render`. Mesh and voxel jobs still run on
+this computer (on the GPU unless `--cpu` is given).
 
 ```
 rmb-cli batch *.rmb -o renders -s 256
+rmb-cli batch ~/.config/rmandelbulb3d/queue.json --net --local
 ```
 
 ### Other commands

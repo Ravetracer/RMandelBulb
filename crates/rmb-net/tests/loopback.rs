@@ -99,3 +99,48 @@ fn clients_render_an_animation_and_a_still() {
     assert!(worst < 1e-4, "tiled render differs by {worst}");
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn queue_jobs_run_on_the_clients() {
+    use rmb_core::queue::{JobWhat, QueueJob, new_id};
+    let dir = std::env::temp_dir().join(format!("rmb-net-queue-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let clients = vec![start_client(&dir, "a"), start_client(&dir, "b")];
+    let ffmpeg = std::path::Path::new("ffmpeg");
+
+    // An image job: the queue's size and samples, saved where the job says.
+    let still = small_scene();
+    let png = dir.join("out").join("still.png");
+    let job = QueueJob { id: new_id(), name: "still".into(), scene: Some(still.to_json()), what: JobWhat::Image { kind: rmb_core::io::image::ImageKind::Png8, tiles: None }, width: 40, height: 0, samples: 4, output: png.clone(), ..Default::default() };
+    let req = rmb_net::queue::request(&job, ffmpeg, None).unwrap().unwrap();
+    assert_eq!((req.width, req.height), job.size(&still));
+    assert!(matches!(req.kind, JobKind::Still));
+    rmb_net::queue::run_job(&job, clients.clone(), ffmpeg, None, Arc::new(Mutex::new(Status::default())), Arc::new(AtomicBool::new(false))).unwrap();
+    let img = image::open(&png).unwrap();
+    assert_eq!((img.width(), img.height()), job.size(&still));
+
+    // An animation job: "to the end" stops at the last frame.
+    let mut scene = small_scene();
+    let mut anim = rmb_core::animation::Animation::default();
+    for k in 0..2 {
+        let mut s = small_scene();
+        s.camera.orbit(rmb_core::math::V3::ZERO, rmb_core::math::v3(0.0, 0.0, 1.0), 0.3 * k as f64, 0.0);
+        anim.keyframes.push(rmb_core::animation::Keyframe { scene: s, frames: 2, ..Default::default() });
+    }
+    scene.animation = Some(anim);
+    let last = rmb_core::animation::AnimationPlan::new(scene.animation.as_ref().unwrap()).unwrap().frame_count() - 1;
+    let frames = dir.join("frames");
+    let job = QueueJob { id: new_id(), name: "anim".into(), scene: Some(scene.to_json()), what: JobWhat::Animation { format: rmb_core::video::VideoFormat::PngSequence, from: 0, to: usize::MAX }, width: 24, height: 16, samples: 1, output: frames.clone(), ..Default::default() };
+    let status = Arc::new(Mutex::new(Status::default()));
+    rmb_net::queue::run_job(&job, clients.clone(), ffmpeg, None, status.clone(), Arc::new(AtomicBool::new(false))).unwrap();
+    assert_eq!(status.lock().unwrap().total, last + 1);
+    for i in 0..=last {
+        assert!(frames.join(format!("frame_{i:05}.png")).is_file(), "frame {i} missing");
+    }
+
+    // Mesh and voxel jobs stay on the server's machine.
+    let mesh = QueueJob { id: new_id(), name: "mesh".into(), scene: Some(still.to_json()), what: JobWhat::Mesh { mesh: Default::default() }, output: dir.join("m.ply"), ..Default::default() };
+    assert!(rmb_net::queue::request(&mesh, ffmpeg, None).unwrap().is_none());
+    assert!(rmb_net::queue::run_job(&mesh, clients, ffmpeg, None, Arc::new(Mutex::new(Status::default())), Arc::new(AtomicBool::new(false))).is_err());
+    std::fs::remove_dir_all(&dir).ok();
+}

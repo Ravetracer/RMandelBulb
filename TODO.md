@@ -259,7 +259,8 @@ Features the two programs have that RMandelbulb3D does not have yet, in the plan
       queue… (jobs from "Add to queue" in the export window with a scene snapshot, or scene
       files; saved in queue.json), `rmb-cli batch`. MB3D `BatchForm`, Mandelbulber
       `render_queue`
-  - [ ] Possible: run queue jobs on the network clients, mesh/voxel jobs in the queue
+  - [x] Queue jobs on the network clients (Render queue › On network clients, `batch --net`),
+        mesh/voxel jobs in the queue (mesh/voxel export window › Add to queue)
 - [x] Script expressions: animation drivers (path + expression of t, frame, u, value, @other
       values; `expr.rs`, `animation::Driver`), timeline › DRIVERS with a value picker.
       Mandelbulber `scripts`

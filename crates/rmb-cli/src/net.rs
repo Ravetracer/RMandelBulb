@@ -258,6 +258,62 @@ pub fn render(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// The clients of `rmb-cli batch --net`.
+pub struct BatchNet {
+    targets: Vec<Target>,
+    key: Option<String>,
+}
+
+/// Splits the network options of `rmb-cli batch` off `args` (`--net` with `--clients`,
+/// `--client`, `--local`, `--key`, `--wait`): returns the other arguments and, with `--net`,
+/// the clients to render the image and animation jobs on.
+pub fn batch_options(args: &[String]) -> Result<(Vec<String>, Option<BatchNet>), String> {
+    let (mut rest, mut net, mut on) = (Vec::new(), Vec::new(), false);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--net" => on = true,
+            "--local" => net.push(a.clone()),
+            "--clients" | "--client" | "--key" | "--wait" => {
+                net.push(a.clone());
+                net.push(it.next().cloned().ok_or_else(|| format!("{a} needs a value"))?);
+            }
+            _ => rest.push(a.clone()),
+        }
+    }
+    if !on {
+        return if net.is_empty() { Ok((rest, None)) } else { Err("--clients, --client, --local, --key and --wait need --net".into()) };
+    }
+    let o = parse(&net)?;
+    let mut targets = find_targets(&o)?;
+    if o.local {
+        targets.push(rmb_net::client::start_local(o.key.clone())?);
+    }
+    if targets.is_empty() {
+        return Err("no clients to render on (start them with: rmb-cli --network, or add --local)".into());
+    }
+    eprintln!("Image and animation jobs render on {} client{}:", targets.len(), if targets.len() == 1 { "" } else { "s" });
+    for t in &targets {
+        eprintln!("  {:<20} {}", t.name, t.specs.summary());
+    }
+    Ok((rest, Some(BatchNet { targets, key: o.key })))
+}
+
+/// Renders a queue job on the clients of `net` (blocking); `progress` gets the finished
+/// fraction.
+pub fn run_queue_job(job: &rmb_core::queue::QueueJob, net: &BatchNet, ffmpeg: &std::path::Path, mut progress: impl FnMut(f32)) -> Result<String, String> {
+    let status = Arc::new(Mutex::new(Status::default()));
+    let (st, job, targets, key, ffmpeg) = (status.clone(), job.clone(), net.targets.clone(), net.key.clone(), ffmpeg.to_path_buf());
+    let worker = std::thread::spawn(move || rmb_net::queue::run_job(&job, targets, &ffmpeg, key, st, Arc::new(AtomicBool::new(false))));
+    while !worker.is_finished() {
+        std::thread::sleep(Duration::from_millis(250));
+        if let Ok(s) = status.lock() {
+            progress(s.fraction());
+        }
+    }
+    worker.join().map_err(|_| "the job stopped unexpectedly".to_string())?
+}
+
 /// The clients to render on: found on the network (all, or the ones named) and given by
 /// address.
 fn find_targets(o: &NetOpts) -> Result<Vec<Target>, String> {

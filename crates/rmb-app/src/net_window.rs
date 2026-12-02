@@ -2,7 +2,8 @@
 
 //! Network render window: lists the render clients found on the network (`rmb-cli --network`
 //! on other machines), lets the user pick them and renders the scene's animation or a still
-//! image on them, with progress per client and for the whole job.
+//! image on them, with progress per client and for the whole job. The picked clients
+//! (`Clients`) also serve the render queue's network option.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,17 +27,173 @@ struct Running {
     handle: std::thread::JoinHandle<Result<String, String>>,
 }
 
-pub struct NetWindow {
-    pub open: bool,
+/// The render clients to use: found on the network, added by address and this computer. Shared
+/// by the network render window and the render queue.
+#[derive(Default)]
+pub struct Clients {
     discovery: Option<Result<Discovery, String>>,
     /// Chosen clients by id (announcement) or by address (added by hand).
     chosen: std::collections::HashSet<u64>,
-    /// Clients seen while the window was open: new ones start chosen.
+    /// Clients seen while the list was shown: new ones start chosen.
     known: std::collections::HashSet<u64>,
     manual: Vec<String>,
     manual_input: String,
-    local: bool,
+    pub local: bool,
     key: String,
+    /// The local client (started once, kept for later jobs).
+    local_target: Option<Target>,
+    /// The render queue needs the client list (keeps listening while the network window is
+    /// closed).
+    pub queue_listens: bool,
+    message: Option<String>,
+}
+
+impl Clients {
+    /// Starts listening for client announcements.
+    pub fn listen(&mut self) {
+        if self.discovery.is_none() {
+            self.discovery = Some(Discovery::start());
+        }
+    }
+
+    /// The shared key (None when empty).
+    pub fn key(&self) -> Option<String> {
+        (!self.key.is_empty()).then(|| self.key.clone())
+    }
+
+    /// The chosen clients that are still there, the ones added by address and this computer
+    /// (port 0 until `resolve` starts its client).
+    pub fn targets(&self) -> Vec<Target> {
+        self.targets_with(false)
+    }
+
+    /// `targets`, with `busy`: also chosen clients that announce they are busy (the render
+    /// queue's previous job may still hold them; the server waits until they are free).
+    pub fn targets_with(&self, busy: bool) -> Vec<Target> {
+        let mut t: Vec<Target> = match &self.discovery {
+            Some(Ok(d)) => d.clients().into_iter().filter(|s| self.chosen.contains(&s.info.id) && (busy || !s.info.busy) && s.info.version == rmb_net::version()).map(|s| Target { name: s.info.name, addr: s.addr, specs: s.info.specs }).collect(),
+            _ => Vec::new(),
+        };
+        for a in &self.manual {
+            if let Ok(addr) = rmb_net::discovery::parse_address(a) {
+                t.push(Target { name: a.clone(), addr, specs: Default::default() });
+            }
+        }
+        if self.local {
+            t.push(Target { name: format!("{} (this machine)", rmb_net::host_name()), addr: ([127, 0, 0, 1], 0).into(), specs: Default::default() });
+        }
+        t
+    }
+
+    /// The targets to render on (`busy` as in `targets_with`), with this computer's client
+    /// started (once, then reused).
+    pub fn resolve(&mut self, busy: bool) -> Result<Vec<Target>, String> {
+        let mut targets = self.targets_with(busy);
+        if self.local {
+            targets.retain(|t| t.addr.port() != 0);
+            if self.local_target.is_none() {
+                self.local_target = Some(rmb_net::client::start_local(self.key())?);
+            }
+            targets.extend(self.local_target.clone());
+        }
+        Ok(targets)
+    }
+
+    pub fn ui(&mut self, ui: &mut egui::Ui) {
+        ui.label(RichText::new("Start `rmb-cli --network` on every computer that should help; they show up here by themselves.").size(theme::fs(11.5)).color(theme::TEXT_MUTED));
+        let seen = match &self.discovery {
+            Some(Ok(d)) => d.clients(),
+            Some(Err(e)) => {
+                ui.label(RichText::new(e).color(theme::WARN));
+                Vec::new()
+            }
+            None => Vec::new(),
+        };
+        for s in &seen {
+            if self.known.insert(s.info.id) && !s.info.busy && s.info.version == rmb_net::version() {
+                self.chosen.insert(s.info.id);
+            }
+        }
+        let usable = seen.iter().filter(|s| !s.info.busy && s.info.version == rmb_net::version()).count();
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(format!("{} client{} found, {usable} ready", seen.len(), if seen.len() == 1 { "" } else { "s" })).strong());
+            if ui.small_button("All").on_hover_text("Choose all ready clients").clicked() {
+                self.chosen.extend(seen.iter().filter(|s| !s.info.busy).map(|s| s.info.id));
+            }
+            if ui.small_button("None").on_hover_text("Choose no client from the list").clicked() {
+                self.chosen.clear();
+            }
+        });
+        egui::Grid::new(ui.id().with("net-clients")).num_columns(3).spacing([10.0, 4.0]).striped(true).show(ui, |ui| {
+            for s in &seen {
+                let mut on = self.chosen.contains(&s.info.id);
+                let wrong = s.info.version != rmb_net::version();
+                let ok = !s.info.busy && !wrong;
+                if ui.add_enabled(ok, egui::Checkbox::new(&mut on, &s.info.name)).on_hover_text(format!("{} at {}", s.info.name, s.addr)).changed() {
+                    if on {
+                        self.chosen.insert(s.info.id);
+                    } else {
+                        self.chosen.remove(&s.info.id);
+                    }
+                }
+                ui.label(RichText::new(s.info.specs.summary()).size(theme::fs(11.5)));
+                let state = if wrong {
+                    format!("version {}", s.info.version)
+                } else if s.info.busy {
+                    "busy".into()
+                } else if s.info.key {
+                    "ready (needs the key)".into()
+                } else {
+                    "ready".into()
+                };
+                ui.label(RichText::new(state).size(theme::fs(11.5)).color(if ok { theme::TEXT_MUTED } else { theme::WARN }));
+                ui.end_row();
+            }
+            let mut remove = None;
+            for (k, a) in self.manual.iter().enumerate() {
+                ui.label(a);
+                ui.label(RichText::new("added by address").size(theme::fs(11.5)).color(theme::TEXT_MUTED));
+                if ui.small_button("Remove").on_hover_text("Remove this client from the list").clicked() {
+                    remove = Some(k);
+                }
+                ui.end_row();
+            }
+            if let Some(k) = remove {
+                self.manual.remove(k);
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut self.manual_input).hint_text("host or host:port").desired_width(160.0)).on_hover_text("A client the announcements do not reach (another subnet, blocked broadcasts)");
+            if ui.button("Add").on_hover_text("Adds the client at this address").clicked() {
+                if self.manual_input.trim().is_empty() {
+                    self.message = Some("Enter a host name or address first".into());
+                } else {
+                    match rmb_net::discovery::parse_address(self.manual_input.trim()) {
+                        Ok(_) => {
+                            self.message = Some(format!("Added {}", self.manual_input.trim()));
+                            self.manual.push(self.manual_input.trim().to_string());
+                            self.manual_input.clear();
+                        }
+                        Err(e) => self.message = Some(e),
+                    }
+                }
+            }
+        });
+        if let Some(m) = &self.message {
+            ui.label(RichText::new(m).size(theme::fs(11.5)).color(theme::TEXT_MUTED));
+        }
+        widgets::grid(ui, "net-opts", |ui| {
+            widgets::checkbox(ui, "This computer too", "Renders on this computer's graphics card as well, like another client", &mut self.local);
+            widgets::label(ui, "Key", "Shared key: clients started with --key only work for a server that knows it");
+            ui.add(egui::TextEdit::singleline(&mut self.key).password(true).desired_width(160.0));
+            ui.end_row();
+        });
+    }
+}
+
+pub struct NetWindow {
+    pub open: bool,
+    pub clients: Clients,
     animation: bool,
     width: u32,
     height: u32,
@@ -50,8 +207,6 @@ pub struct NetWindow {
     keep_frames: bool,
     doc_dir: Option<PathBuf>,
     running: Option<Running>,
-    /// The local client (started once, kept for later jobs).
-    local_target: Option<Target>,
     message: Option<String>,
 }
 
@@ -59,13 +214,7 @@ impl NetWindow {
     pub fn new(samples: u32) -> Self {
         NetWindow {
             open: false,
-            discovery: None,
-            chosen: Default::default(),
-            known: Default::default(),
-            manual: Vec::new(),
-            manual_input: String::new(),
-            local: false,
-            key: String::new(),
+            clients: Clients::default(),
             animation: true,
             width: 0,
             height: 0,
@@ -79,7 +228,6 @@ impl NetWindow {
             keep_frames: false,
             doc_dir: None,
             running: None,
-            local_target: None,
             message: None,
         }
     }
@@ -91,14 +239,12 @@ impl NetWindow {
 
     /// A job runs on this computer's graphics card too (the preview pauses).
     pub fn local_busy(&self) -> bool {
-        self.running.is_some() && self.local
+        self.running.is_some() && self.clients.local
     }
 
     pub fn open_for(&mut self, scene: &Scene, doc_path: Option<&PathBuf>) {
         self.open = true;
-        if self.discovery.is_none() {
-            self.discovery = Some(Discovery::start());
-        }
+        self.clients.listen();
         self.doc_dir = doc_path.and_then(|p| p.parent()).map(Path::to_path_buf);
         if self.running.is_none() {
             self.width = scene.width;
@@ -131,9 +277,9 @@ impl NetWindow {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
         if !self.open {
-            // Stop listening when the window closes (and nothing runs).
-            if self.running.is_none() {
-                self.discovery = None;
+            // Stop listening when the window closes (and nothing runs or needs the list).
+            if self.running.is_none() && !self.clients.queue_listens {
+                self.clients.discovery = None;
             }
             return finished;
         }
@@ -152,17 +298,17 @@ impl NetWindow {
                 }
                 return;
             }
-            self.clients_ui(ui);
+            self.clients.ui(ui);
             ui.separator();
             self.job_ui(ui, scene, anim.as_ref(), &program);
             ui.add_space(6.0);
-            let targets = self.targets();
+            let targets = self.clients.targets();
             let output_ok = if self.animation { self.movie_path.is_some() } else { self.image_path.is_some() };
             let movie_ok = !self.animation || !self.format.needs_ffmpeg() || rmb_core::video::ffmpeg_available(&program);
             let ready = !targets.is_empty() && output_ok && movie_ok;
             ui.horizontal(|ui| {
                 if ui.add_enabled(ready, egui::Button::new(RichText::new(format!("{}  Render on {} client{}", crate::icons::EXPORT, targets.len(), if targets.len() == 1 { "" } else { "s" })).strong()).fill(theme::ACCENT_DIM)).clicked() {
-                    self.start(scene, anim.as_ref(), targets.clone(), program.clone());
+                    self.start(scene, anim.as_ref(), program.clone());
                 }
                 let why = if targets.is_empty() {
                     "Choose at least one client"
@@ -181,89 +327,6 @@ impl NetWindow {
         });
         self.open = open;
         finished
-    }
-
-    fn clients_ui(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Start `rmb-cli --network` on every computer that should help; they show up here by themselves.").size(theme::fs(11.5)).color(theme::TEXT_MUTED));
-        let seen = match &self.discovery {
-            Some(Ok(d)) => d.clients(),
-            Some(Err(e)) => {
-                ui.label(RichText::new(e).color(theme::WARN));
-                Vec::new()
-            }
-            None => Vec::new(),
-        };
-        for s in &seen {
-            if self.known.insert(s.info.id) && !s.info.busy && s.info.version == rmb_net::version() {
-                self.chosen.insert(s.info.id);
-            }
-        }
-        let usable = seen.iter().filter(|s| !s.info.busy && s.info.version == rmb_net::version()).count();
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("{} client{} found, {usable} ready", seen.len(), if seen.len() == 1 { "" } else { "s" })).strong());
-            if ui.small_button("All").on_hover_text("Choose all ready clients").clicked() {
-                self.chosen.extend(seen.iter().filter(|s| !s.info.busy).map(|s| s.info.id));
-            }
-            if ui.small_button("None").clicked() {
-                self.chosen.clear();
-            }
-        });
-        egui::Grid::new("net-clients").num_columns(3).spacing([10.0, 4.0]).striped(true).show(ui, |ui| {
-            for s in &seen {
-                let mut on = self.chosen.contains(&s.info.id);
-                let wrong = s.info.version != rmb_net::version();
-                let ok = !s.info.busy && !wrong;
-                if ui.add_enabled(ok, egui::Checkbox::new(&mut on, &s.info.name)).on_hover_text(format!("{} at {}", s.info.name, s.addr)).changed() {
-                    if on {
-                        self.chosen.insert(s.info.id);
-                    } else {
-                        self.chosen.remove(&s.info.id);
-                    }
-                }
-                ui.label(RichText::new(s.info.specs.summary()).size(theme::fs(11.5)));
-                let state = if wrong {
-                    format!("version {}", s.info.version)
-                } else if s.info.busy {
-                    "busy".into()
-                } else if s.info.key {
-                    "ready (needs the key)".into()
-                } else {
-                    "ready".into()
-                };
-                ui.label(RichText::new(state).size(theme::fs(11.5)).color(if ok { theme::TEXT_MUTED } else { theme::WARN }));
-                ui.end_row();
-            }
-            let mut remove = None;
-            for (k, a) in self.manual.iter().enumerate() {
-                ui.label(a);
-                ui.label(RichText::new("added by address").size(theme::fs(11.5)).color(theme::TEXT_MUTED));
-                if ui.small_button("Remove").clicked() {
-                    remove = Some(k);
-                }
-                ui.end_row();
-            }
-            if let Some(k) = remove {
-                self.manual.remove(k);
-            }
-        });
-        ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.manual_input).hint_text("host or host:port").desired_width(160.0)).on_hover_text("A client the announcements do not reach (another subnet, blocked broadcasts)");
-            if ui.button("Add").clicked() && !self.manual_input.trim().is_empty() {
-                match rmb_net::discovery::parse_address(self.manual_input.trim()) {
-                    Ok(_) => {
-                        self.manual.push(self.manual_input.trim().to_string());
-                        self.manual_input.clear();
-                    }
-                    Err(e) => self.message = Some(e),
-                }
-            }
-        });
-        widgets::grid(ui, "net-opts", |ui| {
-            widgets::checkbox(ui, "This computer too", "Renders on this computer's graphics card as well, like another client", &mut self.local);
-            widgets::label(ui, "Key", "Shared key: clients started with --key only work for a server that knows it");
-            ui.add(egui::TextEdit::singleline(&mut self.key).password(true).desired_width(160.0));
-            ui.end_row();
-        });
     }
 
     fn job_ui(&mut self, ui: &mut egui::Ui, scene: &Scene, anim: Option<&rmb_core::animation::Animation>, program: &Path) {
@@ -364,38 +427,14 @@ impl NetWindow {
         });
     }
 
-    /// The chosen clients that are still there, the ones added by address and this computer.
-    fn targets(&self) -> Vec<Target> {
-        let mut t: Vec<Target> = match &self.discovery {
-            Some(Ok(d)) => d.clients().into_iter().filter(|s| self.chosen.contains(&s.info.id) && !s.info.busy && s.info.version == rmb_net::version()).map(|s| Target { name: s.info.name, addr: s.addr, specs: s.info.specs }).collect(),
-            _ => Vec::new(),
+    fn start(&mut self, scene: &Scene, anim: Option<&rmb_core::animation::Animation>, ffmpeg: PathBuf) {
+        let targets = match self.clients.resolve(false) {
+            Ok(t) => t,
+            Err(e) => {
+                self.message = Some(e);
+                return;
+            }
         };
-        for a in &self.manual {
-            if let Ok(addr) = rmb_net::discovery::parse_address(a) {
-                t.push(Target { name: a.clone(), addr, specs: Default::default() });
-            }
-        }
-        if self.local {
-            t.push(Target { name: format!("{} (this machine)", rmb_net::host_name()), addr: ([127, 0, 0, 1], 0).into(), specs: Default::default() });
-        }
-        t
-    }
-
-    fn start(&mut self, scene: &Scene, anim: Option<&rmb_core::animation::Animation>, mut targets: Vec<Target>, ffmpeg: PathBuf) {
-        // The local client: started once, reused.
-        if self.local {
-            targets.retain(|t| t.addr.port() != 0);
-            if self.local_target.is_none() {
-                match rmb_net::client::start_local((!self.key.is_empty()).then(|| self.key.clone())) {
-                    Ok(t) => self.local_target = Some(t),
-                    Err(e) => {
-                        self.message = Some(e);
-                        return;
-                    }
-                }
-            }
-            targets.extend(self.local_target.clone());
-        }
         let (kind, output) = if self.animation && anim.is_some() {
             let Some(path) = self.movie_path.clone() else { return };
             (JobKind::Animation { from: self.from, to: self.to }, Output::Animation { path, format: self.format, ffmpeg, keep_frames: self.keep_frames })
@@ -403,7 +442,7 @@ impl NetWindow {
             let Some(path) = self.image_path.clone() else { return };
             (JobKind::Still, Output::Still { path, kind: self.image_kind })
         };
-        let req = JobRequest { scene: scene.clone(), scene_dir: self.doc_dir.clone(), width: self.width, height: self.height, samples: self.samples, kind, output, key: (!self.key.is_empty()).then(|| self.key.clone()), tiles: None };
+        let req = JobRequest { scene: scene.clone(), scene_dir: self.doc_dir.clone(), width: self.width, height: self.height, samples: self.samples, kind, output, key: self.clients.key(), tiles: None };
         let status = Arc::new(Mutex::new(Status::default()));
         let cancel = Arc::new(AtomicBool::new(false));
         let (st, ca) = (status.clone(), cancel.clone());
