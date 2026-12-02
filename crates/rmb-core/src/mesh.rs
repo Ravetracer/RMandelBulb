@@ -1255,15 +1255,21 @@ impl LineHits {
 // ---------------------------------------------------------------------------------------------
 // Volume
 
-/// Largest error of the interpolated grid distance, in voxels: the distance from a point to the
-/// farthest corner of its grid cell (a distance changes by at most that much in between).
-pub const GRID_ERROR: f64 = 1.732_050_807_568_877_2;
-/// Where the grid distance is below this many voxels, the exact distance to the triangles is
-/// used: models keep their detail (thin parts, sharp edges) at any viewing distance.
-pub const NEAR: f64 = 2.75;
-/// The exact search looks this many voxels far (at least `NEAR + GRID_ERROR`, so it finds the
+/// Largest error of the interpolated grid distance, in voxels. The interpolation is a weighted
+/// mean of the corner values, and a distance changes by at most the distance moved, so the
+/// error is at most the weighted mean distance to the corners: largest at the cell center,
+/// sqrt(3) / 2. A little is added for the 16-bit rounding of the stored values.
+pub const GRID_ERROR: f64 = 0.868;
+/// The exact distance to the triangles is used where the grid's lower bound `|g| - GRID_ERROR`
+/// is below `NEAR_MIN` voxels, or below four times the precision `h` of the estimate (a grid
+/// value of 4 h or more never counts as a hit, so hits, refinement and normals always see the
+/// exact distance: models keep their detail at any viewing distance), but at most `NEAR`.
+pub const NEAR_MIN: f64 = 0.25;
+/// See [`NEAR_MIN`].
+pub const NEAR: f64 = 1.02;
+/// The exact search looks this many voxels far (at least `NEAR + 2 GRID_ERROR`, so it finds the
 /// nearest triangle of every point in the near zone).
-pub const SEARCH_RANGE: f64 = 4.5;
+pub const SEARCH_RANGE: f64 = 2.8;
 /// Depth of the traversal stack of the triangle search (CPU and GPU).
 pub const STACK: usize = 32;
 
@@ -1429,14 +1435,15 @@ impl Volume {
 
     /// Signed distance at model-space point `q` (a lower bound of the true distance).
     ///
-    /// Inside the grid box: the grid distance `g`. Where `|g| < NEAR` voxels, the exact distance
+    /// Inside the grid box: the grid distance `g`. Near the surface (`|g| - GRID_ERROR` below 4 h,
+    /// within `NEAR_MIN`..`NEAR` voxels, `h`: the precision the caller needs), the exact distance
     /// to the nearest triangle (searched up to `SEARCH_RANGE` voxels), negative where
     /// `g < -voxel` or where `g < 0` and `q` is behind that triangle's face (parts thinner
     /// than the grid and open surfaces are shells). Elsewhere `g` moved toward
     /// zero by `GRID_ERROR` voxels. Outside the grid box: the larger of the distance from `q` to
     /// `bounds` (the tight mesh box) and the value at the nearest point of the grid box minus
     /// the distance to it; both are lower bounds.
-    pub fn distance(&self, q: [f64; 3]) -> f64 {
+    pub fn distance(&self, q: [f64; 3], h: f64) -> f64 {
         if self.dist.is_empty() {
             return box_distance(q, &self.bounds);
         }
@@ -1450,7 +1457,7 @@ impl Volume {
             let away = (0..3).map(|k| (q[k] - c[k]) * (q[k] - c[k])).sum::<f64>().sqrt();
             return box_distance(q, &self.bounds).max(far - away);
         }
-        if g.abs() >= NEAR * self.voxel {
+        if g.abs() - e >= (4.0 * h).clamp(NEAR_MIN * self.voxel, NEAR * self.voxel) {
             return far;
         }
         let range = SEARCH_RANGE * self.voxel;
@@ -2442,13 +2449,13 @@ mod tests {
                 }
             }
             let want = sdf(p).clamp(-cap, cap);
-            let got = vol.distance(p);
+            let got = vol.distance(p, 0.0);
             assert!(got.abs() <= want.abs() + slack + 1e-5, "not a lower bound at {p:?}: got {got}, want {want}, voxel {v}");
             assert!((got - want).abs() < (2.0 * GRID_ERROR + 1.0) * v + slack, "at {p:?}: got {got}, want {want}, voxel {v}");
-            if want.abs() < NEAR * v - GRID_ERROR * v {
+            if want.abs() < NEAR_MIN * v {
                 assert!((got.abs() - want.abs()).abs() < slack + 1e-5, "not exact at {p:?}: got {got}, want {want}");
             }
-            if want > 0.0 || want < -(NEAR + GRID_ERROR) * v {
+            if want > 0.0 || want < -(NEAR_MIN + 2.0 * GRID_ERROR) * v {
                 assert_eq!(got < 0.0, want < 0.0, "sign at {p:?}: got {got}, want {want}");
             }
         }
@@ -2459,7 +2466,7 @@ mod tests {
         let vol = bake(&sphere(48, 24), &opts(40), &no_progress);
         assert_eq!(vol.res, [40, 40, 40]);
         check_sdf(&vol, |p| dot(p, p).sqrt() - 1.0, 0.01);
-        assert!(vol.distance([0.0; 3]) < -0.75);
+        assert!(vol.distance([0.0; 3], 0.0) < -0.75);
         assert!(vol.color([0.0; 3], &vol.file_look()).is_none());
     }
 
@@ -2500,17 +2507,17 @@ mod tests {
         let vol = bake(&m, &ModelOptions { keep_units: true, ..opts(32) }, &no_progress);
         assert!(vol.voxel > 0.05);
         for z in [0.0025, 0.004, 0.01, 0.05] {
-            let d = vol.distance([0.2, 0.1, z]);
+            let d = vol.distance([0.2, 0.1, z], 0.02);
             assert!((d - (z - 0.002)).abs() < 1e-6, "plate at z {z}: {d}");
-            let d = vol.distance([0.2, 0.1, -z]);
+            let d = vol.distance([0.2, 0.1, -z], 0.02);
             assert!((d - (z - 0.002)).abs() < 1e-6, "plate below at z {z}: {d}");
         }
         // Inside a part thinner than the grid: the distance to its faces (a shell).
-        assert!((vol.distance([0.2, 0.1, 0.001]) - 0.001).abs() < 1e-6);
-        // The open quad is a surface seen from both sides.
-        for dz in [0.001, 0.01, 0.1] {
-            assert!((vol.distance([-0.3, 0.4, 0.5 + dz]) - dz).abs() < 1e-6);
-            assert!((vol.distance([-0.3, 0.4, 0.5 - dz]) - dz).abs() < 1e-6);
+        assert!((vol.distance([0.2, 0.1, 0.001], 0.0) - 0.001).abs() < 1e-6);
+        // The open quad is a surface seen from both sides (exact within 4 h).
+        for dz in [0.001, 0.01, 0.05] {
+            assert!((vol.distance([-0.3, 0.4, 0.5 + dz], 0.02) - dz).abs() < 1e-6);
+            assert!((vol.distance([-0.3, 0.4, 0.5 - dz], 0.02) - dz).abs() < 1e-6);
         }
     }
 
@@ -2527,9 +2534,9 @@ mod tests {
         });
         assert!(m.triangles.len() < before && m.triangles.len() + 40 > before && before - m.triangles.len() > 4, "removed {}", before - m.triangles.len());
         let vol = bake(&m, &opts(40), &no_progress);
-        assert!(vol.distance([0.0; 3]) < -0.75);
-        assert!(vol.distance([0.0, 0.0, 0.5]) < -0.3);
-        assert!(vol.distance([0.5, 0.0, 0.0]) < -0.3);
+        assert!(vol.distance([0.0; 3], 0.0) < -0.75);
+        assert!(vol.distance([0.0, 0.0, 0.5], 0.0) < -0.3);
+        assert!(vol.distance([0.5, 0.0, 0.0], 0.0) < -0.3);
         // Every grid point away from the surface has the right sign.
         let (nx, ny) = (vol.res[0] as usize, vol.res[1] as usize);
         for (n, &v) in vol.dist.iter().enumerate() {
@@ -2547,10 +2554,10 @@ mod tests {
         let mut rng = Lcg(3);
         for _ in 0..500 {
             let p: [f64; 3] = std::array::from_fn(|_| (rng.next() - 0.5) * 8.0);
-            let d = vol.distance(p);
+            let d = vol.distance(p, 0.0);
             assert!(d.abs() <= (dot(p, p).sqrt() - 1.0).abs() + vol.voxel, "at {p:?}: {d}");
         }
-        assert!((vol.distance([3.0, 0.0, 0.0]) - 2.0).abs() < 1e-9);
+        assert!((vol.distance([3.0, 0.0, 0.0], 0.0) - 2.0).abs() < 1e-9);
     }
 
     #[test]
@@ -2576,7 +2583,7 @@ mod tests {
         }
         let kept = bake(&m, &ModelOptions { keep_units: true, ..opts(32) }, &no_progress);
         assert_eq!(kept.bounds, b);
-        assert!(kept.distance([3.0, -3.5, 3.0]) < 0.0);
+        assert!(kept.distance([3.0, -3.5, 3.0], 0.0) < 0.0);
     }
 
     fn temp_dir(name: &str) -> PathBuf {
@@ -2657,7 +2664,7 @@ mod tests {
         assert_eq!(mesh.triangles, src.triangles);
         assert!(!mesh.has_colors());
         let vol = bake(&mesh, &opts(24), &no_progress);
-        assert!(vol.distance([0.0; 3]) < -0.25 && !vol.file_look().colored);
+        assert!(vol.distance([0.0; 3], 0.0) < -0.25 && !vol.file_look().colored);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2678,7 +2685,7 @@ mod tests {
         assert_eq!(mesh.triangles.len(), 12);
         let vol = bake(&mesh, &opts(24), &no_progress);
         assert_color(&vol, [0.3, 0.2, 1.1], [0.0, 0.0, 1.0]);
-        assert!(vol.distance([0.0; 3]) < -0.75);
+        assert!(vol.distance([0.0; 3], 0.0) < -0.75);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

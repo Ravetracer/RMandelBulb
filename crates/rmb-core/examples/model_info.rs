@@ -64,7 +64,7 @@ fn main() {
     let hi = v.grid_max();
     for _ in 0..200_000 {
         let q: [f64; 3] = std::array::from_fn(|k| v.min[k] + next() * (hi[k] - v.min[k]));
-        let d = v.distance(q);
+        let d = v.distance(q, 0.0);
         if d.abs() < 3.0 * v.voxel {
             n += 1;
         }

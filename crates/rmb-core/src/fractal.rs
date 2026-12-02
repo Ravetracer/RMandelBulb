@@ -1171,7 +1171,7 @@ impl Evaluator<'_> {
                     }
                     (d * ob.scale, Orbit { dr: 1.0, escaped: true, ..Orbit::default() })
                 }
-                ObjectShape::Model(m) => (m.as_ref().map_or(crate::compose::NO_MODEL, |m| m.vol.distance(q.to_array())) * ob.scale, Orbit { dr: 1.0, escaped: true, ..Orbit::default() }),
+                ObjectShape::Model(m) => (m.as_ref().map_or(crate::compose::NO_MODEL, |m| m.vol.distance(q.to_array(), h / ob.scale)) * ob.scale, Orbit { dr: 1.0, escaped: true, ..Orbit::default() }),
             };
             // The first member of a group starts it (its operation does not count).
             let op = if de >= crate::compose::EMPTY_DISTANCE { 0 } else { ob.op };
@@ -1251,7 +1251,7 @@ impl Evaluator<'_> {
                 (fractal_orbit(f, r1, r2, q, h).de * f.scene_de_scale).max(0.0)
             }
             ObjectShape::Primitive(kind, a) => crate::compose::primitive_distance(*kind, *a, q),
-            ObjectShape::Model(m) => m.as_ref().map_or(crate::compose::NO_MODEL, |m| m.vol.distance(q.to_array())),
+            ObjectShape::Model(m) => m.as_ref().map_or(crate::compose::NO_MODEL, |m| m.vol.distance(q.to_array(), h)),
         }
     }
 

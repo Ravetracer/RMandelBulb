@@ -92,8 +92,12 @@
   - [x] FBX import (ufbx: binary and ASCII), a disk cache of the baked distance grids, normal
         maps (glTF, FBX, or assigned per material), emissive materials (glTF/FBX emission,
         OBJ `Ke`, or set per material)
-  - [ ] Possible: faster near-surface search (models make renders about 2x slower than the grid
-        alone)
+  - [x] Faster near-surface search: the grid error bound halved (√3/2 voxels) and the exact
+        zone tied to the hit threshold (4 h, 0.25-1.02 voxels); 200k-triangle knot 621 → 216 ms
+        per pass, 960 × 540 render 28 → 15 s, same image
+  - [ ] Possible: still ~6x slower than the grid alone on dense meshes (the exact search sees
+        every triangle within the distance); per-cell candidate lists or a finer sparse grid
+        near the surface
 - [x] Texture layers instead of colors, or as masks over the colors with layer blend modes
       (color, bump and glow layers; triplanar, planar, spherical, cylindrical, orbit mapping)
   - [x] Image alpha as opacity, normal map layers (tangent frame from the mapping's u/v

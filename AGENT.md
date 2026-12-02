@@ -852,10 +852,15 @@ cargo clippy -j 8 --workspace --all-targets
   materials by name, colors, color textures, glTF/FBX normal maps and emission, OBJ `Ke`; images that
   are not where the file says are looked up near the model, `nearby_images`) and bakes a signed
   distance grid (exact triangle distances through a BVH; sign by ray parity along three axes,
-  majority vote) plus the triangles with a BVH. `Volume::distance` uses the grid away from the
-  surface (moved toward zero by `GRID_ERROR` voxels, so it stays a lower bound) and the exact
-  nearest-triangle distance within `NEAR` voxels: thin parts and open surfaces become shells and
-  stay visible at any distance. Colors come from the nearest triangle (material color × vertex
+  majority vote) plus the triangles with a BVH. `Volume::distance(q, h)` uses the grid away from the
+  surface (moved toward zero by `GRID_ERROR` = √3/2 voxels, the largest weighted distance to
+  the cell corners, so it stays a lower bound) and the exact nearest-triangle distance where
+  that lower bound is below 4 h (h: the caller's precision, half the hit threshold in the
+  march), clamped to `NEAR_MIN`..`NEAR` voxels: hits, refinement and normals always see exact
+  distances, thin parts and open surfaces become shells and stay visible at any distance. The
+  search costs about the number of triangles within the distance (dense meshes: dozens per
+  call), so the zone is kept small; measured 2026-12-02 on a 200k-triangle knot (640 × 360):
+  621 → 216 ms per pass (grid alone: 35 ms). Colors come from the nearest triangle (material color × vertex
   color × texture), resolved through a `Look` (cached per volume and settings, `Model::new`):
   the file's materials with the scene's `ModelRef::materials` overrides (color, color texture,
   bump, specular and normal maps, emission; image paths relative to the model). Normal maps

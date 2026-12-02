@@ -392,7 +392,7 @@ fn objects(prog: &Program) -> String {
                 let _ = writeln!(s, "        b.de = prim_de({kind}u, ob.prim, ob.prim2, ob.prim3, ob.julia, q) * sc;\n        b.escaped = true;");
             }
             ObjectShape::Model(_) => {
-                let _ = writeln!(s, "        b.de = model_de({j}u, q) * sc;\n        b.escaped = true;");
+                let _ = writeln!(s, "        b.de = model_de({j}u, q, h / sc) * sc;\n        b.escaped = true;");
             }
         }
         let _ = writeln!(s, "        let c = combine_op(op, o.de, b.de, ob.inv2.w);\n        if (c.y > 0.5) {{\n            o = b;\n            o.obj = {}u;\n        }}\n        o.de = c.x;\n    }}", j + 1);

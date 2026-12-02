@@ -29,6 +29,9 @@ and the release workflow uses it as the release notes.
   show an estimate of the sampled share, size, memory and time before the export.
 - MagicaVoxel exports larger than 256³ become several 256³ models in one `.vox` scene (up to
   2048 per side, shared palette).
+- Scenes with imported 3D models render faster: up to about 3x with finely tessellated models
+  (the exact distance to the triangles is only searched where the view needs it), with the
+  same picture.
 
 ## [1.9.0] - 2026-12-02
 

@@ -236,10 +236,11 @@ struct Obj {
 @group(0) @binding(7) var<storage, read> vols: array<u32>;
 
 const MODEL_HEADER: u32 = 32u;
-// mesh.rs GRID_ERROR, NEAR, SEARCH_RANGE, STACK.
-const MODEL_GRID_ERROR: f32 = 1.7320508;
-const MODEL_NEAR: f32 = 2.75;
-const MODEL_RANGE: f32 = 4.5;
+// mesh.rs GRID_ERROR, NEAR_MIN, NEAR, SEARCH_RANGE, STACK.
+const MODEL_GRID_ERROR: f32 = 0.868;
+const MODEL_NEAR_MIN: f32 = 0.25;
+const MODEL_NEAR: f32 = 1.02;
+const MODEL_RANGE: f32 = 2.8;
 const MODEL_STACK: u32 = 32u;
 
 fn vol_f(i: u32) -> f32 {
@@ -401,8 +402,8 @@ fn model_behind(h: u32, q: vec3<f32>, n: TriHit) -> bool {
     return dot(q - p, cross(ab, ac)) < 0.0;
 }
 
-// Mirrors mesh::Volume::distance.
-fn model_de(j: u32, q: vec3<f32>) -> f32 {
+// Mirrors mesh::Volume::distance (prec: its h, the precision in model units).
+fn model_de(j: u32, q: vec3<f32>, prec: f32) -> f32 {
     let h = j * MODEL_HEADER;
     let res = vec3<u32>(vols[h], vols[h + 1u], vols[h + 2u]);
     if (res.x == 0u) {
@@ -433,7 +434,7 @@ fn model_de(j: u32, q: vec3<f32>) -> f32 {
         let away = length(q - clamp(q, mn, hi));
         return max(length(max(max(lo - q, q - up), vec3<f32>(0.0))), far - away);
     }
-    if (abs(g) >= MODEL_NEAR * voxel) {
+    if (abs(g) - e >= clamp(4.0 * prec, MODEL_NEAR_MIN * voxel, MODEL_NEAR * voxel)) {
         return far;
     }
     let range = MODEL_RANGE * voxel;
