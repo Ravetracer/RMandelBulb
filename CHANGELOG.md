@@ -12,6 +12,8 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-02
+
 - Scene composition: boolean groups (**+ › Group**), like Mandelbulber's object tree. A
   group combines its members first and the result like one object (add, cut away,
   intersect, smoothly or not); groups can be nested up to four levels.
