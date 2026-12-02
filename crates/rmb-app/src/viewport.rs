@@ -129,6 +129,8 @@ pub struct Viewport {
     /// Where the gizmo drag acts: follows the pointer, at a tenth of its movement while Ctrl or
     /// Alt is held (switching mid-drag does not make the handle jump).
     gizmo_pointer: egui::Pos2,
+    /// Where the gizmo drag started (its eye image in stereo pairs).
+    gizmo_origin: egui::Pos2,
     /// Fly mode: the mouse is captured and steers.
     pub mouse_look: bool,
     /// Whether the cursor is currently hidden and grabbed.
@@ -205,6 +207,7 @@ impl Viewport {
             main_gizmos: false,
             gizmo: None,
             gizmo_pointer: egui::Pos2::ZERO,
+            gizmo_origin: egui::Pos2::ZERO,
             mouse_look: false,
             grabbed: false,
             flare_job: None,
@@ -299,15 +302,14 @@ impl Viewport {
         }
         // Light gizmos take the drags that start on one of their handles.
         let editing = !previewing && self.recording.is_none();
-        // Gizmos and guides follow the perspective image (not fisheyes, panoramas, stereo).
-        let plain = doc.scene.view.is_plain();
-        let gizmos_on = self.show_lights && editing && plain;
+        // Gizmos and guides follow the projection, in each eye's image of a stereo pair.
+        let gizmos_on = self.show_lights && editing;
         // The selected composed object has its move gizmo whatever the light gizmos do.
         let object = match self.selected_object {
             Some(k) => Some(k).filter(|k| *k < doc.scene.objects.len()),
             None => self.main_gizmos.then_some(crate::gizmos::MAIN),
         };
-        let object_on = object.is_some() && editing && plain;
+        let object_on = object.is_some() && editing;
         let mut hover_handle = None;
         // Ctrl+click selects the object under the cursor (the main fractal or a composed one).
         if editing
@@ -323,10 +325,10 @@ impl Viewport {
         }
         if gizmos_on || object_on {
             use crate::gizmos;
-            let proj = gizmos::Proj::new(&doc.scene.camera, doc.scene.aspect(), rect);
-            let mut hs = if gizmos_on { gizmos::handles(&doc.scene, self.selected_light, &proj, rect) } else { Vec::new() };
+            let projs = gizmos::Proj::views(&doc.scene, rect);
+            let mut hs = if gizmos_on { gizmos::handles(&doc.scene, self.selected_light, &projs, rect) } else { Vec::new() };
             if let Some(k) = object.filter(|_| object_on) {
-                hs.extend(gizmos::object_handles(&doc.scene, k, &proj, self.gizmo_mode));
+                hs.extend(gizmos::object_handles(&doc.scene, k, &projs, self.gizmo_mode));
             }
             hover_handle = resp.hover_pos().and_then(|p| gizmos::hit(&hs, p, self.selected_light));
             if resp.drag_started_by(PointerButton::Primary)
@@ -334,6 +336,7 @@ impl Viewport {
             {
                 self.gizmo = gizmos::hit(&hs, o, self.selected_light);
                 self.gizmo_pointer = o;
+                self.gizmo_origin = o;
             }
             if let Some(h) = self.gizmo.or(hover_handle.filter(|_| resp.clicked()))
                 && gizmos::object_of(h).is_none()
@@ -347,7 +350,10 @@ impl Viewport {
                     let (depth, fine) = ui.input(|i| (i.modifiers.shift, i.modifiers.command || i.modifiers.alt));
                     let delta = resp.drag_delta() * if fine { 0.1 } else { 1.0 };
                     self.gizmo_pointer += delta;
-                    gizmos::apply(h, &mut doc.scene, &proj, rect, self.gizmo_pointer, delta, depth);
+                    // The drag acts in the eye image where it started.
+                    if let Some(proj) = gizmos::Proj::at(&projs, self.gizmo_origin) {
+                        gizmos::apply(h, &mut doc.scene, proj, rect, self.gizmo_pointer, delta, depth);
+                    }
                     self.nav();
                 }
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
@@ -404,8 +410,8 @@ impl Viewport {
             texture = Some(t);
         }
         let camera = shown.camera.clone();
-        let aspect = shown.aspect();
-        let shown_plain = shown.view.is_plain();
+        // The shown image's projection and eyes (an animation frame may differ from the scene).
+        let shown_projs = crate::gizmos::Proj::views(shown, rect);
         self.preview = preview;
         self.frame_cache = frame_cache;
         if let Some(tex) = texture {
@@ -414,23 +420,21 @@ impl Viewport {
         if prefs.keep_aspect {
             ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(1.0, theme::BORDER), egui::StrokeKind::Outside);
         }
-        if self.show_guides && shown_plain {
-            crate::gizmos::draw_grid(ui.painter(), &crate::gizmos::Proj::new(&camera, aspect, rect), rect);
+        if self.show_guides {
+            crate::gizmos::draw_grid(ui.painter(), &shown_projs, rect);
         }
-        if let Some((lo, hi)) = self.export_box.filter(|_| shown_plain) {
-            crate::gizmos::draw_box(ui.painter(), &crate::gizmos::Proj::new(&camera, aspect, rect), rect, lo, hi);
+        if let Some((lo, hi)) = self.export_box {
+            crate::gizmos::draw_box(ui.painter(), &shown_projs, rect, lo, hi);
         }
-        if shown_plain {
-            self.draw_overlay(ui, rect, &camera, aspect);
-        }
+        self.draw_overlay(ui, rect, &shown_projs);
         if gizmos_on || object_on {
-            let proj = crate::gizmos::Proj::new(&doc.scene.camera, doc.scene.aspect(), rect);
+            let projs = crate::gizmos::Proj::views(&doc.scene, rect);
             let active = self.gizmo.or(hover_handle);
             if gizmos_on {
-                crate::gizmos::draw(ui.painter(), &doc.scene, self.selected_light, &proj, rect, active);
+                crate::gizmos::draw(ui.painter(), &doc.scene, self.selected_light, &projs, rect, active);
             }
             if let Some(k) = object.filter(|_| object_on) {
-                crate::gizmos::draw_object(ui.painter(), &doc.scene, k, &proj, rect, active, self.gizmo_mode);
+                crate::gizmos::draw_object(ui.painter(), &doc.scene, k, &projs, rect, active, self.gizmo_mode);
             }
             if let (Some(h), Some(p)) = (active, resp.hover_pos().or(resp.interact_pointer_pos())) {
                 let mut text = crate::gizmos::tip(h, &doc.scene);
@@ -795,48 +799,28 @@ impl Viewport {
         }
     }
 
-    /// Draws the animation's camera path, its keyframes and the current frame.
-    fn draw_overlay(&self, ui: &Ui, rect: Rect, cam: &rmb_core::scene::Camera, aspect: f64) {
+    /// Draws the animation's camera path, its keyframes and the current frame (in each eye's
+    /// image of a stereo pair).
+    fn draw_overlay(&self, ui: &Ui, rect: Rect, projs: &[crate::gizmos::Proj]) {
         let Some(o) = &self.overlay else { return };
-        let t = cam.tan_half_fov();
-        let project = |p: V3| -> Option<egui::Pos2> {
-            let d = p - cam.position;
-            let z = d.dot(cam.forward);
-            if z <= 1e-9 {
-                return None;
-            }
-            let sx = d.dot(cam.right) / (z * t * aspect);
-            let sy = d.dot(cam.up) / (z * t);
-            (sx.abs() < 4.0 && sy.abs() < 4.0).then(|| pos2(rect.center().x + sx as f32 * rect.width() * 0.5, rect.center().y - sy as f32 * rect.height() * 0.5))
-        };
-        let painter = ui.painter().with_clip_rect(rect);
         let line = egui::Stroke::new(2.0, Color32::from_rgba_unmultiplied(255, 200, 80, 200));
-        let mut run: Vec<egui::Pos2> = Vec::new();
-        for p in &o.path {
-            match project(*p) {
-                Some(s) => run.push(s),
-                None => {
-                    if run.len() > 1 {
-                        painter.add(egui::Shape::line(std::mem::take(&mut run), line));
-                    }
-                    run.clear();
+        for proj in projs {
+            let painter = ui.painter().with_clip_rect(proj.rect.intersect(rect));
+            for w in o.path.windows(2) {
+                proj.line(&painter, w[0], w[1], line);
+            }
+            for (i, k) in o.keys.iter().enumerate() {
+                if let Some(s) = proj.screen(*k) {
+                    let sel = o.selected == Some(i);
+                    let r = if sel { 6.0 } else { 4.5 };
+                    let pts = vec![s + vec2(0.0, -r), s + vec2(r, 0.0), s + vec2(0.0, r), s + vec2(-r, 0.0)];
+                    let fill = if sel { theme::ACCENT } else { Color32::from_rgb(255, 200, 80) };
+                    painter.add(egui::Shape::convex_polygon(pts, fill, egui::Stroke::new(1.0, Color32::BLACK)));
                 }
             }
-        }
-        if run.len() > 1 {
-            painter.add(egui::Shape::line(run, line));
-        }
-        for (i, k) in o.keys.iter().enumerate() {
-            if let Some(s) = project(*k) {
-                let sel = o.selected == Some(i);
-                let r = if sel { 6.0 } else { 4.5 };
-                let pts = vec![s + vec2(0.0, -r), s + vec2(r, 0.0), s + vec2(0.0, r), s + vec2(-r, 0.0)];
-                let fill = if sel { theme::ACCENT } else { Color32::from_rgb(255, 200, 80) };
-                painter.add(egui::Shape::convex_polygon(pts, fill, egui::Stroke::new(1.0, Color32::BLACK)));
+            if let Some(s) = o.current.and_then(|c| proj.screen(c)) {
+                painter.circle(s, 5.0, Color32::WHITE, egui::Stroke::new(1.5, Color32::BLACK));
             }
-        }
-        if let Some(s) = o.current.and_then(project) {
-            painter.circle(s, 5.0, Color32::WHITE, egui::Stroke::new(1.5, Color32::BLACK));
         }
     }
 

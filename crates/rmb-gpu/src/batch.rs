@@ -106,6 +106,9 @@ pub fn run_job(job: &QueueJob, ctx: Option<GpuContext>, ffmpeg: &Path, cancel: &
             }
             let audio = anim.audio_track(from, job.scene_file.as_deref().and_then(Path::parent));
             let mut sink = rmb_core::video::VideoSink::new(&job.output, format, w, h, plan.fps(), ffmpeg, audio.as_ref())?;
+            // Spherical video metadata as the projection asks (panoramas).
+            let (meta, mut vr_note) = if format.needs_ffmpeg() { rmb_core::video::spherical::Spherical::for_movie(&plan.scene_at_time(0.0).view, None) } else { (None, None) };
+            sink.set_spherical(meta);
             let size = (scene.width, scene.height);
             let frame_scene = |t: f64| {
                 let mut s = plan.scene_at_time(t);
@@ -115,8 +118,11 @@ pub fn run_job(job: &QueueJob, ctx: Option<GpuContext>, ffmpeg: &Path, cancel: &
             crate::render_animation(ctx, from..to + 1, w, h, samples, anim.shutter, frame_scene, cancel, |p| {
                 keep_going(p);
             }, format.hdr_frames(), |f, frame| sink.write(f - from, frame))?;
-            sink.finish()?;
-            Ok(format!("{} ({} frames, {w} × {h}, {samples} samples)", job.output.display(), to + 1 - from))
+            if let Some(n) = sink.finish()? {
+                vr_note = Some(n);
+            }
+            let vr = vr_note.map(|n| format!(", {n}")).unwrap_or_default();
+            Ok(format!("{} ({} frames, {w} × {h}, {samples} samples{vr})", job.output.display(), to + 1 - from))
         }
         JobWhat::Mesh { .. } | JobWhat::Voxels { .. } => unreachable!("exported above"),
     }

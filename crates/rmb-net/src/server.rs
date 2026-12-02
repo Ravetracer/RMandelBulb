@@ -460,16 +460,22 @@ fn finish(req: &JobRequest, shared: &Shared, set_phase: &impl Fn(&str)) -> Resul
             let plan = rmb_core::animation::AnimationPlan::new(&anim)?;
             let audio = anim.audio_track(from, req.scene_dir.as_deref());
             let mut sink = rmb_core::video::VideoSink::new(path, format, req.width, req.height, plan.fps(), ffmpeg, audio.as_ref())?;
+            // Spherical video metadata as the projection asks (panoramas).
+            let (meta, mut vr_note) = rmb_core::video::spherical::Spherical::for_movie(&plan.scene_at_time(0.0).view, None);
+            sink.set_spherical(meta);
             for i in 0..n {
                 let file = dir.join(frame_name(i));
                 let img = image::open(&file).map_err(|e| format!("{}: {e}", file.display()))?.to_rgba8();
                 sink.write_frame(i, img.as_raw())?;
             }
-            sink.finish()?;
+            if let Some(note) = sink.finish()? {
+                vr_note = Some(note);
+            }
             if !keep_frames {
                 let _ = std::fs::remove_dir_all(&dir);
             }
-            Ok(format!("{} ({n} frames)", path.display()))
+            let vr = vr_note.map(|v| format!(", {v}")).unwrap_or_default();
+            Ok(format!("{} ({n} frames{vr})", path.display()))
         }
         (Output::Still { path, kind }, JobKind::Still) => {
             set_phase("Finishing the image");

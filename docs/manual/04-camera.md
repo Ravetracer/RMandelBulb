@@ -131,12 +131,18 @@ fades out, so the image does not twist when you look straight up or down in a he
 Depth of field works with every projection: the sharp distance lies on a sphere around the
 camera instead of a plane, except for the perspective.
 
+The light and object gizmos, the guides (ground grid and axes), the mesh export box and the
+animation path overlay follow the projection: in a fisheye or a panorama straight lines bend
+like the image does, and lines that leave the image or cross a panorama's left and right edge
+(the seam behind the camera) are cut there. Side-by-side and over / under images show them
+in each eye's half, seen from that eye; anaglyphs show them once, as seen from the point
+between the eyes. Handles can be dragged in either eye's half; the drag follows the
+projection where you grab the handle.
+
 !!! note
-    The light and object gizmos, the guides and the animation path overlay are drawn in
-    screen space for the perspective camera, so they only show in the perspective projection
-    without stereo. Lens flares need the perspective projection; in stereo images every eye
-    gets its own flares (mixed red/cyan in anaglyphs). Clicks into the image (focus, picking objects) work in every
-    projection; in a side-by-side or over/under image they use the eye you click on.
+    Lens flares need the perspective projection; in stereo images every eye gets its own
+    flares (mixed red/cyan in anaglyphs). Clicks into the image (focus, picking objects) work
+    in every projection; in a side-by-side or over/under image they use the eye you click on.
 
 ### Image size
 

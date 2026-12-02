@@ -18,7 +18,7 @@ USAGE:
   rmb-cli animate <scene> [-o out.mp4|folder] [-W width] [-H height] [-s samples] [--cpu]
                  [--fps n] [--from frame] [--to frame] [--denoise [blend] | --no-denoise]
                  [--ffmpeg path] [--audio file [--audio-offset s] | --no-audio]
-                 [--shutter fraction] [--16bit | --exr]
+                 [--shutter fraction] [--16bit | --exr] [--vr-metadata | --no-vr-metadata]
   rmb-cli mesh <scene> [-o out.ply|.obj|.stl] [-r resolution] [--box x0,y0,z0,x1,y1,z1]
                  [--thickness cells] [--no-colors] [--no-refine] [--y-up] [--min-piece percent]
                  [--reduce percent]
@@ -64,7 +64,11 @@ The scene's sound track (Animation › Sound) goes under movies (not GIF); --aud
 --audio-offset sets where in the sound frame 0 starts (seconds), --no-audio leaves it out.
 --shutter sets the motion blur (exposure as a fraction of the frame time, 0 = off, 0.5 = 180°
 shutter) instead of the scene's. For a folder of images, --16bit writes 16-bit PNG files and
---exr EXR files (linear, with passes).
+--exr EXR files (linear, with passes). MP4 and MOV movies of 360° and 180° panoramas get
+spherical video metadata (Spherical Video V1 and V2: the projection and the stereo layout of
+side-by-side or over-under pairs), so video sites and headsets play them as VR video;
+--vr-metadata also adds it to flat side-by-side / over-under stereo movies (stereo layout
+only), --no-vr-metadata leaves it out.
 
 mesh exports the scene's surface as a closed triangle mesh (surface nets on a grid of distance
 estimates). The extension picks the format: .ply (binary, normals and vertex colors), .obj
@@ -153,10 +157,12 @@ struct Opts {
     exr: bool,
     /// Tile size: None automatic, Some(0) off.
     tiles: Option<u32>,
+    /// Spherical video metadata in movies: None as the projection asks (panoramas).
+    vr_metadata: Option<bool>,
 }
 
 fn parse(args: &[String]) -> Result<Opts, String> {
-    let mut o = Opts { input: None, output: None, width: None, height: None, samples: 64, cpu: false, threads: None, denoise: None, fps: None, from: None, to: None, ffmpeg: None, audio: None, audio_offset: None, shutter: None, sixteen: false, exr: false, tiles: None };
+    let mut o = Opts { input: None, output: None, width: None, height: None, samples: 64, cpu: false, threads: None, denoise: None, fps: None, from: None, to: None, ffmpeg: None, audio: None, audio_offset: None, shutter: None, sixteen: false, exr: false, tiles: None, vr_metadata: None };
     let mut it = args.iter().peekable();
     while let Some(a) = it.next() {
         let mut val = |name: &str| it.next().cloned().ok_or_else(|| format!("{name} needs a value"));
@@ -169,6 +175,8 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             "--cpu" => o.cpu = true,
             "--16bit" => o.sixteen = true,
             "--exr" => o.exr = true,
+            "--vr-metadata" => o.vr_metadata = Some(true),
+            "--no-vr-metadata" => o.vr_metadata = Some(false),
             "--tiles" => {
                 let v = val("--tiles")?;
                 o.tiles = Some(if v == "off" { 0 } else { v.parse().map_err(|_| "bad tile size")? });
@@ -441,6 +449,13 @@ fn animate(args: &[String]) -> Result<(), String> {
         eprintln!("note: {} has no sound; {} left out", format.label(), a.path.display());
     }
     let mut sink = rmb_core::video::VideoSink::new(&out, format, w, h, plan.fps(), &ffmpeg, audio.as_ref())?;
+    if format.needs_ffmpeg() {
+        let (meta, note) = rmb_core::video::spherical::Spherical::for_movie(&plan.scene_at_time(0.0).view, o.vr_metadata);
+        if let Some(n) = note {
+            eprintln!("note: {n}");
+        }
+        sink.set_spherical(meta);
+    }
     let start = std::time::Instant::now();
     let cancel = std::sync::atomic::AtomicBool::new(false);
     let mut last_pct = u32::MAX;
@@ -470,7 +485,9 @@ fn animate(args: &[String]) -> Result<(), String> {
     );
     eprintln!();
     result?;
-    sink.finish()?;
+    if let Some(note) = sink.finish()? {
+        eprintln!("{note}");
+    }
     let n = to + 1 - from;
     eprintln!("{} ({n} frames, {w} x {h}, {} samples, {:.1} s)", out.display(), o.samples, start.elapsed().as_secs_f64());
     Ok(())

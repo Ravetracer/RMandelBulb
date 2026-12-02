@@ -9,6 +9,8 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 
 use serde::{Deserialize, Serialize};
 
+pub mod spherical;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum VideoFormat {
     /// Numbered PNG files in a folder (no ffmpeg needed).
@@ -112,6 +114,11 @@ impl VideoFormat {
         }
     }
 
+    /// Whether the format can carry spherical (VR) metadata (`spherical`): MP4 and MOV.
+    pub fn has_spherical(self) -> bool {
+        matches!(self, VideoFormat::Mp4 | VideoFormat::Hevc | VideoFormat::ProRes)
+    }
+
     /// Whether the format can carry an audio track.
     pub fn has_audio(self) -> bool {
         self.audio_codec().is_some()
@@ -184,7 +191,7 @@ impl Frame {
 
 pub enum VideoSink {
     Png { dir: PathBuf, w: u32, h: u32, kind: crate::io::image::ImageKind },
-    Ffmpeg { child: Child, stdin: Option<ChildStdin>, frame_bytes: usize },
+    Ffmpeg { child: Child, stdin: Option<ChildStdin>, frame_bytes: usize, path: PathBuf, format: VideoFormat, spherical: Option<spherical::Spherical> },
 }
 
 impl VideoSink {
@@ -232,7 +239,15 @@ impl VideoSink {
         cmd.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
         let mut child = cmd.spawn().map_err(|e| format!("could not start ffmpeg ({}): {e}", ffmpeg.display()))?;
         let stdin = child.stdin.take();
-        Ok(VideoSink::Ffmpeg { child, stdin, frame_bytes: (w * h * 4) as usize })
+        Ok(VideoSink::Ffmpeg { child, stdin, frame_bytes: (w * h * 4) as usize, path: path.to_path_buf(), format, spherical: None })
+    }
+
+    /// Spherical (VR) metadata to write into the movie when it is finished (None: none).
+    /// Image folders ignore it.
+    pub fn set_spherical(&mut self, meta: Option<spherical::Spherical>) {
+        if let VideoSink::Ffmpeg { spherical, .. } = self {
+            *spherical = meta;
+        }
     }
 
     /// Adds frame `index` in any form (16-bit PNG and EXR sequences need `Frame::Hdr`; an
@@ -260,14 +275,23 @@ impl VideoSink {
         }
     }
 
-    /// Closes the output; for movies waits for ffmpeg and reports its errors.
-    pub fn finish(self) -> Result<(), String> {
+    /// Closes the output; for movies waits for ffmpeg and reports its errors, then writes the
+    /// spherical metadata. Returns a note on that metadata (written, or why not).
+    pub fn finish(self) -> Result<Option<String>, String> {
         match self {
-            VideoSink::Png { .. } => Ok(()),
-            VideoSink::Ffmpeg { child, stdin, .. } => {
+            VideoSink::Png { .. } => Ok(None),
+            VideoSink::Ffmpeg { child, stdin, path, format, spherical, .. } => {
                 drop(stdin);
                 let out = child.wait_with_output().map_err(|e| e.to_string())?;
-                if out.status.success() { Ok(()) } else { Err(format!("ffmpeg failed: {}", String::from_utf8_lossy(&out.stderr).trim())) }
+                if !out.status.success() {
+                    return Err(format!("ffmpeg failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
+                }
+                let Some(meta) = spherical else { return Ok(None) };
+                if !format.has_spherical() {
+                    return Ok(Some(format!("VR metadata left out: {} cannot carry it (MP4 and MOV can)", format.label())));
+                }
+                spherical::inject(&path, &meta).map_err(|e| format!("could not add the VR metadata: {e}"))?;
+                Ok(Some(format!("VR metadata: {}", meta.describe())))
             }
         }
     }

@@ -600,7 +600,9 @@ fn projection(ui: &mut Ui, scene: &mut Scene) {
         }
     });
     if !scene.view.is_plain() {
-        ui.label(RichText::new("Gizmos and guides only show in the perspective projection without stereo; lens flares need the perspective projection (per eye in stereo).").size(theme::fs(11.0)).color(theme::TEXT_MUTED));
+        let flares = if scene.view.projection == rmb_core::scene::Projection::Perspective { "" } else { " Lens flares need the perspective projection." };
+        let anaglyph = if scene.view.stereo == rmb_core::scene::StereoMode::Anaglyph { " Anaglyphs show them once, for the point between the eyes." } else { "" };
+        ui.label(RichText::new(format!("Gizmos and guides follow the projection, in each eye's image of a stereo pair.{anaglyph}{flares}")).size(theme::fs(11.0)).color(theme::TEXT_MUTED));
     }
 }
 

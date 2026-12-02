@@ -379,6 +379,153 @@ impl ViewFrame {
         Some((o, (target - o).normalize()))
     }
 
+    /// The parts of the image the eyes fill: (eye, [left, top, right, bottom] as fractions of
+    /// the image). One part (eye 0, the whole image) without stereo and for anaglyphs, where
+    /// screen-space overlays follow the center camera.
+    pub fn eye_parts(&self) -> Vec<(f64, [f64; 4])> {
+        use crate::scene::StereoMode;
+        let (first, second) = if self.swap { (1.0, -1.0) } else { (-1.0, 1.0) };
+        match self.stereo {
+            StereoMode::SideBySide => vec![(first, [0.0, 0.0, 0.5, 1.0]), (second, [0.5, 0.0, 1.0, 1.0])],
+            StereoMode::OverUnder => vec![(first, [0.0, 0.0, 1.0, 0.5]), (second, [0.0, 0.5, 1.0, 1.0])],
+            StereoMode::Off | StereoMode::Anaglyph => vec![(0.0, [0.0, 0.0, 1.0, 1.0])],
+        }
+    }
+
+    /// Width / height of one eye's image for a whole image of aspect `aspect`.
+    pub fn eye_aspect(&self, aspect: f64) -> f64 {
+        use crate::scene::StereoMode;
+        match self.stereo {
+            StereoMode::SideBySide => aspect * 0.5,
+            StereoMode::OverUnder => aspect * 2.0,
+            _ => aspect,
+        }
+    }
+
+    /// Screen coordinates (-1..1 of one eye's image, y up) of the camera-space direction `l`
+    /// (right, up, forward) seen from the camera position: the inverse of the direction part
+    /// of [`ViewFrame::ray`]. Half panoramas give longitudes beyond the image unchecked.
+    fn screen_of(&self, cam: &crate::scene::Camera, l: V3, aspect: f64) -> Option<(f64, f64)> {
+        use crate::scene::Projection;
+        use std::f64::consts::{FRAC_PI_2, PI};
+        let len = l.length();
+        if len.is_nan() || len <= 0.0 || !len.is_finite() {
+            return None;
+        }
+        let l = l * (1.0 / len);
+        match self.projection {
+            Projection::Perspective => {
+                if l.z <= 1e-12 {
+                    return None;
+                }
+                let t = cam.tan_half_fov();
+                Some((l.x / (l.z * t * aspect), l.y / (l.z * t)))
+            }
+            Projection::Fisheye | Projection::FisheyeCircle => {
+                let theta = l.z.clamp(-1.0, 1.0).acos();
+                let r = theta / self.fisheye_half;
+                if self.projection == Projection::FisheyeCircle && r > 1.0 {
+                    return None;
+                }
+                let s = (l.x * l.x + l.y * l.y).sqrt();
+                let (x, y) = if s > 1e-300 { (l.x / s * r, l.y / s * r) } else { (0.0, 0.0) };
+                Some((x / aspect, y))
+            }
+            Projection::Panorama | Projection::HalfPanorama => {
+                let lon = l.x.atan2(l.z);
+                let lat = l.y.clamp(-1.0, 1.0).asin();
+                let span = if self.projection == Projection::Panorama { PI } else { FRAC_PI_2 };
+                Some((lon / span, lat / FRAC_PI_2))
+            }
+        }
+    }
+
+    /// Where the ray of an eye at `o` through `p` meets the surface both eyes aim at (the
+    /// convergence plane for the perspective, the convergence sphere otherwise).
+    fn aim_point(&self, cam: &crate::scene::Camera, o: V3, p: V3) -> Option<V3> {
+        use crate::scene::Projection;
+        let q = p - o;
+        if self.projection == Projection::Perspective {
+            let z = q.dot(cam.forward);
+            let z0 = (o - cam.position).dot(cam.forward);
+            if z <= 1e-300 {
+                return None;
+            }
+            return Some(o + q * ((self.convergence - z0) / z));
+        }
+        let len = q.length();
+        if len.is_nan() || len <= 0.0 {
+            return None;
+        }
+        let u = q * (1.0 / len);
+        let w = o - cam.position;
+        let b = u.dot(w);
+        let disc = b * b - w.dot(w) + self.convergence * self.convergence;
+        if disc < 0.0 {
+            return None;
+        }
+        let s = -b + disc.sqrt();
+        (s > 0.0).then(|| o + u * s)
+    }
+
+    /// Screen point (`sx`, `sy` in -1..1 of one eye's image, y up) where eye `eye` (as for
+    /// [`ViewFrame::ray`]) sees the world point `p`: the exact inverse of `ray`, so that
+    /// `ray(project(p))` passes through `p`. None where no ray of the projection passes through
+    /// `p`: behind a perspective camera (or its eye), outside a fisheye circle or a half
+    /// panorama, at the eye itself. Points beside the image give coordinates beyond ±1
+    /// (callers clip); panoramas wrap at sx = ±1.
+    pub fn project(&self, cam: &crate::scene::Camera, p: V3, aspect: f64, eye: f64) -> Option<(f64, f64)> {
+        use crate::scene::Projection;
+        let local = |a: V3| v3(a.dot(cam.right), a.dot(cam.up), a.dot(cam.forward));
+        let (sx, sy) = if eye == 0.0 || self.half_eye <= 0.0 {
+            self.screen_of(cam, local(p - cam.position), aspect)?
+        } else {
+            match self.projection {
+                Projection::Perspective | Projection::Fisheye | Projection::FisheyeCircle => {
+                    // The eyes sit on the camera's right axis whatever the direction.
+                    let o = cam.position + cam.right * (eye * self.half_eye);
+                    let t = self.aim_point(cam, o, p)?;
+                    self.screen_of(cam, local(t - cam.position), aspect)?
+                }
+                Projection::Panorama | Projection::HalfPanorama => self.project_panorama_eye(cam, p, eye)?,
+            }
+        };
+        if self.projection == Projection::HalfPanorama && sx.abs() > 1.0 + 1e-12 {
+            return None;
+        }
+        Some((sx, sy))
+    }
+
+    /// `project` for an eye of a panorama: the eye's place turns with the screen point, so
+    /// the point is found by iteration (each step moves it by about the eye distance over the
+    /// point's distance of the previous change).
+    fn project_panorama_eye(&self, cam: &crate::scene::Camera, p: V3, eye: f64) -> Option<(f64, f64)> {
+        use crate::scene::Projection;
+        use std::f64::consts::{FRAC_PI_2, PI};
+        let local = |a: V3| v3(a.dot(cam.right), a.dot(cam.up), a.dot(cam.forward));
+        let span = if self.projection == Projection::Panorama { PI } else { FRAC_PI_2 };
+        let world = |a: V3| cam.right * a.x + cam.up * a.y + cam.forward * a.z;
+        let (mut sx, mut sy) = self.screen_of(cam, local(p - cam.position), 1.0)?;
+        let (c60, c80) = (60f64.to_radians().cos(), 80f64.to_radians().cos());
+        for _ in 0..200 {
+            let (lon, lat) = (sx * span, sy * FRAC_PI_2);
+            let fade = ((lat.cos() - c80) / (c60 - c80)).clamp(0.0, 1.0);
+            let side = v3(lon.cos(), 0.0, -lon.sin()) * fade;
+            let o = cam.position + world(side) * (eye * self.half_eye);
+            let t = self.aim_point(cam, o, p)?;
+            let (nx, ny) = self.screen_of(cam, local(t - cam.position), 1.0)?;
+            // Longitude differences wrap around at the seam.
+            let mut dx = (nx - sx) * span;
+            dx -= (dx / std::f64::consts::TAU).round() * std::f64::consts::TAU;
+            let dy = (ny - sy) * FRAC_PI_2;
+            (sx, sy) = (nx, ny);
+            if dx.abs() < 1e-14 && dy.abs() < 1e-14 {
+                break;
+            }
+        }
+        Some((sx, sy))
+    }
+
     /// Combines the two anaglyph images of a sample (linear colors).
     pub fn anaglyph(&self, left: [f64; 3], right: [f64; 3]) -> [f64; 3] {
         let r = if self.anaglyph_color { left[0] } else { 0.299 * left[0] + 0.587 * left[1] + 0.114 * left[2] };
@@ -999,6 +1146,76 @@ mod tests {
         assert!((ol + dl * (target - ol).length() - target).length() < 1e-9);
         assert!((or + dr * (target - or).length() - target).length() < 1e-9);
         assert!(((or - ol).length() - 3.0 / 30.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn project_inverts_the_view_rays() {
+        use crate::scene::{Projection, StereoMode};
+        let mut s = Scene::default();
+        s.camera.look_at(v3(0.3, -0.2, 0.1), v3(0.0, 0.0, 1.0));
+        let cam = s.camera.clone();
+        s.view.convergence = 2.5;
+        s.view.fisheye_fov = 200.0;
+        for projection in Projection::ALL {
+            for stereo in [StereoMode::Off, StereoMode::SideBySide] {
+                s.view.projection = projection;
+                s.view.stereo = stereo;
+                let v = ViewFrame::new(&s);
+                let aspect = projection.natural_aspect().unwrap_or(1.5);
+                let eyes: &[f64] = if stereo == StereoMode::Off { &[0.0] } else { &[-1.0, 0.0, 1.0] };
+                let mut checked = 0;
+                for &eye in eyes {
+                    for i in 0..=12 {
+                        for j in 0..=12 {
+                            let (sx, sy) = (-0.97 + 1.94 * i as f64 / 12.0, -0.97 + 1.94 * j as f64 / 12.0);
+                            let Some((o, d)) = v.ray(&cam, sx, sy, aspect, eye) else { continue };
+                            for dist in [0.4, 1.0, 2.5, 7.0, 40.0] {
+                                let p = o + d * dist;
+                                let (px, py) = v.project(&cam, p, aspect, eye).unwrap_or_else(|| panic!("{projection:?} eye {eye}: no point for ({sx}, {sy}) at {dist}"));
+                                assert!((px - sx).abs() < 1e-7 && (py - sy).abs() < 1e-7, "{projection:?} {stereo:?} eye {eye} at {dist}: ({sx}, {sy}) -> ({px}, {py})");
+                                checked += 1;
+                            }
+                        }
+                    }
+                }
+                assert!(checked > 100, "{projection:?}: {checked}");
+            }
+        }
+        // No screen point: behind a perspective camera, outside a fisheye circle or the half
+        // panorama's front half.
+        s.view.stereo = StereoMode::Off;
+        s.view.projection = Projection::Perspective;
+        let behind = cam.position - cam.forward;
+        assert!(ViewFrame::new(&s).project(&cam, behind, 1.5, 0.0).is_none());
+        s.view.projection = Projection::HalfPanorama;
+        assert!(ViewFrame::new(&s).project(&cam, behind, 1.0, 0.0).is_none());
+        s.view.projection = Projection::FisheyeCircle;
+        s.view.fisheye_fov = 180.0;
+        assert!(ViewFrame::new(&s).project(&cam, behind, 1.0, 0.0).is_none());
+        // The panorama shows it at the seam.
+        s.view.projection = Projection::Panorama;
+        let (sx, _) = ViewFrame::new(&s).project(&cam, behind + cam.right * 1e-3, 2.0, 0.0).unwrap();
+        assert!(sx.abs() > 0.99);
+    }
+
+    #[test]
+    fn eye_parts_match_eye_screen() {
+        use crate::scene::StereoMode;
+        let mut s = Scene::default();
+        for stereo in StereoMode::ALL {
+            for swap in [false, true] {
+                s.view.stereo = stereo;
+                s.view.swap_eyes = swap;
+                let v = ViewFrame::new(&s);
+                for (eye, [l, t, r, b]) in v.eye_parts() {
+                    let (fx, fy) = ((l + r) * 0.5 * 200.0, (t + b) * 0.5 * 100.0);
+                    let (sx, sy, e) = v.eye_screen(fx, fy, 200, 100, 0);
+                    let want = if stereo == StereoMode::Anaglyph { 0.0 } else { e };
+                    assert_eq!(eye, want, "{stereo:?} swap {swap}");
+                    assert!(sx.abs() < 1e-9 && sy.abs() < 1e-9);
+                }
+            }
+        }
     }
 
     fn frame_light(kind: crate::scene::LightKind, edit: impl Fn(&mut crate::scene::Light)) -> FrameLight {
