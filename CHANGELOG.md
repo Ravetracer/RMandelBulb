@@ -12,6 +12,8 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-02
+
 - Seven more Mandelbulb3D formulas are built in: `_SinApprox`, `_PlusSinApp`, `_MaxClipping`,
   `_hopalm1`, `Ikenagabulb`, `Mandalay-KIFS` and `Msltoe_Sym` (the formula translator now
   handles sign flags kept in integer registers, registers left unusable after a branch,
