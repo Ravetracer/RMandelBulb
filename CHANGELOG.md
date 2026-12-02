@@ -12,6 +12,17 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- Scene composition: boolean groups (**+ › Group**), like Mandelbulber's object tree. A
+  group combines its members first and the result like one object (add, cut away,
+  intersect, smoothly or not); groups can be nested up to four levels.
+- Light and object gizmos, the ground grid and axes, the mesh export box and the camera path
+  now show in the fisheye and panorama projections and in stereo images (in each eye's half;
+  once for anaglyphs), and handles can be dragged there.
+- MP4 and MOV movies of 360° and 180° panoramas carry spherical video metadata (Spherical
+  Video V1 and V2, with the stereo layout), so video sites and VR headsets play them as VR
+  video. Export window: **VR metadata** (on by default for panoramas, can also mark flat
+  side-by-side / over-under movies as 3D); `rmb-cli animate --vr-metadata / --no-vr-metadata`.
+
 ## [1.9.0] - 2026-12-02
 
 - Seven more Mandelbulb3D formulas are built in: `_SinApprox`, `_PlusSinApp`, `_MaxClipping`,
@@ -30,9 +41,6 @@ and the release workflow uses it as the release notes.
   surface normal (image-based lighting), with tint, intensity, occlusion, rotation and a
   cosine-weighted **Spread**; path-traced bounces see the images. Mandelbulb3D light maps
   are imported from `.m3p` files.
-- Scene composition: boolean groups (**+ › Group**), like Mandelbulber's object tree. A
-  group combines its members first and the result like one object (add, cut away,
-  intersect, smoothly or not); groups can be nested up to four levels.
 - Render queue: mesh and voxel exports as queue jobs (**Add to queue** in the mesh/voxel
   export window; also run by `rmb-cli batch`).
 - Render queue: **On network clients** renders image and animation jobs on the network
