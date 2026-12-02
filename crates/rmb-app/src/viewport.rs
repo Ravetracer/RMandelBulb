@@ -259,9 +259,7 @@ impl Viewport {
         ui.painter().rect_filled(canvas, 0.0, theme::CANVAS);
         // egui lays out the first frames on a placeholder screen of 10000 x 10000 points; a
         // render target that large does not fit into the GPU memory. Wait for the real window.
-        // Wayland never reports the window position, so `inner_rect` stays empty there; the raw
-        // screen rect carries the window size on every platform once it is known.
-        let window = ui.ctx().input(|i| i.raw.screen_rect.or(i.viewport().inner_rect).map(|r| r.size()));
+        let window = window_size(ui.ctx());
         if window.is_none_or(|w| canvas.width() > w.x + 1.0 || canvas.height() > w.y + 1.0) {
             ui.ctx().request_repaint();
             return;
@@ -961,4 +959,26 @@ impl LensWet {
     fn drying(&self) -> bool {
         self.wet > 0.0
     }
+}
+
+/// The window size in points, or `None` while egui does not know it reliably. `inner_rect` is
+/// exact but stays empty on Wayland, which never reports the window position; the raw screen
+/// rect is the fallback there. On the first pass, and on each pass in which the zoom factor
+/// changed, egui fills the raw screen rect from the previous layout (a 10000 x 10000 point
+/// placeholder at start), so those passes report `None`.
+fn window_size(ctx: &egui::Context) -> Option<egui::Vec2> {
+    let zoom = ctx.zoom_factor();
+    let pass = ctx.cumulative_pass_nr();
+    // (zoom of the previous pass, zoom of this pass, this pass)
+    let previous = ctx.data_mut(|d| {
+        let e = d.get_temp_mut_or_insert_with(egui::Id::new("viewport_window_zoom"), || (f32::NAN, zoom, pass));
+        if e.2 != pass {
+            *e = (e.1, zoom, pass);
+        }
+        e.0
+    });
+    if previous != zoom {
+        return None;
+    }
+    ctx.input(|i| i.viewport().inner_rect.or(i.raw.screen_rect).map(|r| r.size()))
 }
