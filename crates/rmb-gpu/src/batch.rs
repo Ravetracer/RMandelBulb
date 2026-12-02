@@ -1,45 +1,78 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-//! Runs one job of a render queue (`rmb_core::queue`): an image or an animation, on the GPU
-//! when a context is given, else on the CPU.
+//! Runs one job of a render queue (`rmb_core::queue`): an image, an animation or a mesh/voxel
+//! export, on the GPU when a context is given, else on the CPU.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use rmb_core::Scene;
+use rmb_core::mesh_export::{Grid, MeshSettings};
 use rmb_core::queue::{JobWhat, QueueJob};
+use rmb_core::voxel_export::VoxelSettings;
 
 use crate::GpuContext;
+
+/// Exports the surface of `scene` as a mesh, or as voxels when `voxels` is given (the export
+/// window and queue jobs). The distances come from the GPU when a context is given. `progress`
+/// gets the finished fraction and returns false to stop. Returns what was saved.
+pub fn export_mesh(scene: &Scene, mesh: &MeshSettings, voxels: Option<&VoxelSettings>, ctx: Option<GpuContext>, path: &Path, progress: &mut dyn FnMut(f32) -> bool) -> Result<String, String> {
+    for e in rmb_core::compose::load_models(scene) {
+        eprintln!("3D model not loaded: {e}");
+    }
+    let used = match voxels {
+        Some(v) => rmb_core::voxel_export::limited(mesh, v),
+        None => mesh.clone(),
+    };
+    let mut gpu_field = match ctx {
+        Some(ctx) => Some(crate::GridField::new(ctx, scene, Grid::new(&used))?),
+        None => None,
+    };
+    let field = gpu_field.as_mut().map(|f| f as &mut dyn rmb_core::mesh_export::Field);
+    if let Some(v) = voxels {
+        let (n, files) = rmb_core::voxel_export::export(scene, &used, v, field, path, progress)?;
+        return Ok(format!("{} ({n} voxels, {} file{})", path.display(), files.len(), if files.len() == 1 { "" } else { "s" }));
+    }
+    let (v, t, pieces) = rmb_core::mesh_export::export(scene, &used, field, path, progress)?;
+    let removed = if pieces > 0 { format!(", {pieces} loose pieces removed") } else { String::new() };
+    Ok(format!("{} ({v} vertices, {t} triangles{removed})", path.display()))
+}
 
 /// Renders `job` and writes its output; returns a short description of what was written.
 /// `progress` gets the finished fraction; setting `cancel` stops after the current pass.
 pub fn run_job(job: &QueueJob, ctx: Option<GpuContext>, ffmpeg: &Path, cancel: &AtomicBool, mut progress: impl FnMut(f32)) -> Result<String, String> {
     let scene = job.load_scene()?;
+    if let Some(dir) = job.output.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    let mut keep_going = |p: f32| {
+        progress(p);
+        !cancel.load(Ordering::Relaxed)
+    };
+    match &job.what {
+        JobWhat::Mesh { mesh } => return export_mesh(&scene, mesh, None, ctx, &job.output, &mut keep_going),
+        JobWhat::Voxels { mesh, voxels } => return export_mesh(&scene, mesh, Some(voxels), ctx, &job.output, &mut keep_going),
+        _ => {}
+    }
     for e in rmb_core::compose::load_models(&scene) {
         eprintln!("3D model not loaded: {e}");
     }
     let (w, h) = job.size(&scene);
     let samples = job.samples.max(1);
-    if let Some(dir) = job.output.parent().filter(|d| !d.as_os_str().is_empty()) {
-        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    }
-    match job.what {
+    match job.what.clone() {
         JobWhat::Image { kind, tiles } => {
             let tile = match tiles {
                 Some(0) => None,
                 Some(t) => Some(t),
                 None => rmb_core::io::image::auto_tile(w, h),
             };
-            let keep_going = |p: f32, progress: &mut dyn FnMut(f32)| {
-                progress(p);
-                !cancel.load(Ordering::Relaxed)
-            };
             let outcome = match (ctx, tile) {
                 (Some(ctx), Some(t)) => {
-                    let (img, outcome) = crate::render_tiled_hdr(ctx, &scene, w, h, samples, t, kind == rmb_core::io::image::ImageKind::Exr, |p| keep_going(p, &mut progress))?;
+                    let (img, outcome) = crate::render_tiled_hdr(ctx, &scene, w, h, samples, t, kind == rmb_core::io::image::ImageKind::Exr, &mut keep_going)?;
                     rmb_core::io::image::save_render_ex(&job.output, img, &scene, kind, true)?;
                     outcome
                 }
                 (Some(ctx), None) => {
-                    let img = crate::render_blocking_hdr(ctx, &scene, w, h, samples, |p| keep_going(p, &mut progress))?;
+                    let img = crate::render_blocking_hdr(ctx, &scene, w, h, samples, &mut keep_going)?;
                     rmb_core::io::image::save_render(&job.output, img, &scene, kind)?
                 }
                 (None, _) => {
@@ -50,7 +83,7 @@ pub fn run_job(job: &QueueJob, ctx: Option<GpuContext>, ffmpeg: &Path, cancel: &
                             return Err("cancelled".into());
                         }
                         r.render_pass();
-                        progress((i + 1) as f32 / samples as f32);
+                        keep_going((i + 1) as f32 / samples as f32);
                     }
                     let img = if ss > 1 { r.hdr_image().finish_supersampled(&scene.post) } else { r.hdr_image() };
                     rmb_core::io::image::save_render(&job.output, img, &scene, kind)?
@@ -79,9 +112,12 @@ pub fn run_job(job: &QueueJob, ctx: Option<GpuContext>, ffmpeg: &Path, cancel: &
                 (s.width, s.height) = size;
                 s
             };
-            crate::render_animation(ctx, from..to + 1, w, h, samples, anim.shutter, frame_scene, cancel, &mut progress, format.hdr_frames(), |f, frame| sink.write(f - from, frame))?;
+            crate::render_animation(ctx, from..to + 1, w, h, samples, anim.shutter, frame_scene, cancel, |p| {
+                keep_going(p);
+            }, format.hdr_frames(), |f, frame| sink.write(f - from, frame))?;
             sink.finish()?;
             Ok(format!("{} ({} frames, {w} × {h}, {samples} samples)", job.output.display(), to + 1 - from))
         }
+        JobWhat::Mesh { .. } | JobWhat::Voxels { .. } => unreachable!("exported above"),
     }
 }

@@ -34,8 +34,11 @@ USAGE:
                                            Render on the clients of the network
   rmb-cli net-clients [--wait s]           List the clients on the network
   rmb-cli batch <queue.json | scene…> [-o folder] [-s samples] [--cpu] [--ffmpeg path]
+                 [--net [--clients all|a,b] [--client host[:port]] [--local] [--key key] [--wait s]]
                                            Render queue: the waiting jobs of a queue file (from
-                                           the app's render queue) or every scene given
+                                           the app's render queue: images, animations, meshes,
+                                           voxels) or every scene given; --net renders the image
+                                           and animation jobs on the network clients
   rmb-cli convert <scene> -o out.rmb       Import (e.g. a Mandelbulb3D .m3p) and save as .rmb
   rmb-cli info <scene>                     Formulas, camera and import notes
   rmb-cli formulas                         List all formulas
@@ -86,7 +89,8 @@ megapixels or with --tiles) on all clients or the ones named
 with --clients; --local renders on this machine too, --client adds one by address where the
 network blocks the announcements. Frames go into the output folder (movies are encoded after
 the last frame; --keep-frames keeps the PNG files). A shared --key on both sides keeps other
-servers out."
+servers out. `batch --net` renders the image and animation jobs of a queue the same way, one
+job after the other on all clients (same client options); mesh and voxel jobs run here."
 );
 
 fn main() -> ExitCode {
@@ -283,9 +287,12 @@ fn mesh(args: &[String], voxels: bool) -> Result<(), String> {
 
 /// `rmb-cli batch`: renders the waiting jobs of a queue file (and marks them done or failed in
 /// the file), or one job per scene file (its animation when it has keyframes, else an image;
-/// next to the scene or in the folder given with -o).
+/// next to the scene or in the folder given with -o). With --net, image and animation jobs
+/// render on the network clients; mesh and voxel jobs always run here.
 fn batch(args: &[String]) -> Result<(), String> {
     use rmb_core::queue::{JobState, Queue, QueueJob};
+    let (args, net) = net::batch_options(args)?;
+    let args = &args[..];
     let o = parse(args)?;
     let inputs: Vec<PathBuf> = args.iter().filter(|a| !a.starts_with('-')).map(PathBuf::from).filter(|p| p.is_file()).collect();
     if inputs.is_empty() {
@@ -296,10 +303,12 @@ fn batch(args: &[String]) -> Result<(), String> {
         Some(f) => Queue::load(f)?,
         None => {
             let samples = if args.iter().any(|a| a == "-s") { o.samples } else { 128 };
-            Queue { jobs: inputs.iter().map(|p| QueueJob::for_file(p, o.output.as_deref(), samples)).collect::<Result<_, _>>()? }
+            Queue { jobs: inputs.iter().map(|p| QueueJob::for_file(p, o.output.as_deref(), samples)).collect::<Result<_, _>>()?, ..Default::default() }
         }
     };
-    let ctx = if o.cpu { None } else { Some(rmb_gpu::GpuContext::new_headless()?) };
+    // The GPU only when a job runs here.
+    let local = queue.jobs.iter().any(|j| j.state == JobState::Waiting && (net.is_none() || !j.what.is_render()));
+    let ctx = if o.cpu || !local { None } else { Some(rmb_gpu::GpuContext::new_headless()?) };
     let ffmpeg = rmb_core::video::ffmpeg_program(o.ffmpeg.as_deref());
     let total = queue.jobs.iter().filter(|j| j.state == JobState::Waiting).count();
     let (mut n, mut failed) = (0, 0);
@@ -316,14 +325,18 @@ fn batch(args: &[String]) -> Result<(), String> {
         let cancel = std::sync::atomic::AtomicBool::new(false);
         let mut last = u32::MAX;
         let done_before = (n - 1) as f32;
-        let r = rmb_gpu::batch::run_job(&job, ctx.clone(), &ffmpeg, &cancel, |p| {
+        let show = |p: f32| {
             let pct = (p * 100.0) as u32;
             if pct != last {
                 last = pct;
                 let all = (done_before + p) / total.max(1) as f32;
                 eprint!("\r  job {:3}%   queue {:3}%", pct, (all * 100.0) as u32);
             }
-        });
+        };
+        let r = match &net {
+            Some(net) if job.what.is_render() => net::run_queue_job(&job, net, &ffmpeg, show),
+            _ => rmb_gpu::batch::run_job(&job, ctx.clone(), &ffmpeg, &cancel, show),
+        };
         eprintln!();
         queue.jobs[i].state = match r {
             Ok(summary) => {

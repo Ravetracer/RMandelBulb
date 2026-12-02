@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //! Network rendering: render clients announce themselves on the local network, a server
 //! (CLI or app) sends them a job with its files, hands out frames or sample ranges and
-//! collects the results.
+//! collects the results. Render queue jobs go through the same server (`queue`).
 //!
 //! Ports: UDP [`DISCOVERY_PORT`] for the announcements, TCP [`CLIENT_PORT`] on the clients.
 
@@ -9,6 +9,7 @@ pub mod assets;
 pub mod client;
 pub mod discovery;
 pub mod proto;
+pub mod queue;
 pub mod server;
 
 /// UDP port the clients announce themselves on.
