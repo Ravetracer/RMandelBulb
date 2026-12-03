@@ -151,6 +151,28 @@ With **Reflection** above 0 more settings appear:
 
 ![Clear glass without dispersion (left) and with dispersion 0.15 (right)](images/glass-dispersion.jpg)
 
+### Translucency
+
+Jade, wax, marble and skin let light into the surface, where it scatters and comes out
+elsewhere: thin parts glow when lit from behind, and shadowed sides are never quite dark.
+**Translucency** adds this light. For every light that shines on the back of a surface
+point, a few distance estimates toward the light measure how much material the light
+passes through; the thinner it is, the more gets through. It needs a light from behind or
+from the side (a light behind the camera adds nothing). Translucency costs six distance
+estimates per back-lit light and hit, and the shader takes longer to compile while it is on.
+
+| Control | What it does |
+|---------|--------------|
+| **Translucency** | Strength of the light through the material (0 = off, up to 4). |
+| **Translucency color** | Color the light takes inside, times the surface color: red for skin, green for jade, warm white for wax. |
+| **Translucency depth** | How deep light gets through, in world units. Parts up to about three times as thick glow through. |
+
+!!! note
+    The light through the material casts no shadow rays: a light behind a wall still
+    shines through a thin part on the other side of it.
+
+![Without translucency (left) and with strength 2 and a light from behind (right)](images/translucency.jpg)
+
 ### Thin film
 
 A thin layer on the surface, like a soap bubble, an oil slick or a beetle shell, reflects

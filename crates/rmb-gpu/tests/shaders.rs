@@ -620,6 +620,31 @@ fn gpu_matches_cpu_with_thin_film() {
 }
 
 #[test]
+fn gpu_matches_cpu_with_translucency() {
+    // Translucency: thickness probes into the solid and light through thin parts.
+    let mut scene = Scene::default();
+    scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
+    scene.material.translucency = 1.0;
+    scene.material.translucency_color = [1.0, 0.4, 0.2];
+    scene.material.translucency_depth = 0.15;
+    // A light from behind the fractal.
+    let mut back = scene.lighting.lights[0].clone();
+    back.azimuth = 160.0;
+    back.elevation = 15.0;
+    scene.lighting.lights.push(back);
+    let cpu = |s: &Scene| {
+        let mut r = rmb_core::render::cpu::CpuRenderer::new(s.clone(), 48, 32);
+        r.render_pass();
+        r.rgba8()
+    };
+    let mut plain = scene.clone();
+    plain.material.translucency = 0.0;
+    let changed = cpu(&scene).iter().zip(cpu(&plain)).filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8).count();
+    assert!(changed > 100, "translucency changes only {changed} channels");
+    parity(scene);
+}
+
+#[test]
 fn gpu_matches_cpu_with_light_through_glass() {
     // Shadows of a glass bulb on a plane, tinted by the glass color and its absorption.
     let mut scene = Scene::default();

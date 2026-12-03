@@ -82,6 +82,8 @@ struct U {
     shim: vec4<f32>,       // shimmer amount, size, phase; emission of the color map
     film: vec4<f32>,       // thin film: amount (0 = off), thickness (nm), its variation, pattern size
     film2: vec4<f32>,      // thin film: refraction index, pattern phase
+    transl: vec4<f32>,     // translucency: strength (0 = off, at most 4), depth (world units)
+    transl_col: vec4<f32>, // translucency: color inside
     // Placement of the main fractal (MAIN_T): inverse rotation rows over the scale per axis
     // (w of mt0: the smallest scale), position.
     mt0: vec4<f32>,
@@ -3266,6 +3268,27 @@ fn ao_curve(occ: f32) -> f32 {
 // Mirrors Shader::ambient_occlusion: x the occlusion factor, yzw the light of emissive colors
 // (one hemisphere ray serves both).
 // Mirrors Shader::ambient_occlusion: the water medium occludes nothing.
+// Mirrors Shader::light_through: share of a light's light that gets through the solid from
+// the hit point `hp` toward `l` (TRANSLUCENT).
+fn light_through(hp: vec3<f32>, l: vec3<f32>) -> f32 {
+    let mode = water_mode;
+    if (MEDIUM) {
+        water_mode = 2u;
+    }
+    let simple = simple_plants;
+    simple_plants = u.cover[3].x > 0.5;
+    let step = 3.0 * u.transl.y / 6.0;
+    var inside = 0.0;
+    for (var k = 1u; k <= 6u; k++) {
+        let s = step * f32(k);
+        let d = de_at(hp + l * s, s * 0.1);
+        inside += 1.0 - clamp(d / (0.5 * step), 0.0, 1.0);
+    }
+    simple_plants = simple;
+    water_mode = mode;
+    return exp(-inside * step / u.transl.y);
+}
+
 fn ambient_occlusion(p: vec3<f32>, n: vec3<f32>, t: f32) -> vec4<f32> {
     let mode = water_mode;
     if (MEDIUM) {
@@ -5577,6 +5600,7 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
             aol = ambient_occlusion(p, n, h.t);
         }
         let ao = aol.x;
+        let n_geo = n;
         // Lighting uses the bumped normal.
         n = n_bump;
         let hemi = dot(n, u.amb_up.xyz) * 0.5 + 0.5;
@@ -5608,6 +5632,9 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
         if (LIGHT_MAPS && !path_on()) {
             diffuse += light_maps_light(n, ao) * amb_keep;
         }
+        // Translucency: light through the solid to back-lit points (mirrors Shader::trace).
+        let translucent = TRANSLUCENT && !inside_now();
+        let tint = u.transl_col.xyz * u.transl.x;
         var spec = vec3<f32>(0.0);
         var shin = u.sky.w;
         // Water glints: a far sharper sun highlight than the scene's shininess.
@@ -5632,6 +5659,13 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
             let atten = ls.atten;
             let max_l = ls.dist;
             let ndl = dot(n, ldir);
+            let back = clamp(-dot(n_geo, ldir) / 0.2, 0.0, 1.0);
+            if (translucent && back > 0.0) {
+                // Diffuse light from the back side plus a lobe toward the viewer.
+                let fwd = max(dot(-d, -(ldir + n * 0.3)), 0.0);
+                let fwd2 = fwd * fwd;
+                diffuse += li.color.xyz * (atten * back * (max(-ndl, 0.0) + 2.0 * fwd2 * fwd2) * light_through(pos, ldir)) * tint;
+            }
             let curve = u32(li.opts.z);
             var df = max(ndl, 0.0);
             if (curve == 1u) {

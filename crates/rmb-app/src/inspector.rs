@@ -836,6 +836,11 @@ fn mapping(ui: &mut Ui, m: &mut rmb_core::scene::Material, d: &rmb_core::scene::
                 widgets::checkbox(ui, "Light through glass", "Shadows of glass let light through, tinted by the surface color and the absorption along the way (straight through: no caustics; costs a little more per shadow ray)", &mut m.glass_shadows);
             }
         }
+        widgets::slider(ui, "Translucency", "Jade, wax, marble, skin: light shines through thin parts and lights them softly from behind, in the surface color times the translucency color (0 = off, up to 4 for a strong glow). Needs a light from behind or the side; costs six distance estimates per back-lit light and hit, and a longer shader compile", &mut m.translucency, 0.0..=rmb_core::render::cpu::TRANSLUCENCY_MAX, d.translucency);
+        if m.translucency > 0.0 {
+            widgets::color(ui, "Translucency color", "Color the light takes inside the material, times the surface color (for example red for skin, green for jade)", &mut m.translucency_color);
+            widgets::slider_log(ui, "Translucency depth", "How deep light gets through, in world units: parts up to about three times as thick glow through", &mut m.translucency_depth, 0.0001..=10.0, d.translucency_depth);
+        }
         widgets::slider(ui, "Thin film", "Soap bubble, oil slick or beetle shell: highlights and reflections take the rainbow colors of light interfering in a thin layer on the surface, changing with the viewing angle (0 = off). Shows best with specular highlights or reflections", &mut m.film, 0.0..=1.0, d.film);
         if m.film > 0.0 {
             widgets::slider(ui, "Film thickness", "Thickness of the film in nanometers: below ~50 dark, 200-800 vivid colors, thicker films get paler", &mut m.film_thickness, 0.0..=2000.0, d.film_thickness);

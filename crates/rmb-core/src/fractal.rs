@@ -129,6 +129,9 @@ pub struct Program {
     /// Shadows let light through glass (`Material::glass_shadows`; the GPU shader includes
     /// that code only then).
     pub glass_shadows: bool,
+    /// Translucent material (`Material::translucency`; the GPU shader includes the thickness
+    /// probes only then).
+    pub translucent: bool,
     /// The scene has light maps (GPU switch `LIGHT_MAPS`).
     pub light_maps: bool,
     /// The water medium: index into `objects` of the first see-through water and its settings.
@@ -429,6 +432,7 @@ impl Program {
             lightning: false,
             weather: false,
             glass_shadows: false,
+            translucent: false,
             light_maps: false,
             medium: None,
             spray: None,
@@ -450,6 +454,7 @@ impl Program {
         p.color2 = (m.second_choice.index(), m.lli_multiplier);
         p.color_on_it = m.color_on_iteration;
         p.glass_shadows = m.glass_shadows && m.transmission && m.reflection > 0.0;
+        p.translucent = m.translucency > 0.0;
         p.light_maps = scene.lighting.light_maps.iter().any(|l| l.enabled && l.intensity > 0.0 && !l.image.trim().is_empty());
         // Objects in boolean groups: (program index, group chain) of the non-water objects.
         let mut grouped: Vec<(usize, Vec<usize>)> = Vec::new();
@@ -651,6 +656,7 @@ impl Program {
         s.push_str(if self.lightning { "|lightning" } else { "" });
         s.push_str(if self.weather { "|weather" } else { "" });
         s.push_str(if self.glass_shadows { "|gsh" } else { "" });
+        s.push_str(if self.translucent { "|tl" } else { "" });
         s.push_str(if self.light_maps { "|lmaps" } else { "" });
         if !self.compose.is_empty() {
             s.push_str(&format!("|groups{:?}", self.compose));

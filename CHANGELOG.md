@@ -14,6 +14,8 @@ and the release workflow uses it as the release notes.
 
 - Glass with dispersion: a new **Dispersion** setting splits white light into rainbow colors.
   Each refracted path follows one wavelength and bends by that wavelength's refraction index.
+- Translucency (jade, wax, marble, skin): light from behind shines through thin parts, by the
+  thickness of material toward each light.
 - Thin film: highlights and reflections take the rainbow colors of a soap bubble, oil slick or
   beetle shell, by viewing angle and a film thickness that varies in flowing swirls.
 

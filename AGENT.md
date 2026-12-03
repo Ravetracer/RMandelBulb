@@ -843,6 +843,19 @@ cargo clippy -j 8 --workspace --all-targets
   reflectance: white on average) multiplies the specular color after the weather. GPU
   `film_tint`, uniforms `film`, `film2`. No random numbers. Test `gpu_matches_cpu_with_thin_film`.
 
+## Translucency
+
+- `Material::translucency*` → `Program::translucent` (GPU switch `TRANSLUCENT`, signature
+  `|tl`; one extra distance call site in the lights loop). Per light with the geometric normal
+  turned away (`TRANSLUCENT_FADE`): `Shader::light_through` / WGSL `light_through` =
+  `THIN_PROBES` (6) estimates from the hit toward the light over 3 × depth, the length inside
+  (1 - estimate / half a step, clamped) fades by exp(-length / depth); light × (back cosine +
+  2 × forward lobe^4, `TRANSLUCENT_DISTORT`) × color × strength (≤ `TRANSLUCENCY_MAX`) goes
+  into the diffuse light (times the base color). No shadow rays, no random numbers. Fractal
+  interiors have no distance (inside rendering's flip is a fixed step), so the probes test
+  inside / outside with the normal estimate. Test `gpu_matches_cpu_with_translucency`.
+  Measured 2026-12-03: +~10 % per pass with one back light (640 × 360).
+
 ## Light through glass
 
 - `Material::glass_shadows` (`Program::glass_shadows`, GPU switch `GLASS_SHADOW`):

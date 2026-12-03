@@ -528,6 +528,16 @@ fn sc_path(sc: &Scene) -> bool {
 /// Path tracing: probability of following the reflection / glass at a surface (else a diffuse
 /// bounce): the reflection amount times the highlight color's average, at least the glass
 /// transparency share, at most 0.9 (march.wgsl `path_specular_share`).
+/// Distance probes of the translucency's thickness estimate (`Shader::light_through`).
+pub const THIN_PROBES: u32 = 6;
+/// Translucency: the light through fades in over this much of the cosine below the
+/// terminator (no jump where the surface turns away from the light).
+const TRANSLUCENT_FADE: f64 = 0.2;
+/// Largest translucency strength.
+pub const TRANSLUCENCY_MAX: f64 = 4.0;
+/// How far the normal bends the light's lobe toward the viewer (translucency).
+const TRANSLUCENT_DISTORT: f64 = 0.3;
+
 pub fn path_specular_share(amount: f64, spec: [f64; 3], trans: f64, glass: f64) -> f64 {
     if amount <= 0.0 {
         return 0.0;
@@ -1494,6 +1504,28 @@ impl<'a> Shader<'a> {
         r
     }
 
+/// Share of a light's light that gets through the solid to a back-lit surface point
+    /// (Material::translucency): `THIN_PROBES` estimates from the hit toward the light over
+    /// 3 × `translucency_depth`; the length inside the solid fades it by exp(-length / depth).
+    /// Mirrored in march.wgsl (`light_through`).
+    fn light_through(&self, ev: &mut Evaluator, hit: V3, l: V3) -> f64 {
+        let (mode, simple) = (ev.water_mode, ev.simple_plants);
+        if self.medium.is_some() {
+            ev.water_mode = crate::fractal::WATER_IGNORED;
+        }
+        ev.simple_plants = self.prog.plant_simple_shading;
+        let depth = self.scene.material.translucency_depth.max(1e-9);
+        let step = 3.0 * depth / THIN_PROBES as f64;
+        let mut inside = 0.0;
+        for k in 1..=THIN_PROBES {
+            let s = step * k as f64;
+            let d = ev.de(hit + l * s, s * 0.1);
+            inside += 1.0 - (d / (0.5 * step)).clamp(0.0, 1.0);
+        }
+        (ev.water_mode, ev.simple_plants) = (mode, simple);
+        (-inside * step / depth).exp()
+    }
+
     fn ambient_occlusion_in(&self, ev: &mut Evaluator, p: V3, n: V3, t: f64, rng: &mut Rng) -> (f64, [f64; 3]) {
         let l = &self.scene.lighting;
         let m = &self.scene.material;
@@ -2290,6 +2322,7 @@ impl<'a> Shader<'a> {
                 // Path tracing: the bounces bring the ambient and emitted light.
                 let (ao, emitted) = if path { (1.0, [0.0; 3]) } else { self.ambient_occlusion(ev, p, n, h.t, rng) };
                 // Lighting uses the bumped normal.
+                let n_geo = n;
                 let n = n_bump;
                 let l = &sc.lighting;
                 let hemi = n.dot(fr.ambient_up) * 0.5 + 0.5;
@@ -2328,6 +2361,10 @@ impl<'a> Shader<'a> {
                         }
                     }
                 }
+                // Translucency: light through the solid to back-lit points (no shadow rays).
+                let m = &sc.material;
+                let translucent = self.prog.translucent && !ev.inside();
+                let tint = m.translucency_color.map(|v| v as f64 * m.translucency.min(TRANSLUCENCY_MAX));
                 let mut spec = [0.0; 3];
                 for (li_index, li) in fr.lights.iter().enumerate() {
                     // Direction, falloff and shadow length; area and line lights at a random
@@ -2338,6 +2375,15 @@ impl<'a> Shader<'a> {
                         continue;
                     }
                     let ndl = n.dot(ldir);
+                    let back = (-n_geo.dot(ldir) / TRANSLUCENT_FADE).clamp(0.0, 1.0);
+                    if translucent && back > 0.0 {
+                        // Diffuse light from the back side plus a lobe toward the viewer.
+                        let fwd = (-d).dot(-(ldir + n * TRANSLUCENT_DISTORT)).max(0.0);
+                        let through = atten * back * ((-ndl).max(0.0) + 2.0 * fwd.powi(4)) * self.light_through(ev, h.pos, ldir);
+                        for k in 0..3 {
+                            diffuse[k] += li.color[k] * through * tint[k];
+                        }
+                    }
                     let mut df = li.diffuse.apply(ndl);
                     if rr > 0.0 {
                         df += (super::rough_diffuse(li.diffuse.index() as usize, ndl) - df) * rr;

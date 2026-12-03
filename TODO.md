@@ -15,7 +15,7 @@ example before and after. Real-time features (live input, VR preview) are out of
 - [ ] Iridescent and soft materials:
   - [x] Thin film (soap bubble, oil slick, beetle shell): reflectance by film thickness and
         viewing angle (interference of a thin layer), thickness from a pattern or noise
-  - [ ] Translucent materials (jade, wax, marble, skin): light entering the surface and
+  - [x] Translucent materials (jade, wax, marble, skin): light entering the surface and
         leaving nearby (subsurface scattering by a few steps inside the distance field,
         or a cheap wrap/thickness approximation from the distance estimate)
   - [ ] Material editor: one window for every material setting (color, gloss, glass,

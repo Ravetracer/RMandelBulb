@@ -1255,6 +1255,14 @@ pub struct Material {
     /// move it by `steam_drift`.
     pub steam_offset: [f64; 3],
     /// Animation: the pattern drifts by this much per second (world units; z is up).
+    /// Translucency (jade, wax, marble, skin): light shines through thin parts and softly
+    /// lights them from behind: strength (0 = off, at most 4). Thickness from distance probes
+    /// toward each light.
+    pub translucency: f64,
+    /// Color the light takes inside, times the surface color.
+    pub translucency_color: [f32; 3],
+    /// How deep light gets through, in world units: parts thinner than this glow through.
+    pub translucency_depth: f64,
     /// Thin film (soap bubble, oil slick, beetle shell): highlights and reflections take the
     /// colors of light interfering in a thin layer on the surface (0 = off, 1 = full).
     pub film: f64,
@@ -1326,6 +1334,9 @@ impl Default for Material {
             steam_cover: 0.5,
             steam_offset: [0.0; 3],
             steam_drift: [0.0, 0.0, 0.05],
+            translucency: 0.0,
+            translucency_color: [1.0, 1.0, 1.0],
+            translucency_depth: 0.05,
             film: 0.0,
             film_thickness: 400.0,
             film_variation: 250.0,

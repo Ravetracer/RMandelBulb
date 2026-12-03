@@ -36,6 +36,7 @@ pub fn march_shader_baked(prog: &Program, baked: &[Option<f64>]) -> String {
     let _ = writeln!(s, "const LAYERS: bool = {};", prog.layers);
     let _ = writeln!(s, "const BUMP: bool = {};", prog.bump);
     let _ = writeln!(s, "const GLASS_SHADOW: bool = {};", prog.glass_shadows);
+    let _ = writeln!(s, "const TRANSLUCENT: bool = {};", prog.translucent);
     let _ = writeln!(s, "const LIGHT_MAPS: bool = {};", prog.light_maps);
     // Water surfaces reflect by themselves (Shader::water_at).
     let water: Vec<String> = prog.objects.iter().enumerate().filter(|(_, o)| matches!(o.shape, rmb_core::fractal::ObjectShape::Primitive(rmb_core::fractal::WATER_KIND, _))).map(|(j, _)| format!("j == {j}u")).collect();
