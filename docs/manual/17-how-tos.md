@@ -384,6 +384,19 @@ Example scene: `forest.rmb`.
 6. For an animation, set **Sway** on the kinds and the section's **Sway speed**: the plants
    move in the current while the camera flies past.
 
+## Lead a flock of birds around the fractal
+
+1. Open the **Effects** tab, section **Flocks and swarms**, and **Add** **Birds**. A flock
+   appears in front of the surface in the middle of the view.
+2. Open **Where it goes** and choose **Path**. Turn the view to where the birds should fly,
+   click **Add path point**, and repeat for three or four points around the fractal.
+3. Set **Path speed** to about half of the birds' own speed (Speed × Size per second); the
+   flock now streams along the path, banking in the turns.
+4. Raise **Time** to see where the flock is later. In an animation the time runs by itself:
+   the flock flies on while the camera moves, and the birds flap and glide.
+5. For a murmuration, raise **Count** to 1000 and **Alignment** to 2, and lower **Spacing**
+   to 1.5.
+
 ## Render an animation on several computers
 
 1. Copy RMandelbulb3D (the same version) to the computers that should help and start

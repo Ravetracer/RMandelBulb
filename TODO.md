@@ -12,7 +12,7 @@ example before and after. Real-time features (live input, VR preview) are out of
       (hero wavelength, or three for RGB), refracts with its index and weights the result by
       the wavelength's RGB response, so prisms and glass fractals split white light into
       colors. Same random number order on CPU and GPU; off when the dispersion is 0
-- [ ] Iridescent and soft materials:
+- [x] Iridescent and soft materials:
   - [x] Thin film (soap bubble, oil slick, beetle shell): reflectance by film thickness and
         viewing angle (interference of a thin layer), thickness from a pattern or noise
   - [x] Translucent materials (jade, wax, marble, skin): light entering the surface and
@@ -33,7 +33,7 @@ example before and after. Real-time features (live input, VR preview) are out of
       material layers driven by ambient occlusion (crevices), slope (up-facing parts),
       curvature (edges wear, hollows collect) and noise; amount, color and roughness per
       layer, animatable (a fractal rusting or icing over time)
-- [ ] Flocks and swarms: birds, bats, insects in the air, fish schools under the water.
+- [x] Flocks and swarms: birds, bats, insects in the air, fish schools under the water.
       Boids (separation, alignment, cohesion, avoiding the fractal by its distance estimate)
       simulated per frame on the CPU, rendered as small shapes or models with wing/fin
       animation; a path or a target to follow; deterministic from a seed so network renders

@@ -343,7 +343,52 @@ fn volumes_gpu(prog: &Program) -> Vec<u32> {
         }
     }
     plants_gpu(prog, &mut out);
+    flocks_gpu(prog, &mut out);
     out
+}
+
+/// Words per flock block (march.wgsl `flock_de`).
+const FLOCK_BLOCK: usize = 20;
+
+/// The flocks (march.wgsl `flock_de`): word 30 of the first header points to a directory
+/// (count, then one block offset per drawn flock). A block: kind, grid corner (3), cell, cells
+/// per axis (3), cell starts offset, boids offset, largest reach, shape reach, body color (3),
+/// wing color (3), shade, has boids; boids of 12 words (position, size, heading, wing angle,
+/// up, shade).
+fn flocks_gpu(prog: &Program, out: &mut Vec<u32>) {
+    let Some(field) = &prog.flocks else { return };
+    let f = |x: f64| (x as f32).to_bits();
+    let dir = out.len();
+    out[30] = dir as u32;
+    out.push(field.looks.len() as u32);
+    out.resize(dir + 1 + field.looks.len(), 0);
+    for (k, look) in field.looks.iter().enumerate() {
+        let b = out.len();
+        out[dir + 1 + k] = b as u32;
+        out.resize(b + FLOCK_BLOCK, 0);
+        out[b] = look.kind.index();
+        out[b + 11] = f(look.kind.reach());
+        for i in 0..3 {
+            out[b + 12 + i] = look.body[i].to_bits();
+            out[b + 15 + i] = look.wing[i].to_bits();
+        }
+        out[b + 18] = look.shade.to_bits();
+        let Some(g) = &field.grids[k] else { continue };
+        let starts = out.len();
+        out.extend(&g.starts);
+        let boids = out.len();
+        for p in &g.boids {
+            out.extend(p.pos.map(f32::to_bits));
+            out.push(p.size.to_bits());
+            out.extend(p.x.map(f32::to_bits));
+            out.push(p.angle.to_bits());
+            out.extend(p.z.map(f32::to_bits));
+            out.push(p.shade.to_bits());
+        }
+        let head = [f(g.origin.x), f(g.origin.y), f(g.origin.z), f(g.cell), g.n[0] as u32, g.n[1] as u32, g.n[2] as u32, starts as u32, boids as u32, f(g.r_max)];
+        out[b + 1..b + 11].copy_from_slice(&head);
+        out[b + 19] = 1;
+    }
 }
 
 /// A hash of the plants' settings and templates (the `vols` buffer is uploaded again when it
@@ -1119,6 +1164,8 @@ fn render_program(scene: &Scene, mut prog: Program, deep: bool) -> (Option<Scene
         prog.deep = Some(prog.main_transform.map_or(r, |t| t.local(rmb_core::V3::ZERO)).to_array());
         // Plants on the main fractal are not drawn in deep zooms (f32 roots).
         prog.covers.retain(|c| c.host != 0);
+        // Nor flocks (world positions in f32).
+        prog.flocks = None;
         shifted = Some(s);
     }
     let s = shifted.as_ref().unwrap_or(scene);
@@ -1327,7 +1374,7 @@ impl GpuRenderer {
             objs: uniform("objs", std::mem::size_of::<ObjGpu>() * rmb_core::compose::MAX_OBJECTS),
             vols: storage_buffer(device, "vols", 80),
             vols_key: Vec::new(),
-            mesh_generation: rmb_core::mesh::generation() + rmb_core::plant_cover::generation() + rmb_core::plants::root_generation(),
+            mesh_generation: rmb_core::mesh::generation() + rmb_core::plant_cover::generation() + rmb_core::plants::root_generation() + rmb_core::flock::generation(),
             flare: storage_buffer(device, "flare", 16),
             flare_size: (0, 0),
             map_numbers: Vec::new(),
@@ -1462,7 +1509,7 @@ impl GpuRenderer {
             self.dirty_display = true;
         }
         // A model finished baking: build the program again (it picks the model up).
-        let generation = rmb_core::mesh::generation() + rmb_core::plant_cover::generation() + rmb_core::plants::root_generation();
+        let generation = rmb_core::mesh::generation() + rmb_core::plant_cover::generation() + rmb_core::plants::root_generation() + rmb_core::flock::generation();
         if self.mesh_generation != generation {
             self.mesh_generation = generation;
             self.key = None;
@@ -1548,6 +1595,7 @@ impl GpuRenderer {
                 _ => [o.plants.as_ref().map_or(0, |p| plants_key(p)), 0],
             })
             .chain(prog.covers.iter().map(|c| std::sync::Arc::as_ptr(&c.field) as usize ^ c.host))
+            .chain(prog.flocks.iter().map(|f| f.key as usize))
             .collect();
         if key == self.vols_key && self.vols.size() >= (4 * MODEL_HEADER * prog.objects.len().max(1)) as u64 {
             return;

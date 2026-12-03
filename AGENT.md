@@ -40,9 +40,9 @@ Open work and wished features: `TODO.md`.
 
 | Path | Content |
 |------|---------|
-| `crates/rmb-core` | `mesh_export.rs` (mesh export: grid, surface nets, PLY/OBJ/STL), `compose.rs` (scene composition: objects, primitives, boolean ops, transforms; mirrored in march.wgsl), `mesh.rs` (3D model import and distance grid bake), `texture.rs` (texture layers), `palette.rs` (palette generator and edits), `flare.rs` (lens flares: model, presets, screen-space layer added before post processing), `animation.rs` (keyframes, camera path, timing, cameraman smoothing, flight → keyframes), `video.rs` (PNG sequences, movies through ffmpeg; `video/spherical.rs` VR metadata), `scene.rs` (model), `formula/` (language `lang.rs`, `cpu.rs` closure compiler, `jit.rs` Cranelift JIT of it, `wgsl.rs` emitter, `lib/*.mbf` built-ins, `m3f/` MB3D machine-code translator, `lib/mb3d.mbf` its generated output), `fractal.rs` (hybrid `Program`, CPU evaluator), `render/` (`cpu.rs` reference renderer, `mod.rs` frame setup and post processing), `io/` (`.rmb` JSON, `m3p.rs` MB3D import, PNG with scene) |
+| `crates/rmb-core` | `mesh_export.rs` (mesh export: grid, surface nets, PLY/OBJ/STL), `compose.rs` (scene composition: objects, primitives, boolean ops, transforms; mirrored in march.wgsl), `mesh.rs` (3D model import and distance grid bake), `texture.rs` (texture layers), `palette.rs` (palette generator and edits), `flare.rs` (lens flares: model, presets, screen-space layer added before post processing), `flock.rs` (flocks and swarms: boid simulation, poses, shapes), `animation.rs` (keyframes, camera path, timing, cameraman smoothing, flight → keyframes), `video.rs` (PNG sequences, movies through ffmpeg; `video/spherical.rs` VR metadata), `scene.rs` (model), `formula/` (language `lang.rs`, `cpu.rs` closure compiler, `jit.rs` Cranelift JIT of it, `wgsl.rs` emitter, `lib/*.mbf` built-ins, `m3f/` MB3D machine-code translator, `lib/mb3d.mbf` its generated output), `fractal.rs` (hybrid `Program`, CPU evaluator), `render/` (`cpu.rs` reference renderer, `mod.rs` frame setup and post processing), `io/` (`.rmb` JSON, `m3p.rs` MB3D import, PNG with scene) |
 | `crates/rmb-gpu` | `march.wgsl` (kernel, mirrors `render/cpu.rs`), `codegen.rs` (hybrid `iterate` function), `display.wgsl` (post), `renderer.rs` (progressive bands, async shader compile) |
-| `crates/rmb-app` | egui app: `app.rs`, `viewport.rs` (preview and navigation), `formulas_panel.rs` (scene list, object editors), `inspector.rs`, `layers.rs` (texture layer editor), `palette_editor.rs` (gradient editor: stops on the strip, generator, tools, saved palettes in `palettes.json`), `export.rs` (image and animation export), `render_view.rs` (test render window: `render_progressive`, keeps the raw image and develops it again when the post processing changes), `timeline.rs` (animation panel: keyframes, recording, playback), `gizmos.rs` (light gizmos; object gizmos: move, rotate rings, scale/stretch handles), `doc.rs` (undo), `prefs.rs`, `theme.rs` (from RWildFire) |
+| `crates/rmb-app` | egui app: `flocks_editor.rs` (Effects › Flocks and swarms), `app.rs`, `viewport.rs` (preview and navigation), `formulas_panel.rs` (scene list, object editors), `inspector.rs`, `layers.rs` (texture layer editor), `palette_editor.rs` (gradient editor: stops on the strip, generator, tools, saved palettes in `palettes.json`), `export.rs` (image and animation export), `render_view.rs` (test render window: `render_progressive`, keeps the raw image and develops it again when the post processing changes), `timeline.rs` (animation panel: keyframes, recording, playback), `gizmos.rs` (light gizmos; object gizmos: move, rotate rings, scale/stretch handles), `doc.rs` (undo), `prefs.rs`, `theme.rs` (from RWildFire) |
 | `crates/rmb-cli` | Command line (`net.rs`: network render commands) |
 | `crates/rmb-net` | Network rendering: `proto.rs` (messages, specs, hashes), `discovery.rs` (UDP announcements), `assets.rs` (files of a job, client cache), `client.rs`, `server.rs`; test `tests/loopback.rs` |
 
@@ -629,6 +629,35 @@ cargo clippy -j 8 --workspace --all-targets
   bound uses the rate at the highest reachable height. Underwater floor view 2040 → 1295 ms
   per pass, plant garden 1113 → 660 ms; plants are still ~70 % of it (GPU threads wait for
   the slowest lane in the BVH walks). `PLANT_STACK` 16 covers 4000 segments.
+
+## Flocks and swarms
+
+- `rmb-core/src/flock.rs` (`Scene::flocks`, ≤ `MAX_FLOCKS` drawn): boids simulated on the CPU
+  in steps of `STEP` (1/60 s) from time 0 (`Sim::start` / `step`: the 7 nearest neighbors
+  (`Neighbors`, cells of the view distance, index order) for separation, alignment,
+  cohesion; value-noise wander; box / target / path goal (pull only beyond the packed
+  radius, path tangent matched); one estimate ahead per boid and its gradient when nearer
+  than the clearance; the sea plane (fish below)). Obstacles: `obstacle_scene` = the scene
+  without flocks, plants (baked in the background: timing would change the motion) and water.
+  Deterministic per thread count (rayon map over boids from the previous state).
+- Cache per `sim_key` (motion settings + shapes; looks, time and colors left out):
+  checkpoints every `CHECKPOINT` steps plus the latest state. `state_at`: within one
+  checkpoint of a cached state it steps in the caller (renders: frames and motion-blur passes
+  continue from `load`'s state), else a background job (`generation` bumps when it ends;
+  `flock_poses` without `wait` returns the last poses of that flock meanwhile, preview only).
+  `load` (from `compose::load_models`) waits.
+- `poses`: position at the fraction between steps, heading = velocity, banking from the
+  smoothed lateral acceleration, wing angle (birds glide by climb and a noise mood; fish: tail
+  phase). `FlockField` (`Program::flocks`, signature `|flocks`, GPU switch `FLOCKS`): a CSR
+  grid per flock like `plant_cover::SpeciesGrid`; `nearest` mirrors march.wgsl `flock_de`;
+  joined in `Evaluator::orbit` after the covers, before the water (codegen: with
+  `cover_union`), `object` 0 (main material), `Orbit::plant` / WGSL `pc` = `FLOCK_COLOR` +
+  2 × flock + part + shade (below `PLANT_COLOR`), decoded in `gradient`. Shapes
+  (`boid_shape` / WGSL same name): round cones and thin convex plates (wings with an elbow:
+  `wing2`), exact except the fish bend and flattening (divided by their Lipschitz factors).
+- GPU data: `renderer::flocks_gpu` in `vols` (word 30 of the first header → directory); the
+  upload key is `FlockField::key` (content hash, not the Arc address). Deep zoom drops
+  flocks. Tests: `flock::tests`, `gpu_matches_cpu_with_flocks`; example `flock_demo`.
 
 ## Sky
 

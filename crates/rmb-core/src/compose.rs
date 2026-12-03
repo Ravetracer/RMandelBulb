@@ -39,6 +39,7 @@ pub fn load_models(scene: &crate::Scene) -> Vec<String> {
         }
     }
     failed.extend(crate::plant_cover::load(scene));
+    failed.extend(crate::flock::load(scene));
     // Land plants' root caches: requested by building the program, then waited for.
     if scene.objects.iter().any(|o| o.enabled && !o.plants.is_empty() && matches!(o.shape, Shape::Primitive(Primitive::Landscape { .. }))) {
         let _ = crate::fractal::Program::for_scene(scene);

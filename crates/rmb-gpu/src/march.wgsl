@@ -1725,6 +1725,206 @@ fn cover_union(p: vec3<f32>, o_in: Orbit) -> Orbit {
     return o;
 }
 
+// Flocks (mirrors flock.rs; renderer.rs flocks_gpu): vols[30] points to a directory (count,
+// then one block of FLOCK_BLOCK words per drawn flock: kind, grid corner (3), cell, cells per
+// axis (3), cell starts offset, boids offset, largest reach, shape reach, body color (3), wing
+// color (3), shade, has boids); boids of 12 words (position, size, heading, wing angle, up,
+// shade). Color values from FLOCK_COLOR (flock::FLOCK_COLOR): 2 × flock + part + shade.
+const FLOCK_COLOR: f32 = 60000.0;
+
+// Mirrors flock::round_cone.
+fn boid_cone(p: vec3<f32>, a: vec3<f32>, b: vec3<f32>, ra: f32, rb: f32) -> f32 {
+    let ba = b - a;
+    let l2 = dot(ba, ba);
+    let rr = ra - rb;
+    let a2 = l2 - rr * rr;
+    let il2 = 1.0 / l2;
+    let pa = p - a;
+    let y = dot(pa, ba);
+    let z = y - l2;
+    let xv = pa * l2 - ba * y;
+    let x2 = dot(xv, xv);
+    let y2 = y * y * l2;
+    let z2 = z * z * l2;
+    let k = sign(rr) * rr * rr * x2;
+    if (sign(z) * a2 * z2 > k) {
+        return sqrt(x2 + z2) * il2 - rb;
+    }
+    if (sign(y) * a2 * y2 < k) {
+        return sqrt(x2 + y2) * il2 - ra;
+    }
+    return (sqrt(x2 * a2 * il2) + y * rr) * il2 - ra;
+}
+
+// Mirrors flock::plate: the convex quad q0..q3 in the xy plane, t thick.
+fn boid_plate(p: vec3<f32>, q0: vec2<f32>, q1: vec2<f32>, q2: vec2<f32>, q3: vec2<f32>, t: f32) -> f32 {
+    var q = array<vec2<f32>, 4>(q0, q1, q2, q3);
+    var d2 = 3.0e38;
+    var pos = false;
+    var neg = false;
+    for (var k = 0u; k < 4u; k++) {
+        let a = q[k];
+        let e = q[(k + 1u) % 4u] - a;
+        let w = p.xy - a;
+        let h = clamp(dot(w, e) / dot(e, e), 0.0, 1.0);
+        let d = w - e * h;
+        d2 = min(d2, dot(d, d));
+        let c = e.x * w.y - e.y * w.x;
+        pos = pos || c > 0.0;
+        neg = neg || c < 0.0;
+    }
+    var d = 0.0;
+    if (pos && neg) {
+        d = sqrt(d2);
+    }
+    return sqrt(d * d + p.z * p.z) - t;
+}
+
+// Mirrors flock::wing.
+fn boid_wing(q: vec3<f32>, s: vec3<f32>, a: f32, w0: vec2<f32>, w1: vec2<f32>, w2: vec2<f32>, w3: vec2<f32>, t: f32) -> f32 {
+    let m = vec3<f32>(q.x, abs(q.y), q.z) - s;
+    let sn = sin(a);
+    let cs = cos(a);
+    return boid_plate(vec3<f32>(m.x, m.y * cs + m.z * sn, m.z * cs - m.y * sn), w0, w1, w2, w3, t);
+}
+
+// Mirrors flock::wing2 (HAND_GAIN 1.4, HAND_DROP 0.15).
+fn boid_wing2(q: vec3<f32>, s: vec3<f32>, a: f32, w0: vec2<f32>, w1: vec2<f32>, w2: vec2<f32>, w3: vec2<f32>, elbow: f32, h0: vec2<f32>, h1: vec2<f32>, h2: vec2<f32>, h3: vec2<f32>, t: f32) -> f32 {
+    let a2 = clamp(1.4 * a - 0.15, -1.45, 1.45);
+    let e = s + vec3<f32>(0.0, elbow * cos(a), elbow * sin(a));
+    return min(boid_wing(q, s, a, w0, w1, w2, w3, t), boid_wing(q, e, a2, h0, h1, h2, h3, t));
+}
+
+// Mirrors flock::boid_shape: x the distance (body lengths), y the part (0 body, 1 wings/fins).
+fn boid_shape(kind: u32, q: vec3<f32>, a: f32) -> vec2<f32> {
+    var body = 0.0;
+    var w = 0.0;
+    var scale = 1.0;
+    if (kind == 0u) {
+        body = boid_cone(q, vec3<f32>(-0.28, 0.0, 0.0), vec3<f32>(0.16, 0.0, 0.01), 0.05, 0.095);
+        body = min(body, length(q - vec3<f32>(0.3, 0.0, 0.05)) - 0.065);
+        body = min(body, boid_cone(q, vec3<f32>(0.34, 0.0, 0.045), vec3<f32>(0.45, 0.0, 0.03), 0.022, 0.004));
+        body = min(body, boid_plate(q, vec2<f32>(-0.22, -0.035), vec2<f32>(-0.5, -0.12), vec2<f32>(-0.5, 0.12), vec2<f32>(-0.22, 0.035), 0.008));
+        w = boid_wing2(q, vec3<f32>(0.04, 0.05, 0.03), a, vec2<f32>(0.12, 0.0), vec2<f32>(0.08, 0.42), vec2<f32>(-0.14, 0.42), vec2<f32>(-0.15, 0.0), 0.4, vec2<f32>(0.08, -0.02), vec2<f32>(0.0, 0.42), vec2<f32>(-0.08, 0.38), vec2<f32>(-0.14, -0.02), 0.01);
+    } else if (kind == 1u) {
+        body = boid_cone(q, vec3<f32>(-0.22, 0.0, 0.0), vec3<f32>(0.1, 0.0, 0.0), 0.05, 0.075);
+        body = min(body, length(q - vec3<f32>(0.2, 0.0, 0.02)) - 0.07);
+        body = min(body, boid_cone(vec3<f32>(q.x, abs(q.y), q.z), vec3<f32>(0.22, 0.035, 0.07), vec3<f32>(0.2, 0.05, 0.14), 0.025, 0.008));
+        w = boid_wing2(q, vec3<f32>(0.04, 0.05, 0.02), a, vec2<f32>(0.1, 0.0), vec2<f32>(0.07, 0.42), vec2<f32>(-0.2, 0.4), vec2<f32>(-0.28, 0.0), 0.4, vec2<f32>(0.07, -0.02), vec2<f32>(0.02, 0.46), vec2<f32>(-0.1, 0.36), vec2<f32>(-0.2, -0.02), 0.008);
+    } else if (kind == 2u) {
+        body = length(q - vec3<f32>(0.05, 0.0, 0.0)) - 0.1;
+        body = min(body, boid_cone(q, vec3<f32>(-0.02, 0.0, 0.0), vec3<f32>(-0.42, 0.0, -0.03), 0.09, 0.035));
+        body = min(body, length(q - vec3<f32>(0.21, 0.0, 0.0)) - 0.07);
+        w = boid_wing(q, vec3<f32>(0.06, 0.04, 0.08), a, vec2<f32>(0.04, 0.0), vec2<f32>(-0.02, 0.55), vec2<f32>(-0.16, 0.58), vec2<f32>(-0.12, 0.0), 0.006);
+    } else {
+        // Fish: the body swings sideways, more toward the tail; flattened sideways.
+        let u = clamp(0.45 - q.x, 0.0, 1.0);
+        let qb = vec3<f32>(q.x, q.y - 0.08 * u * u * sin(a - 7.0 * q.x), q.z);
+        let flat = vec3<f32>(qb.x, qb.y * 1.4, qb.z);
+        body = min(boid_cone(flat, vec3<f32>(0.42, 0.0, 0.0), vec3<f32>(0.05, 0.0, 0.0), 0.04, 0.12), boid_cone(flat, vec3<f32>(0.05, 0.0, 0.0), vec3<f32>(-0.4, 0.0, 0.0), 0.12, 0.022)) / 1.4;
+        let side = vec3<f32>(qb.x, qb.z, qb.y);
+        w = boid_plate(side, vec2<f32>(-0.36, -0.03), vec2<f32>(-0.57, -0.18), vec2<f32>(-0.57, 0.18), vec2<f32>(-0.36, 0.03), 0.008);
+        w = min(w, boid_plate(side, vec2<f32>(0.14, 0.08), vec2<f32>(0.02, 0.2), vec2<f32>(-0.06, 0.19), vec2<f32>(-0.12, 0.08), 0.006));
+        scale = 1.0 / 1.233;
+    }
+    if (w < body) {
+        return vec2<f32>(w * scale, 1.0);
+    }
+    return vec2<f32>(body * scale, 0.0);
+}
+
+// Mirrors FlockField::nearest: x the distance bound (limit when nothing is nearer), y the
+// flock, z the part, w the boid's shade.
+fn flock_de(p: vec3<f32>, limit: f32) -> vec4<f32> {
+    var best = vec4<f32>(limit, 0.0, 0.0, 0.0);
+    let dir = vols[30u];
+    let nf = vols[dir];
+    for (var fi = 0u; fi < nf; fi++) {
+        let fb = vols[dir + 1u + fi];
+        if (vols[fb + 19u] == 0u) {
+            continue;
+        }
+        let kind = vols[fb];
+        let o = vol_v3(fb + 1u);
+        let c = vol_f(fb + 4u);
+        let n = vec3<i32>(i32(vols[fb + 5u]), i32(vols[fb + 6u]), i32(vols[fb + 7u]));
+        let starts = vols[fb + 8u];
+        let boids = vols[fb + 9u];
+        let r_max = vol_f(fb + 10u);
+        let reach = vol_f(fb + 11u);
+        let hi_box = o + vec3<f32>(n) * c;
+        let out = length(max(max(o - p, p - hi_box), vec3<f32>(0.0)));
+        if (out >= best.x) {
+            continue;
+        }
+        if (out > 2.0 * c) {
+            best = vec4<f32>(out, 0.0, 0.0, 0.0);
+            continue;
+        }
+        let ci = clamp(vec3<i32>(floor((p - o) / c)), vec3<i32>(0), n - vec3<i32>(1));
+        let r = best.x + r_max;
+        let lo = max(max(vec3<i32>(floor((p - r - o) / c)), ci - vec3<i32>(COVER_SPAN)), vec3<i32>(0));
+        let hi = min(min(vec3<i32>(floor((p + r - o) / c)), ci + vec3<i32>(COVER_SPAN)), n - vec3<i32>(1));
+        var edge = 3.0e38;
+        for (var k = 0; k < 3; k++) {
+            if (lo[k] > 0) {
+                edge = min(edge, p[k] - (o[k] + f32(lo[k]) * c));
+            }
+            if (hi[k] < n[k] - 1) {
+                edge = min(edge, o[k] + f32(hi[k] + 1) * c - p[k]);
+            }
+        }
+        let far = max(edge - r_max, out);
+        if (far < best.x) {
+            best = vec4<f32>(far, 0.0, 0.0, 0.0);
+        }
+        for (var z = lo.z; z <= hi.z; z++) {
+            for (var y = lo.y; y <= hi.y; y++) {
+                for (var x = lo.x; x <= hi.x; x++) {
+                    let a = o + vec3<f32>(f32(x), f32(y), f32(z)) * c;
+                    if (length(max(max(a - p, p - a - vec3<f32>(c)), vec3<f32>(0.0))) - r_max >= best.x) {
+                        continue;
+                    }
+                    let idx = u32(x + n.x * (y + n.y * z));
+                    let r1 = vols[starts + idx + 1u];
+                    for (var ri = vols[starts + idx]; ri < r1; ri++) {
+                        let b = boids + ri * 12u;
+                        let size = vol_f(b + 3u);
+                        let d = p - vol_v3(b);
+                        if (length(d) - size * reach >= best.x) {
+                            continue;
+                        }
+                        let bx = vol_v3(b + 4u);
+                        let bz = vol_v3(b + 8u);
+                        let by = cross(bz, bx);
+                        let sh = boid_shape(kind, vec3<f32>(dot(d, bx), dot(d, by), dot(d, bz)) / size, vol_f(b + 7u));
+                        let dd = sh.x * size;
+                        if (dd < best.x) {
+                            best = vec4<f32>(dd, f32(fi), sh.y, vol_f(b + 11u));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return best;
+}
+
+// The flocks joined to the scene (mirrors Evaluator::orbit; one call site of flock_de).
+fn flock_union(p: vec3<f32>, o_in: Orbit) -> Orbit {
+    var o = o_in;
+    let r = flock_de(p, o.de);
+    if (r.x < o.de) {
+        var b: Orbit;
+        b.de = r.x;
+        b.escaped = true;
+        b.obj = 0u;
+        b.pc = FLOCK_COLOR + 2.0 * r.y + r.z + min(r.w, 0.98);
+        o = b;
+    }
+    return o;
+}
+
 // Mirrors compose::seabed_distance.
 fn seabed_distance(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, q: vec3<f32>) -> f32 {
     let parts = seabed_feature_top(a2, a3);
@@ -4166,7 +4366,7 @@ fn background(d: vec3<f32>, sy: f32) -> vec3<f32> {
 fn color_value(h: Hit, n: vec3<f32>, pos: vec3<f32>) -> f32 {
     let o = h.orbit;
     // A baked plant: its own color value.
-    if (COVER && o.pc > 0.0) {
+    if ((COVER || FLOCKS) && o.pc > 0.0) {
         return o.pc;
     }
     let ms = mat_of(o.obj);
@@ -4250,7 +4450,10 @@ fn gradient(obj: u32, v_in: f32, dist: f32) -> Colors {
     // material's first color.
     var v = v_in;
     let plant = (PLANTS || COVER) && v_in >= PLANT_COLOR;
-    if (plant) {
+    // Flocks (mirrors FlockField::color): their own colors, the highlight of the material's
+    // first color.
+    let flock = FLOCKS && v_in >= FLOCK_COLOR && v_in < PLANT_COLOR;
+    if (plant || flock) {
         v = 0.0;
     }
     let ms = mat_of(obj);
@@ -4309,6 +4512,18 @@ fn gradient(obj: u32, v_in: f32, dist: f32) -> Colors {
         }
         let s = blocks + ((k / 2u) % PLANT_SPECIES) * PLANT_BLOCK + 12u + (k % 2u) * 6u;
         c.base = mix(vol_v3(s), vol_v3(s + 3u), f);
+        c.trans = 0.0;
+        c.emis = 0.0;
+    }
+    if (flock) {
+        let x = v_in - FLOCK_COLOR;
+        let k = u32(floor(x));
+        let fb = vols[vols[30u] + 1u + k / 2u];
+        var col = vol_v3(fb + 12u);
+        if (k % 2u == 1u) {
+            col = vol_v3(fb + 15u);
+        }
+        c.base = col * (1.0 - vol_f(fb + 18u) * (x - f32(k)));
         c.trans = 0.0;
         c.emis = 0.0;
     }

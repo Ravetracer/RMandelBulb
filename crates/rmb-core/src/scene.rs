@@ -44,6 +44,9 @@ pub struct Scene {
     /// Plants growing on the main fractal.
     #[serde(skip_serializing_if = "crate::plant_cover::PlantCover::is_empty")]
     pub plant_cover: crate::plant_cover::PlantCover,
+    /// Flocks and swarms (birds, bats, insects, fish).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub flocks: Vec<crate::flock::Flock>,
     /// Keyframe animation (keyframe scenes have none).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub animation: Option<crate::animation::Animation>,
@@ -80,6 +83,7 @@ impl Default for Scene {
             groups: Vec::new(),
             sky: Default::default(),
             plant_cover: Default::default(),
+            flocks: Vec::new(),
             animation: None,
             motion_end: None,
             formulas: Default::default(),

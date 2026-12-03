@@ -47,7 +47,7 @@ impl Inspector {
                 (Tab::Render, icons::CUBE, "Ray marching: detail, steps, distance"),
                 (Tab::Light, icons::LIGHT, "Lights, ambient light and occlusion"),
                 (Tab::Color, icons::PALETTE, "Surface colors"),
-                (Tab::Effects, icons::FOG, "Background, fog, glow, depth of field, cutting, image"),
+                (Tab::Effects, icons::FOG, "Background, flocks, fog, glow, depth of field, cutting, image"),
                 (Tab::Notes, icons::INFO, "Notes and import messages"),
             ],
         );
@@ -1125,6 +1125,8 @@ fn effects(ui: &mut Ui, scene: &mut Scene) {
             });
         }
     }
+
+    crate::flocks_editor::show(ui, scene);
 
     let df = rmb_core::scene::Fog::default();
     let f = &mut scene.fog;

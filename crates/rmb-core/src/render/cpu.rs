@@ -1693,7 +1693,7 @@ impl<'a> Shader<'a> {
 
     pub fn color_value(&self, hit: &Hit, n: V3) -> f64 {
         let o = &hit.orbit;
-        // A baked plant: its own color value.
+        // A baked plant or a boid: its own color value.
         if o.plant > 0.0 {
             return o.plant;
         }
@@ -1840,6 +1840,11 @@ impl<'a> Shader<'a> {
     /// Surface color, highlight color and transparency for the color value `v` of a hit at
     /// distance `dist`.
     fn gradient(&self, mat: usize, v: f64, dist: f64) -> ([f64; 3], [f64; 3], f64, f64) {
+        // Flocks: their own colors, the highlight of the material's first color.
+        if (crate::flock::FLOCK_COLOR..crate::plants::PLANT_COLOR).contains(&v) && let Some(f) = &self.prog.flocks {
+            let (flock, part, shade) = crate::flock::decode_color(v);
+            return (f.color(flock, part, shade), self.gradient(mat, 0.0, dist).1, 0.0, 0.0);
+        }
         // Plants: their own colors, the highlight of the material's first color.
         if v >= crate::plants::PLANT_COLOR && (!self.prog.covers.is_empty() || self.prog.objects.iter().any(|o| o.plants.is_some())) {
             let (obj, species, leaf, height) = crate::plants::decode_color(v);

@@ -10,6 +10,7 @@ pub mod explore;
 pub mod expr;
 pub mod files;
 pub mod flare;
+pub mod flock;
 pub mod formula;
 pub mod fractal;
 pub mod gradient;

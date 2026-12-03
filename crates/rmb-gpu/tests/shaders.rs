@@ -2123,3 +2123,31 @@ fn gpu_matches_cpu_with_landscape() {
     assert!(Program::for_scene(&scene).plant_simple_shading);
     render(scene);
 }
+
+#[test]
+fn gpu_matches_cpu_with_flocks() {
+    // One flock of every kind around the bulb, large enough to cover many pixels.
+    let mut scene = Scene::default();
+    scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
+    for (k, kind) in rmb_core::flock::FlockKind::ALL.into_iter().enumerate() {
+        let mut f = rmb_core::flock::Flock::preset(kind);
+        f.count = 25;
+        f.size = 0.25;
+        f.seed = k as u32 + 1;
+        f.center = [0.0, 0.0, 0.0];
+        f.extent = [1.3, 1.3, 0.9];
+        f.time = 0.5;
+        scene.flocks.push(f);
+    }
+    assert!(rmb_core::compose::load_models(&scene).is_empty());
+    let cpu = |s: &Scene| {
+        let mut r = rmb_core::render::cpu::CpuRenderer::new(s.clone(), 48, 32);
+        r.render_pass();
+        r.rgba8()
+    };
+    let mut plain = scene.clone();
+    plain.flocks.clear();
+    let changed = cpu(&scene).iter().zip(cpu(&plain)).filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8).count();
+    assert!(changed > 100, "the flocks change only {changed} channels");
+    parity(scene);
+}

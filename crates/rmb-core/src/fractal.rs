@@ -152,6 +152,8 @@ pub struct Program {
     pub color_on_it: i32,
     /// Plants baked onto the main fractal and objects (`plant_cover`), in order.
     pub covers: Vec<crate::plant_cover::HostCover>,
+    /// Flocks and swarms at the scene's time (`flock`; GPU switch `FLOCKS`).
+    pub flocks: Option<Arc<crate::flock::FlockField>>,
     /// Level of detail of plants (set by renderers): the camera position and the thinnest
     /// branch radius drawn per unit of distance from it (`March::plant_detail` × pixel angle).
     pub plant_lod: Option<(V3, f64)>,
@@ -442,6 +444,7 @@ impl Program {
             spray: None,
             bubble_sources: Vec::new(),
             covers: Vec::new(),
+            flocks: None,
             plant_lod: None,
             plant_far: None,
             far_plants: false,
@@ -561,6 +564,8 @@ impl Program {
                 p.covers.push(crate::plant_cover::HostCover { host: hp, field, phase: cover.phase });
             }
         }
+        // Flocks at their time (picked up when their simulation is ready).
+        p.flocks = crate::flock::FlockField::for_scene(scene, false).map(Arc::new);
         let used = std::iter::once(&scene.material.layers).chain(p.objects.iter().filter(|o| o.material > 0).map(|o| &scene.objects[o.material - 1].material.layers));
         for l in used.flatten().filter(|l| l.enabled) {
             p.layers = true;
@@ -674,6 +679,7 @@ impl Program {
             s.push_str(&format!("|med{j}"));
         }
         s.push_str(if self.covers.is_empty() { "" } else { "|cover" });
+        s.push_str(if self.flocks.is_none() { "" } else { "|flocks" });
         for o in &self.objects {
             match &o.shape {
                 ObjectShape::Fractal(f) => {
@@ -1266,6 +1272,11 @@ impl Evaluator<'_> {
                     o = Orbit { dr: 1.0, escaped: true, object: hc.host as u32, plant: hit.color_value(crate::compose::MAX_OBJECTS + c), ..Orbit::default() };
                 }
             }
+        }
+        // Flocks (mirrors march.wgsl `flock_union`): world coordinates, before the water.
+        if let Some(hit) = prog.flocks.as_ref().and_then(|f| f.nearest(p, de)) {
+            de = hit.d;
+            o = Orbit { dr: 1.0, escaped: true, object: 0, plant: hit.color_value(), ..Orbit::default() };
         }
         let dry = de;
         let medium = prog.medium.map(|(j, _)| j);

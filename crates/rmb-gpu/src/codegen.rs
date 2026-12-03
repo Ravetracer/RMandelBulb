@@ -50,6 +50,7 @@ pub fn march_shader_baked(prog: &Program, baked: &[Option<f64>]) -> String {
     let _ = writeln!(s, "const PLANTS: bool = {};", prog.objects.iter().any(|o| o.plants.is_some()));
     let _ = writeln!(s, "const FAR_PLANTS: bool = {};", prog.far_plants);
     let _ = writeln!(s, "const COVER: bool = {};", !prog.covers.is_empty());
+    let _ = writeln!(s, "const FLOCKS: bool = {};", prog.flocks.is_some());
     let _ = writeln!(s, "const CLOUDS: bool = {};", prog.clouds);
     let _ = writeln!(s, "const LIGHTNING: bool = {};", prog.lightning);
     let _ = writeln!(s, "const WEATHER: bool = {};", prog.weather);
@@ -344,7 +345,8 @@ fn objects(prog: &Program) -> String {
     let order = steps.into_iter().chain((0..prog.objects.len()).filter(|&j| is_water(&prog.objects[j])).map(ComposeStep::Object));
     let mut dry = false;
     // Baked plants after all objects but the water (one call site).
-    let cover = "    if (COVER) {\n        o = cover_union(p, o);\n    }\n";
+    // Then the flocks (world coordinates).
+    let cover = "    if (COVER) {\n        o = cover_union(p, o);\n    }\n    if (FLOCKS) {\n        o = flock_union(p, o);\n    }\n";
     let mut depth = 0;
     for step in order {
         let j = match step {

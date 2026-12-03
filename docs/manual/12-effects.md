@@ -1,7 +1,8 @@
 # Effects
 
 The **Effects** tab (the fog icon) holds what lies around and between the surfaces: the
-background, fog and glow, the fractal haze, depth of field and cutting planes. Its last section,
+background, flocks and swarms, fog and glow, the fractal haze, depth of field and cutting
+planes. Its last section,
 **Image**, has its own chapter ("Image").
 
 ![The Effects tab](images/inspector-effects.png)
@@ -215,6 +216,70 @@ name that is not found is shown as a warning: give the full path or put the file
 !!! note
     The fog keeps using the background *colors* above (or the sky), also when an image is
     shown.
+
+## Flocks and swarms
+
+Flocks bring life into the scene: birds and bats in the air, a swarm of insects around a
+spot, a school of fish under the water. Every boid flies by three simple rules (keep the
+spacing to the nearest neighbors, fly the way they fly, keep together) and a little wandering
+of its own; together they turn, split and join like a real flock. They keep clear of all
+surfaces and of the water: birds, bats and insects stay above it, fish below it.
+
+![Birds, bats, insects and fish up close](images/flock-kinds.jpg)
+
+![Birds following a path around the bulb at dusk](images/flock-birds.jpg)
+
+![The flock settings](images/inspector-flocks.png){: .half}
+
+**Add** puts a flock of the chosen kind in front of the surface in the middle of the view,
+sized to the view. Up to four flocks are drawn. Each flock has a switch, a name, a 🗑 to
+remove it and its kind:
+
+- **Birds** flap their wings when they climb and glide when they dive.
+- **Bats** beat their wings fast and deep and fly a jittery course.
+- **Insects** buzz around in a loose swarm.
+- **Fish** swim in a school and swing their tails.
+
+| Setting | What it does |
+|---------|--------------|
+| **Count** | Number of boids (up to 2000 per flock). |
+| **Seed** | Another seed starts the boids at other places. |
+| **Size**, **Size variation** | Body length of a boid (world units), and how much smaller single boids may be. |
+| **Time** | Seconds since the flock started flying: where it is in a still image. Animations advance it by one per second. |
+
+**Flight**
+
+| Setting | What it does |
+|---------|--------------|
+| **Speed** | Cruising speed in body lengths per second. |
+| **Agility** | How quickly a boid turns. Birds bank into their turns. |
+| **Separation**, **Alignment**, **Cohesion** | How strongly a boid keeps its spacing, flies the way its neighbors fly and keeps with them. High alignment gives an orderly flock, low alignment a swarm. |
+| **Wander** | Random changes of direction of each boid. |
+| **Spacing** | Distance a boid keeps from its neighbors (body lengths). |
+| **View** | How far a boid sees its neighbors (body lengths); it follows the seven nearest, like a starling. |
+| **Clearance** | Distance kept from all surfaces and from the water (body lengths; 0 = none). |
+
+**Where it goes**: **Roam** keeps the flock in its box (**Box center**, **Box size**: half
+sizes along x, y and z). **Target** sends it to a point it then circles around; keyframe the
+target to lead the flock through an animation. **Path** lets it follow a point that moves
+along a closed path through the path points at **Path speed** (keep it below the flock's own
+speed, or the flock lags behind in a clump). **Pull** is how strongly it heads for the target
+or the path. **Box to view** moves the box and the target in front of the surface in the
+middle of the view; **Add path point** adds a path point there.
+
+**Looks**: **Beat** (wing or tail beats per second), **Flap** (how far the wings move),
+the **Body** and **Wings** (**Fins**) colors and **Shade** (how much darker single boids may
+be). Highlights, gloss and texture layers come from the main fractal's material.
+
+!!! note
+    The flight is simulated from time 0 up to the flock's time, the same on every computer,
+    so network renders and renders of single frames match. Changing a flight setting, the
+    fractal or the objects simulates it again: a short time is ready at once, a long one runs
+    in the background (a progress bar shows it) and the flock appears when it is done.
+
+!!! tip
+    Fish need a water object in the scene to stay below; without one they swim through the
+    air like the others fly.
 
 ## Fog and glow
 
