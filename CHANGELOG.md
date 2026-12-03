@@ -12,6 +12,8 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-03
+
 - Aging layers: moss, rust, dust, frost, snow and worn edges settle where they would in nature.
   **Aging** in the texture layers adds one; its new **Aging mix** mask weighs crevices,
   up-facing parts, edges and noise. Mask level is the amount and can be animated.
