@@ -197,7 +197,9 @@ pub struct NetWindow {
     animation: bool,
     width: u32,
     height: u32,
+    /// Samples per pixel of images and of animations.
     pub samples: u32,
+    pub anim_samples: u32,
     from: usize,
     to: usize,
     format: VideoFormat,
@@ -211,7 +213,7 @@ pub struct NetWindow {
 }
 
 impl NetWindow {
-    pub fn new(samples: u32) -> Self {
+    pub fn new(samples: u32, anim_samples: u32) -> Self {
         NetWindow {
             open: false,
             clients: Clients::default(),
@@ -219,6 +221,7 @@ impl NetWindow {
             width: 0,
             height: 0,
             samples,
+            anim_samples,
             from: 0,
             to: usize::MAX,
             format: VideoFormat::Mp4,
@@ -348,7 +351,11 @@ impl NetWindow {
                 self.width = ((self.height as f64) * aspect).round().max(16.0) as u32;
             }
             ui.end_row();
-            widgets::slider_u32(ui, "Samples", "Samples per pixel", &mut self.samples, 1..=4096, 128);
+            if self.animation && anim.is_some() {
+                widgets::slider_u32(ui, "Samples", "Samples per pixel of every frame (default from Preferences › Rendering › Animation samples)", &mut self.anim_samples, 1..=4096, rmb_core::queue::ANIMATION_SAMPLES);
+            } else {
+                widgets::slider_u32(ui, "Samples", "Samples per pixel (default from Preferences › Rendering › Export samples)", &mut self.samples, 1..=4096, rmb_core::queue::IMAGE_SAMPLES);
+            }
             if self.animation {
                 if let Some(Ok(n)) = anim.map(AnimationPlan::new).map(|p| p.map(|p| p.frame_count())) {
                     let last = n.saturating_sub(1);
@@ -442,7 +449,7 @@ impl NetWindow {
             let Some(path) = self.image_path.clone() else { return };
             (JobKind::Still, Output::Still { path, kind: self.image_kind })
         };
-        let req = JobRequest { scene: scene.clone(), scene_dir: self.doc_dir.clone(), width: self.width, height: self.height, samples: self.samples, kind, output, key: self.clients.key(), tiles: None };
+        let req = JobRequest { scene: scene.clone(), scene_dir: self.doc_dir.clone(), width: self.width, height: self.height, samples: if matches!(kind, JobKind::Animation { .. }) { self.anim_samples } else { self.samples }, kind, output, key: self.clients.key(), tiles: None };
         let status = Arc::new(Mutex::new(Status::default()));
         let cancel = Arc::new(AtomicBool::new(false));
         let (st, ca) = (status.clone(), cancel.clone());

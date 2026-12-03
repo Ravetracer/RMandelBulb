@@ -167,7 +167,8 @@ impl QueueWindow {
         Ok(())
     }
 
-    pub fn show(&mut self, ctx: &egui::Context, clients: &mut Clients) {
+    /// `samples`: the preferences' defaults for images and animations (scene files added here).
+    pub fn show(&mut self, ctx: &egui::Context, clients: &mut Clients, samples: [u32; 2]) {
         if self.running.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
@@ -190,11 +191,11 @@ impl QueueWindow {
                 } else if ui.add_enabled(waiting > 0, egui::Button::new(RichText::new(format!("{}  Start ({waiting} waiting)", crate::icons::EXPORT)).strong()).fill(theme::ACCENT_DIM)).on_hover_text("Renders the waiting jobs from the top; the preview pauses meanwhile").clicked() {
                     self.active = true;
                 }
-                if ui.button("Add scene files…").on_hover_text("One job per file: its animation when it has keyframes, else an image, saved next to the file (128 samples)").clicked()
+                if ui.button("Add scene files…").on_hover_text(format!("One job per file: its animation when it has keyframes ({} samples), else an image ({} samples), saved next to the file. The sample counts come from the preferences", samples[1], samples[0])).clicked()
                     && let Some(files) = crate::prefs::dialog(crate::prefs::Folder::Scenes).add_filter("Scenes", &["rmb", "m3p", "png", "txt"]).pick_files()
                 {
                     for f in files {
-                        match QueueJob::for_file(&f, None, 128) {
+                        match QueueJob::for_file(&f, None, samples) {
                             Ok(j) => self.queue.jobs.push(j),
                             Err(e) => self.message = Some(e),
                         }

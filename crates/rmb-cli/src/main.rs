@@ -337,7 +337,7 @@ fn batch(args: &[String]) -> Result<(), String> {
     let mut queue = match &queue_file {
         Some(f) => Queue::load(f)?,
         None => {
-            let samples = if args.iter().any(|a| a == "-s") { o.samples } else { 128 };
+            let samples = if args.iter().any(|a| a == "-s") { [o.samples; 2] } else { [rmb_core::queue::IMAGE_SAMPLES, rmb_core::queue::ANIMATION_SAMPLES] };
             Queue { jobs: inputs.iter().map(|p| QueueJob::for_file(p, o.output.as_deref(), samples)).collect::<Result<_, _>>()?, ..Default::default() }
         }
     };

@@ -128,6 +128,7 @@ that are off drop out of the shader. The cost is a compile of about a second aft
 | Setting | What it does | Range / default |
 |---------|--------------|-----------------|
 | **Export samples** | Default samples per pixel of exported images and the render window. | 1–1024, default 128 |
+| **Animation samples** | Default samples per pixel of exported animations (export window, network render, scene files added to the render queue). With the denoiser, fewer than 64 make fine detail shimmer from frame to frame (see Samples in the Render and export chapter). | 1–1024, default 64 |
 | **Always denoise** | Scenes that come in without the denoiser (new, opened, pasted, from the explore lane) get it, with **Denoise amount**. Scenes that use it already keep their setting. | off |
 | **Free CPU cores** | CPU cores the CPU work (CPU renderer, 3D model baking, framing random scenes) leaves free for other programs. Takes effect at the next start. | default 0 |
 

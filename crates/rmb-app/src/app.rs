@@ -97,9 +97,9 @@ impl App {
             topbar_right: 0.0,
             pending_scale: None,
             inspector: Inspector::default(),
-            export: Export::new(prefs.export_samples),
+            export: Export::new(prefs.export_samples, prefs.animation_samples),
             mesh: crate::mesh_dialog::MeshDialog::new(),
-            net: crate::net_window::NetWindow::new(prefs.export_samples),
+            net: crate::net_window::NetWindow::new(prefs.export_samples, prefs.animation_samples),
             queue: crate::queue_window::QueueWindow::new(),
             render: crate::render_view::RenderView::new(prefs.export_samples),
             timeline: crate::timeline::Timeline::default(),
@@ -653,6 +653,7 @@ impl App {
             if widgets::section(ui, "Rendering", false).open {
                 widgets::grid(ui, "prefs-render", |ui| {
                     widgets::slider_u32(ui, "Export samples", "Default samples per pixel of exported images and the render window", &mut p.export_samples, 1..=1024, d.export_samples);
+                    widgets::slider_u32(ui, "Animation samples", "Default samples per pixel of exported animations. With the denoiser, fewer than 64 samples make fine detail shimmer from frame to frame (the denoiser works frame by frame)", &mut p.animation_samples, 1..=1024, d.animation_samples);
                     widgets::checkbox(
                         ui,
                         "Always denoise",
@@ -787,6 +788,7 @@ impl App {
             }
             self.explorer.batch_size = self.prefs.explore_batch;
             self.export.samples = self.prefs.export_samples;
+            self.export.anim_samples = self.prefs.animation_samples;
             self.save_prefs();
         }
         if let Some(scale) = self.pending_scale
@@ -954,7 +956,7 @@ impl eframe::App for App {
                 self.notify(msg);
             }
         }
-        self.queue.show(&ctx, &mut self.net.clients);
+        self.queue.show(&ctx, &mut self.net.clients, [self.prefs.export_samples, self.prefs.animation_samples]);
         if let Some(msg) = self.net.show(&ctx, &self.doc.scene, self.prefs.ffmpeg.as_deref()) {
             if msg.contains("failed") {
                 self.notify_err(msg);

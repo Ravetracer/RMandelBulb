@@ -40,7 +40,10 @@ pub struct Prefs {
     pub keep_aspect: bool,
     /// Compile a shader with all settings baked in when the preview rests (faster passes).
     pub optimize_resting: bool,
+    /// Default samples per pixel of exported images and the render window.
     pub export_samples: u32,
+    /// Default samples per pixel of exported animations (fewer flicker, see the manual).
+    pub animation_samples: u32,
     pub last_dir: Option<PathBuf>,
     pub recent: Vec<PathBuf>,
     /// Extra formula folder (`*.mbf`), besides the one in the config folder.
@@ -76,6 +79,7 @@ impl Default for Prefs {
             keep_aspect: true,
             optimize_resting: true,
             export_samples: 128,
+            animation_samples: rmb_core::queue::ANIMATION_SAMPLES,
             last_dir: None,
             recent: Vec::new(),
             formula_dir: None,

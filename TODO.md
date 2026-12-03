@@ -364,7 +364,9 @@ Curvichrome 1052 -> 254 ms, AboxShapes-Misty 44 -> 17 ms, temple 71 -> 35 ms, Ho
         detail, so the resampled history blurs more than it removes noise; in moving shots the
         flicker comes mostly from the noise itself (raw 1.17 vs denoised 1.14), which only more
         samples lower
-  - [ ] Possible: sample defaults per output kind (stills vs. animations)
+  - [x] Sample defaults per output kind: Preferences › Rendering › Animation samples (64)
+        next to Export samples (128); the export and network windows keep a count per kind,
+        scene files added to the queue (app, `rmb-cli batch`) get theirs by kind
 - [x] ~~Adaptive sampling~~ (estimated, dropped): stopping pixels whose noise (standard error
       of the luminance) is below 0.2-1 % after at least 8 of 32 samples. A GPU warp (8 x 4
       pixels) only saves time when all its pixels stop: that leaves 99-100 % of the work on
@@ -412,8 +414,20 @@ Curvichrome 1052 -> 254 ms, AboxShapes-Misty 44 -> 17 ms, temple 71 -> 35 ms, Ho
         shared `dd_sincos` for sin and cos of the same angle (the driver already merges them),
         an f32 quotient in atan2's Newton step (3x less accurate), switching to f32 earlier
         (noisier surface, slower)
-  - [ ] Possible: fewer inlined copies of the fractal (compile time), composed fractal objects
-        in df64, zooms beyond ~1e11 (needs perturbation or more precision)
+  - [x] ~~Fewer inlined copies of the fractal~~ (measured 2026-12-03, dropped): the fractal
+        is inlined at about nine call sites (march, refine, normal, shadow, AO, steam), but the
+        rest of the kernel dominates: 7.0 s compile with the Mandelbulb, 7.5 s ABoxVSShapes,
+        8.5 s TetraFolding Pow2, 11.3 s GenIntPower (3100 lines). One shared call site would
+        need the march, AO and shadow loops restructured on CPU and GPU for at most ~2 s on
+        the largest formulas
+  - [x] ~~Composed fractal objects in df64~~ (dropped 2026-12-03): zooming deep into a
+        fractal is what the main fractal is for (an object can be made the main fractal);
+        objects keep f32 local coordinates
+  - [x] ~~Zooms beyond ~1e11~~ (dropped 2026-12-03): the scene stores the camera in f64,
+        so a finer GPU type (three f32) would gain at most ~100x (1e13) for a new precision
+        tier in the emitter, the shader and the CPU reference; Mandelbulb3D and
+        Mandelbulber stop at f64 too. Perturbation has no general form for hybrid 3D
+        distance estimates
 - [x] CPU renderer JIT: `formula/jit.rs` compiles each formula's `iter` with Cranelift
       (registers in SSA variables, libm helpers for transcendentals; bit-identical to the
       closures, which stay as fallback and behind `RMB_NO_JIT=1`). All 512 library formulas
@@ -425,9 +439,12 @@ Curvichrome 1052 -> 254 ms, AboxShapes-Misty 44 -> 17 ms, temple 71 -> 35 ms, Ho
       25.2 → 2.5 s (10x), Torii temple 181 → 32 s (5.6x), ABoxScale2Start 4.4 → 1.1 s (4x),
       ApolloBalloons dIFS 515 → 54 s (9.5x). Load/store per register access instead of
       SSA variables was 5-50 % slower.
-  - [ ] Possible: SIMD ray packets (AVX2, 4 × f64 via `core::arch`; needs a vectorized
-        formula variant, masks for branches and vector libm); native polynomial
-        sin/cos/atan2 would help the bulbs but break bit-identity with the closures
+  - [x] ~~SIMD ray packets~~ (dropped 2026-12-03): the CPU renderer mirrors march.wgsl step
+        by step (parity, random number order), so packets would mean a second renderer;
+        formulas branch and loop (`if`, `loop`/`break` from the translator), which needs
+        masked SIMD code in the JIT, and the bulbs are libm-bound (bit identity forbids
+        polynomial sin/cos). The GPU is 100-400x faster; the CPU renderer is the fallback
+        and the reference
 - [x] Whole hybrid loop JIT (`formula/jit/chain.rs`): the slot loop with all formulas in one
       native function, bit-identical to the Rust loop. Same benchmark, before → after:
       presets (24 samples) amazing-box 3.1 → 2.1 s (1.5x), hybrid 2.2 → 1.4 s (1.6x), menger

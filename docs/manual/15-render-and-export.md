@@ -73,7 +73,7 @@ export window. When the scene has keyframes, two buttons at the top choose betwe
 |---------|--------------|
 | **Width**, **Height** | Size in pixels (16–32768). Changing one changes the other with the scene's aspect. |
 | **Scale** | ½×, 1×, 2×, 4× of the scene's image size. |
-| **Samples** | Samples per pixel (1–1024). The default comes from **Preferences › Interface › Export samples** (128). |
+| **Samples** | Samples per pixel (1–1024). Images and animations keep their own count; the defaults come from **Preferences › Rendering › Export samples** (128) and **Animation samples** (64). |
 | **Format** | **PNG 8-bit**, **PNG 16-bit** or **EXR (linear, passes)**, see below. |
 | **Tiles** | Renders large images in parts and puts them together, see below. **Auto** uses tiles of 2048 pixels above about 16 megapixels. The line below shows the tile count and the memory the export needs. |
 | **File…** | Where to save the image. It defaults to the scene file's name. |
@@ -151,7 +151,8 @@ jobs are waiting).
   (see Mesh and voxel export below). The job runs exactly like
   **Export mesh** / **Export voxels** would.
 - **Add scene files…** adds one job per file: its animation when it has keyframes (MP4),
-  otherwise an image (PNG), with 128 samples, saved next to the file.
+  otherwise an image (PNG), saved next to the file. Animations get the **Animation samples**
+  (64), images the **Export samples** (128) of the preferences.
 - **Start** renders the waiting jobs from the top; the preview pauses meanwhile. **Stop**
   stops the current job (it becomes *paused*) and the queue.
 - Per job: move it up or down, **Pause** it (skipped until you click **Again**), **Again** to
@@ -450,7 +451,7 @@ rmb-cli batch <queue.json | scene…> [-o folder] [-s samples] [--cpu] [--ffmpeg
 Renders a render queue without the app: the waiting jobs of a queue file (the app's
 `queue.json`, or one written by hand: images, animations, mesh and voxel exports), marking
 each one done or failed in the file. Given scene files instead, it renders each of them: its
-animation (MP4) when it has keyframes, otherwise an image (PNG), with 128 samples (or `-s`),
+animation (MP4, 64 samples) when it has keyframes, otherwise an image (PNG, 128 samples; `-s` sets both),
 next to the scene or in the folder given with `-o`. It shows the progress of the current job
 and of the whole queue.
 

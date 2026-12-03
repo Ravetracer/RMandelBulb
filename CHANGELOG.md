@@ -15,6 +15,10 @@ and the release workflow uses it as the release notes.
 - Ray marching › **Simple plants in shadows**: occlusion and shadow rays see the plants in
   their simple far form, about 10 % faster with forests (the tree crowns get a little
   lighter inside). Off by default.
+- Animations have their own default sample count, **Preferences › Rendering › Animation
+  samples** (64; with the denoiser, fewer samples make fine detail shimmer). The export and
+  network windows keep one count for images and one for animations; scene files added to the
+  render queue (also `rmb-cli batch`) get the count of their kind.
 
 ## [1.10.0] - 2026-12-02
 

@@ -45,7 +45,9 @@ pub struct Export {
     mode: Mode,
     width: u32,
     height: u32,
+    /// Samples per pixel of images and of animations.
     pub samples: u32,
+    pub anim_samples: u32,
     path: Option<PathBuf>,
     /// Image file kind (PNG 8/16 bit, EXR).
     kind: rmb_core::io::image::ImageKind,
@@ -72,13 +74,14 @@ pub struct Export {
 }
 
 impl Export {
-    pub fn new(samples: u32) -> Self {
+    pub fn new(samples: u32, anim_samples: u32) -> Self {
         Export {
             open: false,
             mode: Mode::Image,
             width: 0,
             height: 0,
             samples,
+            anim_samples,
             path: None,
             kind: Default::default(),
             tiles: TILES_AUTO,
@@ -191,7 +194,11 @@ impl Export {
                     }
                 });
                 ui.end_row();
-                widgets::slider_u32(ui, "Samples", "Samples per pixel: anti-aliasing, soft shadows, ray traced occlusion and depth of field get smoother with more", &mut self.samples, 1..=1024, 128);
+                if self.mode == Mode::Animation && anim.is_some() {
+                    widgets::slider_u32(ui, "Samples", "Samples per pixel of every frame (animations keep their own count, default from Preferences › Rendering › Animation samples). With the denoiser, fewer than 64 samples make fine detail shimmer from frame to frame", &mut self.anim_samples, 1..=1024, rmb_core::queue::ANIMATION_SAMPLES);
+                } else {
+                    widgets::slider_u32(ui, "Samples", "Samples per pixel: anti-aliasing, soft shadows, ray traced occlusion and depth of field get smoother with more (images keep their own count, default from Preferences › Rendering › Export samples)", &mut self.samples, 1..=1024, rmb_core::queue::IMAGE_SAMPLES);
+                }
             });
             ui.add_space(6.0);
             match (self.mode, &anim) {
@@ -446,7 +453,7 @@ impl Export {
             what,
             width: self.width,
             height: self.height,
-            samples: self.samples,
+            samples: if kind == "animation" { self.anim_samples } else { self.samples },
             output,
             ..Default::default()
         }
@@ -500,7 +507,7 @@ impl Export {
         let cancel = Arc::new(AtomicBool::new(false));
         let preview: Preview = Arc::new(Mutex::new(None));
         let (tx, rx) = mpsc::channel();
-        let (w, h, n, from, to, format) = (self.width, self.height, self.samples, self.from, self.to, self.format);
+        let (w, h, n, from, to, format) = (self.width, self.height, self.anim_samples, self.from, self.to, self.format);
         let audio = anim.audio_track(from, self.doc_dir.as_deref());
         let (vr_meta, vr_note) = if format.needs_ffmpeg() { Spherical::for_movie(&scene.view, self.vr_metadata) } else { (None, None) };
         let anim = anim.clone();

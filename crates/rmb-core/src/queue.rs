@@ -131,7 +131,8 @@ impl QueueJob {
 
     /// A job for a scene file: its animation when it has keyframes, else an image, saved next
     /// to the file (or in `out_dir`).
-    pub fn for_file(path: &Path, out_dir: Option<&Path>, samples: u32) -> Result<QueueJob, String> {
+    /// `samples`: for an image and for an animation.
+    pub fn for_file(path: &Path, out_dir: Option<&Path>, samples: [u32; 2]) -> Result<QueueJob, String> {
         let scene = crate::io::load(path)?;
         let animated = scene.animation.as_ref().is_some_and(|a| !a.keyframes.is_empty());
         let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "render".into());
@@ -141,9 +142,16 @@ impl QueueJob {
         } else {
             (JobWhat::Image { kind: ImageKind::Png8, tiles: None }, dir.join(format!("{stem}.png")))
         };
+        let samples = samples[animated as usize];
         Ok(QueueJob { id: new_id(), name: stem, scene_file: Some(path.to_path_buf()), what, samples, output, ..Default::default() })
     }
 }
+
+/// Default samples per pixel of images and of animations (with the per-frame denoiser, fewer
+/// samples shimmer on fine detail; see the manual's Samples section).
+pub const IMAGE_SAMPLES: u32 = 128;
+/// See [`IMAGE_SAMPLES`].
+pub const ANIMATION_SAMPLES: u32 = 64;
 
 /// A new job id (time based, unique within a queue in practice).
 pub fn new_id() -> u64 {
