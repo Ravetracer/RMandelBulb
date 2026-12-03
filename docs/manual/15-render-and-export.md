@@ -121,7 +121,7 @@ The animation part has the same size and sample settings, plus:
 | **Frames** | First and last frame to render, both included. **All** selects all frames. |
 | **Length** | Frames and duration at the animation's frame rate. |
 | **File…** / **Folder…** | The movie file, or the folder for the numbered images. |
-| **VR metadata** | Only for panoramas and side-by-side / over-under stereo, with MP4 and MOV: writes spherical video metadata into the movie so video sites and VR headsets play it as 360°, VR180 or 3D video (see "VR video" in chapter 14). On by default for panoramas. Render queue jobs and network renders follow that default. |
+| **VR metadata** | Only for panoramas and side-by-side / over-under stereo, with MP4, MOV and WebM: writes spherical video metadata into the movie so video sites and VR headsets play it as 360°, VR180 or 3D video (see "VR video" in chapter 14). On by default for panoramas. Render queue jobs and network renders follow that default. |
 
 A line under the settings says which VR metadata the movie gets, or why it is left out.
 

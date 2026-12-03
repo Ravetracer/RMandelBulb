@@ -245,8 +245,9 @@ Features the two programs have that RMandelbulb3D does not have yet, in the plan
   - [x] Lens flares per eye in stereo images (perspective; anaglyphs mix them red/cyan)
   - [x] Gizmos and guides in the other projections / per eye (`ViewFrame::project`), VR video
         metadata in exported movies (Spherical Video V1 + V2 in MP4/MOV)
-  - [ ] Possible: VR metadata in WebM (Matroska projection elements) and in still images
-        (XMP GPano)
+  - [x] VR metadata in WebM (`video::matroska`: `Projection` + `StereoMode` in the video
+        track, SeekHead/Cues positions moved, CRC-32 recomputed) and in mono panorama PNGs
+        (XMP GPano, `io::image::gpano_xmp`; stereo stills: GPano has no layouts)
 - [x] Mesh export: distance field sampled on a grid (GPU `grid_main`, or CPU), surface nets
       (closed, caps on the box faces), vertex refinement, vertex colors, PLY/OBJ/STL; File ›
       Export mesh…, `rmb-cli mesh`. Mandelbulber `mesh_export`, MB3D BulbTracer2

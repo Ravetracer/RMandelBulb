@@ -12,6 +12,9 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- VR metadata in WebM movies too (Matroska projection and stereo mode), and Photo Sphere
+  metadata (XMP GPano) in PNG stills of mono 360° and 180° panoramas.
+
 - Ray marching › **Simple plants in shadows**: occlusion and shadow rays see the plants in
   their simple far form, about 10 % faster with forests (the tree crowns get a little
   lighter inside). Off by default.

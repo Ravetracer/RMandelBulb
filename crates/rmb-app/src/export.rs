@@ -354,7 +354,7 @@ impl Export {
             let vr_view = Spherical::for_view(view).is_ok() || Spherical::default_on(view);
             if self.format.has_spherical() && vr_view {
                 let mut on = self.vr_metadata.unwrap_or_else(|| Spherical::default_on(view));
-                let tip = "Writes spherical video metadata (Spherical Video V1 and V2) into the movie: the projection (360° or 180° equirectangular) and the stereo layout (side by side, over-under), so video sites and VR headsets play it as VR or 3D video. On by default for panoramas. Render queue and network jobs follow that default";
+                let tip = "Writes spherical video metadata (MP4 and MOV: Spherical Video V1 and V2; WebM: the Matroska projection and stereo mode) into the movie: the projection (360° or 180° equirectangular) and the stereo layout (side by side, over-under), so video sites and VR headsets play it as VR or 3D video. On by default for panoramas. Render queue and network jobs follow that default";
                 if widgets::checkbox(ui, "VR metadata", tip, &mut on).changed() {
                     self.vr_metadata = Some(on);
                 }

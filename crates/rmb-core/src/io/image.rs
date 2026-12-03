@@ -22,7 +22,36 @@ fn write_scene_chunk<W: std::io::Write>(w: &mut png::Writer<W>, scene: &Scene) -
     }
 }
 
-/// Writes 8-bit RGBA; `scene` is stored in a compressed text chunk.
+/// Photo Sphere metadata (XMP, Google's GPano) for a still of `scene` at `width` × `height`:
+/// mono 360° and 180° panoramas (a 180° image is the middle half of a full sphere). None for
+/// other views (GPano has no stereo layouts).
+pub fn gpano_xmp(scene: &Scene, width: u32, height: u32) -> Option<String> {
+    use crate::video::spherical::{Coverage, Spherical, StereoLayout};
+    let meta = Spherical::for_view(&scene.view).ok()?;
+    if meta.stereo != StereoLayout::Mono {
+        return None;
+    }
+    let (full_w, left) = match meta.sphere? {
+        Coverage::Full => (width, 0),
+        Coverage::Half => (2 * width, width / 2),
+    };
+    Some(format!(
+        "<?xpacket begin=\"\u{feff}\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?><x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\" xmlns:GPano=\"http://ns.google.com/photos/1.0/panorama/\" GPano:UsePanoramaViewer=\"True\" GPano:ProjectionType=\"equirectangular\" GPano:FullPanoWidthPixels=\"{full_w}\" GPano:FullPanoHeightPixels=\"{height}\" GPano:CroppedAreaImageWidthPixels=\"{width}\" GPano:CroppedAreaImageHeightPixels=\"{height}\" GPano:CroppedAreaLeftPixels=\"{left}\" GPano:CroppedAreaTopPixels=\"0\" GPano:StitchingSoftware=\"RMandelbulb3D\"/></rdf:RDF></x:xmpmeta><?xpacket end=\"w\"?>"
+    ))
+}
+
+/// The scene chunk and, for panoramas, the XMP packet ([`gpano_xmp`], keyword
+/// `XML:com.adobe.xmp`, uncompressed as the XMP specification asks).
+fn write_metadata<W: std::io::Write>(w: &mut png::Writer<W>, scene: &Scene, width: u32, height: u32) -> Result<(), String> {
+    write_scene_chunk(w, scene)?;
+    if let Some(xmp) = gpano_xmp(scene, width, height) {
+        w.write_text_chunk(&png::text_metadata::ITXtChunk::new("XML:com.adobe.xmp", xmp)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Writes 8-bit RGBA; `scene` is stored in a compressed text chunk (panoramas also get
+/// Photo Sphere metadata, [`gpano_xmp`]).
 pub fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8], scene: Option<&Scene>) -> Result<(), String> {
     let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut enc = png::Encoder::new(std::io::BufWriter::new(file), width, height);
@@ -30,7 +59,7 @@ pub fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8], scene: Optio
     enc.set_depth(png::BitDepth::Eight);
     let mut w = enc.write_header().map_err(|e| e.to_string())?;
     if let Some(s) = scene {
-        write_scene_chunk(&mut w, s)?;
+        write_metadata(&mut w, s, width, height)?;
     }
     w.write_image_data(rgba).map_err(|e| e.to_string())?;
     w.finish().map_err(|e| e.to_string())
@@ -44,7 +73,7 @@ pub fn write_png16(path: &Path, width: u32, height: u32, rgba: &[u16], scene: Op
     enc.set_depth(png::BitDepth::Sixteen);
     let mut w = enc.write_header().map_err(|e| e.to_string())?;
     if let Some(s) = scene {
-        write_scene_chunk(&mut w, s)?;
+        write_metadata(&mut w, s, width, height)?;
     }
     let bytes: Vec<u8> = rgba.iter().flat_map(|v| v.to_be_bytes()).collect();
     w.write_image_data(&bytes).map_err(|e| e.to_string())?;
@@ -213,6 +242,34 @@ mod tests {
             let back = scene_from_png(&std::fs::read(&path).unwrap()).expect("scene");
             assert_eq!(back.notes, *notes);
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn panorama_pngs_carry_photo_sphere_metadata() {
+        use crate::scene::{Projection, StereoMode};
+        let dir = std::env::temp_dir().join(format!("rmb-png-gpano-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let xmp_of = |scene: &Scene, w: u32, h: u32| {
+            let path = dir.join("p.png");
+            write_png(&path, w, h, &vec![0u8; (w * h * 4) as usize], Some(scene)).unwrap();
+            let dec = png::Decoder::new(std::io::Cursor::new(std::fs::read(&path).unwrap()));
+            let reader = dec.read_info().unwrap();
+            let info = reader.info();
+            assert!(scene_from_png(&std::fs::read(&path).unwrap()).is_some());
+            info.utf8_text.iter().find(|c| c.keyword == "XML:com.adobe.xmp").map(|c| c.get_text().unwrap())
+        };
+        let mut scene = Scene::default();
+        assert_eq!(xmp_of(&scene, 8, 4), None);
+        scene.view.projection = Projection::Panorama;
+        let x = xmp_of(&scene, 8, 4).expect("360° panorama");
+        assert!(x.contains("GPano:ProjectionType=\"equirectangular\"") && x.contains("GPano:FullPanoWidthPixels=\"8\"") && x.contains("GPano:CroppedAreaLeftPixels=\"0\""), "{x}");
+        scene.view.projection = Projection::HalfPanorama;
+        let x = xmp_of(&scene, 8, 8).expect("180° panorama");
+        assert!(x.contains("GPano:FullPanoWidthPixels=\"16\"") && x.contains("GPano:CroppedAreaImageWidthPixels=\"8\"") && x.contains("GPano:CroppedAreaLeftPixels=\"4\""), "{x}");
+        // GPano has no stereo layouts.
+        scene.view.stereo = StereoMode::OverUnder;
+        assert_eq!(xmp_of(&scene, 8, 16), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

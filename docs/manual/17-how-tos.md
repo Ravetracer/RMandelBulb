@@ -243,10 +243,11 @@ Example scene: `vr-panorama.rmb` (inside the Amazing Box).
 4. The convergence starts at the surface in the view center. Things at that distance appear
    at a comfortable depth; nearer parts come toward the viewer. Keep **Eye distance** near
    0.033; strong values look like a miniature and strain the eyes.
-5. Export the image, or an animation as a movie. MP4 and MOV movies of panoramas get the
-   spherical video metadata that players and video sites need to play them as stereo 360°
-   video (**VR metadata** in the export window, on by default). Still images do not carry it;
-   some viewers need Google's Spatial Media Metadata Injector or a manual setting for them.
+5. Export the image, or an animation as a movie. MP4, MOV and WebM movies of panoramas get
+   the spherical video metadata that players and video sites need to play them as stereo
+   360° video (**VR metadata** in the export window, on by default). Mono panorama stills
+   carry Photo Sphere metadata; stereo stills carry none, so some viewers need a manual
+   setting for them.
 
 ![A 360° over / under panorama: left eye on top, right eye below](images/howto-vr-panorama.jpg)
 

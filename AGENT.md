@@ -288,6 +288,12 @@ cargo clippy -j 8 --workspace --all-targets
   through a temp file. Default on for panoramas (export toggle `Export::vr_metadata`, CLI
   `--vr-metadata` / `--no-vr-metadata`; queue and network jobs use the default). Tests build
   tiny MP4s and, with ffmpeg, check ffprobe's side data for H.264 (moov first), H.265, ProRes.
+  WebM: `video::matroska::inject` parses the segment's level 1 elements (SeekHead, Tracks,
+  Cues as trees; clusters copied raw), replaces `StereoMode` / `Projection` (type 1,
+  `ProjectionPrivate` = version/flags + the `equi` bounds) in the video track's `Video`,
+  moves `SeekPosition` / `CueClusterPosition` / `CueCodecState` with the element starts
+  (until the lengths settle) and recomputes `CRC-32` first children. Stills: PNGs of mono
+  panoramas get an iTXt `XML:com.adobe.xmp` GPano packet (`io::image::gpano_xmp`).
 
 ## Mesh export
 

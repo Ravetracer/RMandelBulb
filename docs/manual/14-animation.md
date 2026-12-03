@@ -290,8 +290,14 @@ video metadata, so video sites such as YouTube and VR headsets play them as 360�
 video: the projection (equirectangular, full sphere or the front half) and, for stereo, the
 layout of the eyes (over / under or side by side). RMandelbulb3D writes both versions of
 Google's spherical video metadata (V2 boxes in the video track and the older V1 XML) into the
-finished MP4 or MOV file; WebM and GIF cannot carry it. **VR metadata** in the export window
+finished MP4 or MOV file, and the Matroska projection and stereo mode into WebM files; GIF
+cannot carry it. **VR metadata** in the export window
 turns it on or off; it is on by default for panoramas and can also mark a flat side-by-side
 or over / under movie as 3D (stereo layout only). With **Swap eyes** on, the metadata is left
 out (it needs the left eye first). The export window says what it will write, and the
 finished message what it wrote.
+
+Still images (PNG) of mono 360° and 180° panoramas carry Photo Sphere metadata (XMP, Google's
+GPano), so photo viewers and sites show them as panoramas; a 180° image is marked as the
+middle half of a full sphere. Stereo stills and EXR files get none (GPano has no stereo
+layouts).

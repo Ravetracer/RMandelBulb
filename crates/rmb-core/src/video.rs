@@ -9,6 +9,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 
 use serde::{Deserialize, Serialize};
 
+pub mod matroska;
 pub mod spherical;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -114,9 +115,10 @@ impl VideoFormat {
         }
     }
 
-    /// Whether the format can carry spherical (VR) metadata (`spherical`): MP4 and MOV.
+    /// Whether the format can carry spherical (VR) metadata: MP4 and MOV (`spherical`), WebM
+    /// (`matroska`).
     pub fn has_spherical(self) -> bool {
-        matches!(self, VideoFormat::Mp4 | VideoFormat::Hevc | VideoFormat::ProRes)
+        matches!(self, VideoFormat::Mp4 | VideoFormat::Hevc | VideoFormat::ProRes | VideoFormat::WebM)
     }
 
     /// Whether the format can carry an audio track.
@@ -288,9 +290,14 @@ impl VideoSink {
                 }
                 let Some(meta) = spherical else { return Ok(None) };
                 if !format.has_spherical() {
-                    return Ok(Some(format!("VR metadata left out: {} cannot carry it (MP4 and MOV can)", format.label())));
+                    return Ok(Some(format!("VR metadata left out: {} cannot carry it (MP4, MOV and WebM can)", format.label())));
                 }
-                spherical::inject(&path, &meta).map_err(|e| format!("could not add the VR metadata: {e}"))?;
+                if format == VideoFormat::WebM {
+                    matroska::inject(&path, &meta)
+                } else {
+                    spherical::inject(&path, &meta)
+                }
+                .map_err(|e| format!("could not add the VR metadata: {e}"))?;
                 Ok(Some(format!("VR metadata: {}", meta.describe())))
             }
         }
