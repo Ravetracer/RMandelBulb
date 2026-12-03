@@ -65,8 +65,11 @@ pub struct MeshSettings {
     /// The surface lies this many grid cells outside the fractal: 0.5 keeps the shape, larger
     /// values thicken thin parts (3D printing).
     pub thickness: f64,
-    /// Vertex colors from the scene's coloring.
+    /// Colors from the scene's coloring: per vertex, or with `texture` in a texture image.
     pub colors: bool,
+    /// Bakes the colors into a texture image of this many pixels per side (PLY and OBJ, see
+    /// `mesh_texture`); 0: vertex colors.
+    pub texture: u32,
     /// Moves the vertices onto the surface after the grid gives them (sharper, slower).
     pub refine: bool,
     /// Writes y up instead of z up (x, z, -y).
@@ -85,7 +88,7 @@ pub struct MeshSettings {
 
 impl Default for MeshSettings {
     fn default() -> Self {
-        MeshSettings { min: v3(-1.5, -1.5, -1.5), max: v3(1.5, 1.5, 1.5), resolution: 256, thickness: 0.5, colors: true, refine: true, y_up: false, format: MeshFormat::Ply, min_piece: 0.0, reduce: 100.0, sparse: true }
+        MeshSettings { min: v3(-1.5, -1.5, -1.5), max: v3(1.5, 1.5, 1.5), resolution: 256, thickness: 0.5, colors: true, texture: 0, refine: true, y_up: false, format: MeshFormat::Ply, min_piece: 0.0, reduce: 100.0, sparse: true }
     }
 }
 
@@ -386,6 +389,8 @@ pub struct Mesh {
     /// sRGB, empty without colors.
     pub colors: Vec<[u8; 3]>,
     pub triangles: Vec<[u32; 3]>,
+    /// Texture coordinates of every triangle's corners (u right, v up); empty without a texture.
+    pub uvs: Vec<[[f32; 2]; 3]>,
 }
 
 /// Builds the mesh of `field` on `grid`; the surface lies where the distance equals `iso`.
@@ -732,7 +737,9 @@ pub fn export(scene: &Scene, settings: &MeshSettings, field: Option<&mut dyn Fie
     };
     // The grid takes most of the time; refinement and colors the rest.
     let reduce = settings.reduce > 0.0 && settings.reduce < 100.0;
-    let extra = (settings.refine as u32 + (settings.colors && settings.format != MeshFormat::Stl) as u32) as f32 * 0.1 + if reduce { 0.3 } else { 0.0 };
+    let colored = settings.colors && settings.format != MeshFormat::Stl;
+    let texture = if colored { settings.texture } else { 0 };
+    let extra = (settings.refine as u32 + colored as u32) as f32 * 0.1 + if reduce { 0.3 } else { 0.0 } + if texture > 0 { 0.4 } else { 0.0 };
     let share = 1.0 / (1.0 + extra);
     let (mut mesh, sampled, fallback) = if settings.sparse {
         let mut sparse = SparseField::new(field, &prog, iso as f64, sparse_trust(scene));
@@ -760,7 +767,15 @@ pub fn export(scene: &Scene, settings: &MeshSettings, field: Option<&mut dyn Fie
         let target = ((mesh.triangles.len() as f64 * settings.reduce / 100.0).round() as usize).max(4);
         crate::mesh_simplify::decimate(&mut mesh, target, &mut |f| progress(share * (1.1 + 0.3 * f)))?;
     }
-    if settings.colors && settings.format != MeshFormat::Stl {
+    let mut texture_file = None;
+    if texture > 0 {
+        let at = share * (1.1 + if reduce { 0.3 } else { 0.0 });
+        let baked = crate::mesh_texture::bake(&mesh, scene, &prog, &grid, iso as f64, texture, &mut |f| progress(at + share * 0.4 * f))?;
+        let file = texture_path(path);
+        image::save_buffer(&file, &baked.rgb, baked.size, baked.size, image::ExtendedColorType::Rgb8).map_err(|e| format!("{}: {e}", file.display()))?;
+        mesh.uvs = baked.uvs;
+        texture_file = file.file_name().map(|n| n.to_string_lossy().into_owned());
+    } else if colored {
         mesh.colors = vertex_colors(&mesh, scene, &prog);
     }
     if settings.y_up {
@@ -768,7 +783,7 @@ pub fn export(scene: &Scene, settings: &MeshSettings, field: Option<&mut dyn Fie
             *v = [v[0], v[2], -v[1]];
         }
     }
-    write(&mesh, settings.format, path).map_err(|e| format!("{}: {e}", path.display()))?;
+    write(&mesh, settings.format, path, texture_file.as_deref()).map_err(|e| format!("{}: {e}", path.display()))?;
     progress(1.0);
     Ok(MeshResult { vertices: mesh.positions.len(), triangles: mesh.triangles.len(), pieces, sampled, fallback })
 }
@@ -802,8 +817,11 @@ impl Estimate {
 
     /// Seconds of a mesh export on the CPU (distances, refinement and colors).
     pub fn mesh_seconds(&self, s: &MeshSettings) -> f64 {
-        let per_cell = if s.refine { 3.0 } else { 0.0 } + if s.colors && s.format != MeshFormat::Stl { 6.0 } else { 0.0 };
-        self.sample_seconds + self.surface_seconds * per_cell
+        let colored = s.colors && s.format != MeshFormat::Stl;
+        let per_cell = if s.refine { 3.0 } else { 0.0 } + if colored && s.texture == 0 { 6.0 } else { 0.0 };
+        // A texture: a projection and a color per texel.
+        let texels = if colored && s.texture > 0 { s.texture as f64 * s.texture as f64 } else { 0.0 };
+        self.sample_seconds + self.surface_seconds * per_cell + self.surface_seconds / self.surface_cells.max(1.0) * texels * 9.0
     }
 
     /// Voxels a voxel export writes (about): the shell, or everything inside.
@@ -894,15 +912,51 @@ pub fn estimate(scene: &Scene, settings: &MeshSettings) -> Estimate {
     Estimate { samples, sampled_share, surface_cells, inside, sample_seconds, surface_seconds }
 }
 
-/// Writes the mesh in `format`.
-pub fn write(mesh: &Mesh, format: MeshFormat, path: &std::path::Path) -> std::io::Result<()> {
+/// The texture image of a mesh file: `name_color.png` next to it.
+pub fn texture_path(path: &std::path::Path) -> std::path::PathBuf {
+    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "mesh".into());
+    path.with_file_name(format!("{stem}_color.png"))
+}
+
+/// Writes the mesh in `format`; a mesh with texture coordinates refers to the image `texture`
+/// (a file name next to it; OBJ also gets a material file).
+pub fn write(mesh: &Mesh, format: MeshFormat, path: &std::path::Path, texture: Option<&str>) -> std::io::Result<()> {
     let mut w = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(path)?);
-    match format {
-        MeshFormat::Ply => write_ply(mesh, &mut w)?,
-        MeshFormat::Obj => write_obj(mesh, &mut w)?,
-        MeshFormat::Stl => write_stl(mesh, &mut w)?,
+    match (format, texture.filter(|_| !mesh.uvs.is_empty())) {
+        (MeshFormat::Ply, Some(t)) => write_ply_textured(mesh, t, &mut w)?,
+        (MeshFormat::Ply, None) => write_ply(mesh, &mut w)?,
+        (MeshFormat::Obj, t) => {
+            let mtl = t.map(|t| -> std::io::Result<String> {
+                let file = path.with_extension("mtl");
+                std::fs::write(&file, format!("# RMandelbulb3D material\nnewmtl fractal\nKa 1 1 1\nKd 1 1 1\nKs 0 0 0\nillum 1\nmap_Kd {t}\n"))?;
+                Ok(file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+            });
+            write_obj(mesh, mtl.transpose()?.as_deref(), &mut w)?
+        }
+        (MeshFormat::Stl, _) => write_stl(mesh, &mut w)?,
     }
     w.flush()
+}
+
+/// PLY with a texture: three vertices per triangle (texture coordinates `s`, `t` per vertex,
+/// which most programs read) and the image named in a `TextureFile` comment (MeshLab).
+fn write_ply_textured(m: &Mesh, texture: &str, w: &mut impl Write) -> std::io::Result<()> {
+    write!(w, "ply\nformat binary_little_endian 1.0\ncomment RMandelbulb3D\ncomment TextureFile {texture}\nelement vertex {}\nproperty float x\nproperty float y\nproperty float z\nproperty float nx\nproperty float ny\nproperty float nz\nproperty float s\nproperty float t\n", m.triangles.len() * 3)?;
+    write!(w, "element face {}\nproperty list uchar int vertex_indices\nend_header\n", m.triangles.len())?;
+    for (t, uv) in m.triangles.iter().zip(&m.uvs) {
+        for (&i, c) in t.iter().zip(uv) {
+            for v in m.positions[i as usize].iter().chain(&m.normals[i as usize]).chain(c) {
+                w.write_all(&v.to_le_bytes())?;
+            }
+        }
+    }
+    for k in 0..m.triangles.len() as i32 {
+        w.write_all(&[3])?;
+        for i in [3 * k, 3 * k + 1, 3 * k + 2] {
+            w.write_all(&i.to_le_bytes())?;
+        }
+    }
+    Ok(())
 }
 
 fn write_ply(m: &Mesh, w: &mut impl Write) -> std::io::Result<()> {
@@ -929,8 +983,12 @@ fn write_ply(m: &Mesh, w: &mut impl Write) -> std::io::Result<()> {
     Ok(())
 }
 
-fn write_obj(m: &Mesh, w: &mut impl Write) -> std::io::Result<()> {
+/// OBJ; with `mtl` (the material file with the texture) also texture coordinates per corner.
+fn write_obj(m: &Mesh, mtl: Option<&str>, w: &mut impl Write) -> std::io::Result<()> {
     writeln!(w, "# RMandelbulb3D mesh: {} vertices, {} triangles", m.positions.len(), m.triangles.len())?;
+    if let Some(mtl) = mtl {
+        writeln!(w, "mtllib {mtl}")?;
+    }
     for (i, p) in m.positions.iter().enumerate() {
         match m.colors.get(i) {
             Some(c) => writeln!(w, "v {} {} {} {:.4} {:.4} {:.4}", p[0], p[1], p[2], c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0)?,
@@ -939,6 +997,20 @@ fn write_obj(m: &Mesh, w: &mut impl Write) -> std::io::Result<()> {
     }
     for n in &m.normals {
         writeln!(w, "vn {:.5} {:.5} {:.5}", n[0], n[1], n[2])?;
+    }
+    if mtl.is_some() {
+        for uv in &m.uvs {
+            for c in uv {
+                writeln!(w, "vt {:.6} {:.6}", c[0], c[1])?;
+            }
+        }
+        writeln!(w, "usemtl fractal")?;
+        for (k, t) in m.triangles.iter().enumerate() {
+            let (a, b, c) = (t[0] + 1, t[1] + 1, t[2] + 1);
+            let (ta, tb, tc) = (3 * k + 1, 3 * k + 2, 3 * k + 3);
+            writeln!(w, "f {a}/{ta}/{a} {b}/{tb}/{b} {c}/{tc}/{c}")?;
+        }
+        return Ok(());
     }
     for t in &m.triangles {
         let (a, b, c) = (t[0] + 1, t[1] + 1, t[2] + 1);
@@ -1073,6 +1145,40 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
         let (lo, hi) = fit_bounds(&scene).unwrap();
         assert!(lo.x < -0.9 && hi.x > 0.9 && hi.x < 1.6, "{lo:?} {hi:?}");
+    }
+
+    #[test]
+    fn textured_exports_bake_the_colors_into_an_image() {
+        let mut scene = Scene::default();
+        // Two colors far apart, so the texture must show both.
+        scene.material.gradient = vec![crate::scene::ColorStop::new(0.0, [1.0, 0.1, 0.1]), crate::scene::ColorStop::new(1.0, [0.1, 0.2, 1.0])];
+        let dir = std::env::temp_dir().join(format!("rmb-mesh-tex-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for format in [MeshFormat::Obj, MeshFormat::Ply] {
+            let s = MeshSettings { resolution: 40, format, texture: 1024, reduce: 50.0, ..MeshSettings::default() };
+            let path = dir.join(format!("bulb.{}", format.extension()));
+            let r = export(&scene, &s, None, &path, &mut |_| true).unwrap();
+            let img = image::open(texture_path(&path)).unwrap().to_rgb8();
+            assert_eq!(img.dimensions(), (1024, 1024));
+            let reddish = img.pixels().filter(|p| p[0] as i32 > p[2] as i32 + 40).count();
+            let bluish = img.pixels().filter(|p| p[2] as i32 > p[0] as i32 + 40).count();
+            assert!(reddish > 1000 && bluish > 1000, "{reddish} red, {bluish} blue texels");
+            let bytes = std::fs::read(&path).unwrap();
+            let text = String::from_utf8_lossy(&bytes[..bytes.len().min(400)]).into_owned();
+            if format == MeshFormat::Obj {
+                let all = String::from_utf8(bytes).unwrap();
+                assert!(all.contains("mtllib bulb.mtl") && all.contains("\nvt ") && all.contains("usemtl fractal"));
+                assert_eq!(all.lines().filter(|l| l.starts_with("vt ")).count(), 3 * r.triangles);
+                assert!(std::fs::read_to_string(dir.join("bulb.mtl")).unwrap().contains("map_Kd bulb_color.png"));
+            } else {
+                assert!(text.contains("comment TextureFile bulb_color.png") && text.contains(&format!("element vertex {}", 3 * r.triangles)));
+            }
+        }
+        // Too many triangles for the texture: a clear error.
+        let s = MeshSettings { resolution: 200, format: MeshFormat::Obj, texture: 1024, ..MeshSettings::default() };
+        let e = export(&scene, &s, None, &dir.join("big.obj"), &mut |_| true).unwrap_err();
+        assert!(e.contains("do not fit"), "{e}");
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// Sparse sampling gives the same mesh as computing every sample, and skips most of a box

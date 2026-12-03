@@ -485,6 +485,11 @@ fn screen_pos(scene: &Scene, p: V3, directional: bool, w: f64, h: f64) -> Option
     Some(((sx + 1.0) * 0.5 * w, (1.0 - sy) * 0.5 * h))
 }
 
+/// Whether `scene` can have lens flares at all ([`layer`] may still find none in view).
+pub fn any(scene: &Scene) -> bool {
+    scene.view.projection == crate::scene::Projection::Perspective && scene.lighting.lights.iter().any(|l| l.enabled && l.flare.enabled && l.flare.intensity > 0.0)
+}
+
 /// The lens flares of all lights of `scene` at `width` × `height` (RGB per pixel, top row
 /// first), or None when no light has a flare in view.
 pub fn layer(scene: &Scene, width: u32, height: u32) -> Option<Vec<[f32; 3]>> {

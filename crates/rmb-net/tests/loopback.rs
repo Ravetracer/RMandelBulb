@@ -144,3 +144,91 @@ fn queue_jobs_run_on_the_clients() {
     assert!(rmb_net::queue::run_job(&mesh, clients, ffmpeg, None, Arc::new(Mutex::new(Status::default())), Arc::new(AtomicBool::new(false))).is_err());
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// Runs `req` and cancels it once `after` pieces are done; returns the result.
+fn run_cancelled(req: JobRequest, clients: Vec<Target>, after: usize) -> Result<String, String> {
+    let status = Arc::new(Mutex::new(Status::default()));
+    let cancel = Arc::new(AtomicBool::new(false));
+    let (st, ca) = (status.clone(), cancel.clone());
+    let watch = std::thread::spawn(move || {
+        for _ in 0..60_000 {
+            if st.lock().map(|s| s.done >= after && s.total > 0).unwrap_or(false) {
+                ca.store(true, std::sync::atomic::Ordering::Relaxed);
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    });
+    let res = run_job(req, clients, status, cancel);
+    let _ = watch.join();
+    res
+}
+
+fn exr_red(path: &std::path::Path) -> Vec<f32> {
+    let exr = exr::prelude::read_all_flat_layers_from_file(path).unwrap();
+    exr.layer_data[0].channel_data.list.iter().find(|c| c.name.to_string() == "R").unwrap().sample_data.values_as_f32().collect()
+}
+
+#[test]
+fn jobs_resume_after_a_cancel() {
+    let dir = std::env::temp_dir().join(format!("rmb-net-resume-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let clients = vec![start_client(&dir, "c")];
+    let still = small_scene();
+    let local = |w: u32, h: u32, n: u32| {
+        let mut r = rmb_core::render::cpu::CpuRenderer::new(still.clone(), w, h);
+        for _ in 0..n {
+            r.render_pass();
+        }
+        r.hdr_image()
+    };
+
+    // Tiled still: the tiles of the first run are kept and taken over.
+    let path = dir.join("tiled.exr");
+    let (w, h) = (300, 200);
+    let req = JobRequest { scene: still.clone(), scene_dir: None, width: w, height: h, samples: 2, kind: JobKind::Still, output: Output::Still { path: path.clone(), kind: rmb_core::io::image::ImageKind::Exr }, key: None, tiles: Some(64) };
+    assert_eq!(run_cancelled(req.clone(), clients.clone(), 3), Err("cancelled".into()));
+    let parts = rmb_net::resume::parts_dir(&path);
+    let kept = std::fs::read_dir(&parts).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("tile_")).count();
+    assert!((3..20).contains(&kept), "{kept} tiles kept");
+    let summary = run_job(req, clients.clone(), Arc::new(Mutex::new(Status::default())), Arc::new(AtomicBool::new(false))).unwrap();
+    assert!(summary.contains("from an earlier run"), "{summary}");
+    assert!(!parts.exists(), "the pieces are removed when the job is done");
+    let want = local(w, h, 2);
+    let worst = exr_red(&path).iter().enumerate().map(|(i, v)| (v - want.color[i * 3]).abs()).fold(0.0f32, f32::max);
+    assert!(worst < 1e-4, "resumed tiled render differs by {worst}");
+
+    // Sample ranges: the sum of the first run is kept, the missing ranges are rendered.
+    let path = dir.join("still.exr");
+    let (w, h) = (64, 40);
+    let req = JobRequest { scene: still.clone(), scene_dir: None, width: w, height: h, samples: 24, kind: JobKind::Still, output: Output::Still { path: path.clone(), kind: rmb_core::io::image::ImageKind::Exr }, key: None, tiles: Some(0) };
+    assert_eq!(run_cancelled(req.clone(), clients.clone(), 1), Err("cancelled".into()));
+    let summary = run_job(req.clone(), clients.clone(), Arc::new(Mutex::new(Status::default())), Arc::new(AtomicBool::new(false))).unwrap();
+    assert!(summary.contains("from an earlier run"), "{summary}");
+    let want = local(w, h, 24);
+    let worst = exr_red(&path).iter().enumerate().map(|(i, v)| (v - want.color[i * 3]).abs()).fold(0.0f32, f32::max);
+    assert!(worst < 1e-4, "resumed split render differs by {worst}");
+    // A finished job starts afresh.
+    let summary = run_job(req, clients.clone(), Arc::new(Mutex::new(Status::default())), Arc::new(AtomicBool::new(false))).unwrap();
+    assert!(!summary.contains("earlier run"), "{summary}");
+
+    // Animation: the frames in the folder are kept.
+    let mut scene = small_scene();
+    let mut anim = rmb_core::animation::Animation::default();
+    for k in 0..3 {
+        let mut s = small_scene();
+        s.camera.orbit(rmb_core::math::V3::ZERO, rmb_core::math::v3(0.0, 0.0, 1.0), 0.2 * k as f64, 0.0);
+        anim.keyframes.push(rmb_core::animation::Keyframe { scene: s, frames: 6, ..Default::default() });
+    }
+    scene.animation = Some(anim);
+    let last = rmb_core::animation::AnimationPlan::new(scene.animation.as_ref().unwrap()).unwrap().frame_count() - 1;
+    let out = dir.join("frames");
+    let req = JobRequest { scene, scene_dir: None, width: 48, height: 30, samples: 2, kind: JobKind::Animation { from: 0, to: last }, output: Output::Animation { path: out.clone(), format: rmb_core::video::VideoFormat::PngSequence, ffmpeg: "ffmpeg".into(), keep_frames: true }, key: None, tiles: None };
+    assert_eq!(run_cancelled(req.clone(), clients, 2), Err("cancelled".into()));
+    assert!(out.join(rmb_net::resume::MARKER).is_file());
+    let summary = run_job(req, vec![start_client(&dir, "d")], Arc::new(Mutex::new(Status::default())), Arc::new(AtomicBool::new(false))).unwrap();
+    assert!(summary.contains("from an earlier run"), "{summary}");
+    assert!((0..=last).all(|i| out.join(format!("frame_{i:05}.png")).is_file()));
+    assert!(!out.join(rmb_net::resume::MARKER).exists());
+    std::fs::remove_dir_all(&dir).ok();
+}

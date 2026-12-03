@@ -357,6 +357,8 @@ fn hdr_readback_matches_display_and_cpu_helper_images() {
     };
     let mut scene = Scene::default();
     scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
+    // Emissive colors for the emission pass.
+    scene.material.gradient[0].emission = 1.5;
     let (w, h) = (96, 64);
     // The HDR image post processed on the CPU equals the GPU display pass.
     let shown = rmb_gpu::render_blocking(ctx.clone(), &scene, w, h, 1, |_| true).expect("gpu render");
@@ -368,7 +370,8 @@ fn hdr_readback_matches_display_and_cpu_helper_images() {
     let mut cpu = rmb_core::render::cpu::CpuRenderer::new(scene, w, h);
     cpu.render_pass();
     let c = cpu.hdr_image();
-    for (name, a, b) in [("albedo", &img.albedo, &c.albedo), ("normal", &img.normal, &c.normal)] {
+    assert!(c.emission.iter().any(|e| *e > 0.05), "no emission");
+    for (name, a, b) in [("albedo", &img.albedo, &c.albedo), ("normal", &img.normal, &c.normal), ("emission", &img.emission, &c.emission)] {
         let mean = a.iter().zip(b.iter()).map(|(x, y)| (x - y).abs()).sum::<f32>() / a.len() as f32;
         eprintln!("{name}: mean difference {mean:.4}");
         assert!(mean < 0.01, "{name} differs by {mean}");
@@ -1436,6 +1439,58 @@ fn gpu_matches_cpu_with_mandelbulber_slot_settings() {
     parity(scene);
 }
 
+/// Object fractals with their own 4D rotation and per-slot settings (also in the second chain
+/// of a DE combination): valid shader, and the GPU matches the CPU.
+#[test]
+fn gpu_matches_cpu_with_object_4d_rotation_and_slot_settings() {
+    use rmb_core::compose::{SceneObject, Shape, Transform};
+    use rmb_core::scene::{CombineMode, DeCombine, Fractal};
+    let mut scene = Scene::default();
+    scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
+    let p = |x: f64, y: f64, z: f64| rmb_core::v3(x, y, z);
+    let mut quat = Fractal { slots: vec![Slot::new("Quaternion")], julia: true, julia_c: [-0.2, 0.6, 0.2, 0.1], rotation_4d: [25.0, 10.0, -15.0], ..Default::default() };
+    quat.max_iterations = 10;
+    let mut extras = Fractal { slots: vec![Slot::new("Mandelbulb"), Slot::new("Mandelbulb"), Slot::new("Amazing Box")], bailout: 16.0, ..Default::default() };
+    extras.slots[0].stop = Some(2);
+    extras.slots[1].start = 1;
+    extras.slots[1].weight = 0.7;
+    extras.slots[1].add_c = false;
+    extras.slots[0].check_bailout = false;
+    extras.min_iterations = 2;
+    extras.c_factor = [1.1, 1.0, 0.9];
+    extras.max_iterations = 10;
+    extras.combine = Some(DeCombine { mode: CombineMode::Smooth, start: 2, smooth: 0.2, ..Default::default() });
+    scene.objects = vec![
+        SceneObject { name: "4D".into(), shape: Shape::Fractal(Box::new(quat)), transform: Transform { position: p(1.2, -0.5, 0.3), scale: 0.35, ..Default::default() }, ..Default::default() },
+        SceneObject { name: "Slots".into(), shape: Shape::Fractal(Box::new(extras)), transform: Transform { position: p(-1.0, -0.8, 0.5), scale: 0.35, ..Default::default() }, ..Default::default() },
+    ];
+    let prog = Program::for_scene(&scene);
+    let fr = |j: usize| match &prog.objects[j].shape {
+        rmb_core::fractal::ObjectShape::Fractal(f) => f,
+        _ => panic!("fractal objects"),
+    };
+    assert!(fr(0).rotation_4d.is_some() && fr(1).slot_extras() && fr(1).part2.is_some());
+    validate(&rmb_gpu::codegen::march_shader(&prog), "object 4D rotation and slot settings");
+    // The settings change the objects.
+    let mut plain = scene.clone();
+    for o in &mut plain.objects {
+        let Shape::Fractal(f) = &mut o.shape else { continue };
+        f.rotation_4d = [0.0; 3];
+        f.min_iterations = 0;
+        f.c_factor = [1.0; 3];
+        for s in &mut f.slots {
+            *s = Slot::new(&s.formula.clone());
+        }
+    }
+    if let Ok(ctx) = rmb_gpu::GpuContext::new_headless() {
+        let a = rmb_gpu::render_blocking(ctx.clone(), &scene, 48, 32, 1, |_| true).expect("gpu render");
+        let b = rmb_gpu::render_blocking(ctx, &plain, 48, 32, 1, |_| true).expect("gpu render");
+        let diff = a.iter().zip(&b).map(|(x, y)| (*x as i32 - *y as i32).abs()).sum::<i32>() as f64 / a.len() as f64;
+        assert!(diff > 1.0, "settings change the image ({diff})");
+    }
+    parity(scene);
+}
+
 /// A renderer that switched scenes renders the second one like a fresh renderer (no colors,
 /// parameters or buffers left over from the first).
 #[test]
@@ -1566,11 +1621,29 @@ fn tiled_render_equals_the_whole_image() {
     scene.view.convergence = 2.5;
     let (w, h) = (150, 70);
     let whole = rmb_gpu::render_blocking_hdr(ctx.clone(), &scene, w, h, 2, |_| true).expect("render");
-    let (tiled, _) = rmb_gpu::render_tiled_hdr(ctx, &scene, w, h, 2, 64, true, |_| true).expect("tiled render");
+    let (tiled, _) = rmb_gpu::render_tiled_hdr(ctx.clone(), &scene, w, h, 2, 64, true, |_| true).expect("tiled render");
     let diff = whole.color.iter().zip(&tiled.color).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
     assert!(diff < 1e-4, "largest difference {diff}");
     let dz = whole.depth.iter().zip(&tiled.depth).filter(|(a, b)| a.is_finite() && (*a - *b).abs() > 1e-4).count();
     assert_eq!(dz, 0);
+    // Animation frames in tiles (one renderer, the animation's baked shader for all tiles).
+    let fs = |t: f64| {
+        let mut s = scene.clone();
+        s.camera.position.x += 0.01 * t;
+        s
+    };
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let frame = |tile: Option<u32>| -> Vec<f32> {
+        let mut r = rmb_gpu::FrameRenderer::new(Some(ctx.clone()), 0..2, w, h, 2, 0.0, &fs);
+        r.set_tiles(tile);
+        match r.render_frame(1, &fs, &cancel, &mut |_| {}, true).expect("frame") {
+            rmb_core::video::Frame::Hdr(img, _) => img.color,
+            _ => panic!("no HDR frame"),
+        }
+    };
+    let (whole, tiled) = (frame(None), frame(Some(64)));
+    let diff = whole.iter().zip(&tiled).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+    assert!(diff < 1e-4, "frames: largest difference {diff}");
 }
 
 #[test]

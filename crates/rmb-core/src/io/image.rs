@@ -80,11 +80,48 @@ pub fn write_png16(path: &Path, width: u32, height: u32, rgba: &[u16], scene: Op
     w.finish().map_err(|e| e.to_string())
 }
 
+/// A PNG written band by band (tiled renders): header and metadata first, then the rows.
+pub struct PngRows {
+    w: png::StreamWriter<'static, std::io::BufWriter<std::fs::File>>,
+}
+
+impl PngRows {
+    /// Starts an 8-bit (or `sixteen`-bit) RGBA PNG of `width` × `height` with `scene` inside
+    /// (as [`write_png`]).
+    pub fn create(path: &Path, width: u32, height: u32, sixteen: bool, scene: &Scene) -> Result<PngRows, String> {
+        let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), width, height);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(if sixteen { png::BitDepth::Sixteen } else { png::BitDepth::Eight });
+        let mut w = enc.write_header().map_err(|e| e.to_string())?;
+        write_metadata(&mut w, scene, width, height)?;
+        Ok(PngRows { w: w.into_stream_writer().map_err(|e| e.to_string())? })
+    }
+
+    /// Appends whole rows of 8-bit RGBA.
+    pub fn write_rows8(&mut self, rgba: &[u8]) -> Result<(), String> {
+        use std::io::Write;
+        self.w.write_all(rgba).map_err(|e| e.to_string())
+    }
+
+    /// Appends whole rows of 16-bit RGBA.
+    pub fn write_rows16(&mut self, rgba: &[u16]) -> Result<(), String> {
+        let bytes: Vec<u8> = rgba.iter().flat_map(|v| v.to_be_bytes()).collect();
+        self.write_rows8(&bytes)
+    }
+
+    /// Ends the file (all rows must be written).
+    pub fn finish(self) -> Result<(), String> {
+        self.w.finish().map_err(|e| e.to_string())
+    }
+}
+
 /// Writes an OpenEXR file (32-bit float, lossless ZIP compression): the linear color as R, G,
 /// B, and the passes `coverage` (share of the samples that hit a surface), `Z` (distance of
-/// the hits from the camera, infinite where none), `albedo.R/G/B` (surface colors) and
-/// `normal.X/Y/Z` (world normals). Passes the image lacks are left out. The scene goes into a
-/// text attribute.
+/// the hits from the camera, infinite where none), `albedo.R/G/B` (surface colors),
+/// `normal.X/Y/Z` (world normals) and `emission.R/G/B` (the light glowing surfaces and their
+/// halos give off, part of R, G, B). Passes the image lacks are left out. The scene goes into
+/// a text attribute.
 pub fn write_exr(path: &Path, img: &crate::render::denoise::HdrImage, scene: Option<&Scene>) -> Result<(), String> {
     use exr::prelude::*;
     let (w, h) = (img.width as usize, img.height as usize);
@@ -112,6 +149,11 @@ pub fn write_exr(path: &Path, img: &crate::render::denoise::HdrImage, scene: Opt
     if img.normal.len() == n * 3 {
         for (k, c) in ["normal.X", "normal.Y", "normal.Z"].iter().enumerate() {
             add(c, plane(&img.normal, k, 3));
+        }
+    }
+    if img.emission.len() == n * 3 {
+        for (k, c) in ["emission.R", "emission.G", "emission.B"].iter().enumerate() {
+            add(c, plane(&img.emission, k, 3));
         }
     }
     let mut attrs = LayerAttributes::default();
@@ -199,7 +241,7 @@ pub fn save_render_ex(path: &Path, img: crate::render::denoise::HdrImage, scene:
 }
 
 /// Tile size for an image of `width` × `height`: `Some` (2048) above about 16 megapixels,
-/// where the GPU buffers of a whole image get large (52 bytes per pixel).
+/// where the GPU buffers of a whole image get large (68 bytes per pixel).
 pub fn auto_tile(width: u32, height: u32) -> Option<u32> {
     (width as u64 * height as u64 > 4096 * 4096).then_some(2048)
 }
@@ -288,7 +330,7 @@ mod tests {
         let exr = exr::prelude::read_all_flat_layers_from_file(&path).unwrap();
         let layer = &exr.layer_data[0];
         let ch = |name: &str| -> Vec<f32> { layer.channel_data.list.iter().find(|c| c.name.to_string() == name).unwrap_or_else(|| panic!("no {name}")).sample_data.values_as_f32().collect() };
-        for name in ["R", "G", "B", "coverage", "Z", "albedo.R", "normal.X", "normal.Z"] {
+        for name in ["R", "G", "B", "coverage", "Z", "albedo.R", "normal.X", "normal.Z", "emission.R"] {
             assert_eq!(ch(name).len(), 48 * 32, "{name}");
         }
         let (cov, z, r_) = (ch("coverage"), ch("Z"), ch("R"));

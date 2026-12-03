@@ -158,7 +158,8 @@ struct U {
 // (one table per component), interior colors at 640..895 and their highlights at 896..1151.
 @group(0) @binding(2) var<storage, read> lut: array<vec4<f32>>;
 @group(0) @binding(3) var<storage, read_write> accum: array<vec4<f32>>;
-// Denoiser helper images per pixel: [2 i] albedo, [2 i + 1] world normal (summed like accum).
+// Helper images per pixel, summed like accum: [3 i] albedo, w: depth × hit; [3 i + 1] world
+// normal, w: hit; [3 i + 2] emission.
 @group(0) @binding(4) var<storage, read_write> aux: array<vec4<f32>>;
 
 // Mandelbulb3D maps (rmb-core maps.rs): [0] count; per map i at 1 + 4 i: number, width,
@@ -180,6 +181,8 @@ var<private> aux_normal: vec3<f32>;
 // Distance of the first hit and whether there is one (EXR depth and alpha; aux w components).
 var<private> aux_depth: f32;
 var<private> aux_hit: f32;
+// Light the first hit and the emissive halos give off (EXR emission pass).
+var<private> aux_emission: vec3<f32>;
 
 struct Orbit {
     de: f32,
@@ -220,6 +223,12 @@ struct Obj {
     rep_lim: vec4<f32>, // copies on each side (0 = endless)
     comb: vec4<f32>,  // fractal DE combination: mode, max iterations 2, repeat from 2, smoothing
     comb2: vec4<f32>, // DE scale of chain 2, mix power, interpolation weights
+    rot4: array<vec4<f32>, 4>,   // fractal: 4D start rotation (rows)
+    xstart: array<vec4<u32>, 4>, // per slot of both chains: first iteration
+    xstop: array<vec4<u32>, 4>,  // last iteration
+    xflags: array<vec4<u32>, 4>, // 1: no constant, 2: no escape test
+    xweight: array<vec4<f32>, 4>,
+    cfac: vec4<f32>,             // constant factor per axis, minimum iterations
 }
 
 // A uniform buffer like prm (read on every distance estimate); compose::MAX_OBJECTS entries.
@@ -5184,6 +5193,8 @@ fn medium_path(a: vec3<f32>, d: vec3<f32>, len: f32) -> MediumPath {
 struct Traced {
     c: vec3<f32>,
     albedo: vec3<f32>,
+    // Light the surface and the emissive halos give off (EXR emission pass).
+    emission: vec3<f32>,
     normal: vec3<f32>,
     hit: bool,
     pos: vec3<f32>,
@@ -5634,6 +5645,7 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
         }
         c = lit * (1.0 - f) + fog_col * max(f, 0.0);
         tr.albedo = clamp(base * (1.0 - f) + fog_col * max(f, 0.0), vec3<f32>(0.0), vec3<f32>(1.0));
+        tr.emission = (base * cols.emis + model_emis) * (1.0 - f);
         tr.normal = n;
         tr.hit = true;
         tr.pos = p;
@@ -5652,6 +5664,7 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
     }
     // Glow and steam of the emissive colors the ray passed (strengths included).
     c += h.halo;
+    tr.emission += h.halo;
     // In the water: faded by the way through it, plus the water's own light (mirrors
     // Shader::trace).
     let in_medium = MEDIUM && water;
@@ -5662,6 +5675,7 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
         }
         let mp = medium_path(o + d * t_base, d, len);
         c = c * mp.keep + mp.add;
+        tr.emission *= mp.keep;
         tr.albedo = tr.albedo * mp.keep + (1.0 - mp.keep) * clamp(u.wmed[2].xyz, vec3<f32>(0.0), vec3<f32>(1.0));
         c = water_drops(o + d * t_base, d, len, c);
     }
@@ -5788,6 +5802,7 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
         }
         let cm = cloud_march(o + d * t_base, d, end, jitter, sky_radiance(d, false));
         c = c * cm.w + cm.xyz;
+        tr.emission *= cm.w;
         tr.albedo = tr.albedo * cm.w + (1.0 - cm.w) * clamp(cm.xyz / max(1.0 - cm.w, 1.0e-9), vec3<f32>(0.0), vec3<f32>(1.0));
     }
     c += bolt.below;
@@ -5808,17 +5823,20 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
                 wm = weather_particles(ws, d, wend);
             }
             c = c * wm.w + wm.xyz;
+            tr.emission *= wm.w;
             tr.albedo = tr.albedo * wm.w + (1.0 - wm.w) * clamp(wm.xyz / max(1.0 - wm.w, 1.0e-9), vec3<f32>(0.0), vec3<f32>(1.0));
         }
     }
     // The fractal haze in front of everything the ray saw (mirrors Shader::trace).
     if (hz) {
         c = c * haze_keep + haze_light;
+        tr.emission *= haze_keep;
         tr.albedo = tr.albedo * haze_keep + (1.0 - haze_keep) * clamp(haze_light / max(1.0 - haze_keep, 1.0e-9), vec3<f32>(0.0), vec3<f32>(1.0));
     }
     // The water spray in front of what the ray saw (mirrors Shader::trace; albedo 0.9).
     if (sp && spray_keep < 1.0) {
         c = c * spray_keep + spray_light + spray_sun * spray_sh;
+        tr.emission *= spray_keep;
         tr.albedo = tr.albedo * spray_keep + vec3<f32>((1.0 - spray_keep) * 0.9);
     }
     if (inside) {
@@ -5927,12 +5945,14 @@ fn sample_image(px: u32, py: u32, sample: u32) -> vec3<f32> {
     let n = u32(u.view2.w);
     var cs: array<vec3<f32>, 2>;
     var albs: array<vec3<f32>, 2>;
+    var ems: array<vec3<f32>, 2>;
     var nrm = vec3<f32>(0.0);
     var dep = 0.0;
     var hit = 0.0;
     for (var k = 0u; k < n; k++) {
         cs[k] = sample_pixel(px, py, sample, k);
         albs[k] = aux_albedo;
+        ems[k] = aux_emission;
         nrm += aux_normal;
         dep += aux_depth;
         hit += aux_hit;
@@ -5944,6 +5964,7 @@ fn sample_image(px: u32, py: u32, sample: u32) -> vec3<f32> {
     aux_depth = dep * 0.5;
     aux_hit = hit * 0.5;
     aux_albedo = anaglyph(albs[0], albs[1]);
+    aux_emission = anaglyph(ems[0], ems[1]);
     return anaglyph(cs[0], cs[1]);
 }
 
@@ -5986,6 +6007,7 @@ fn sample_pixel(px: u32, py: u32, sample: u32, k: u32) -> vec3<f32> {
     let vd = view_dir(sx, sy, th);
     if (vd.w < 0.5) {
         aux_albedo = vec3<f32>(0.0);
+        aux_emission = vec3<f32>(0.0);
         aux_normal = vec3<f32>(0.0);
         aux_depth = 0.0;
         aux_hit = 0.0;
@@ -6028,6 +6050,7 @@ fn sample_pixel(px: u32, py: u32, sample: u32, k: u32) -> vec3<f32> {
     if (!REFLECT) {
         let tr = trace(o, d, u.scales.w, u.cam_fwd.w, 0.0, sx, sy, false, 0.0, false, false, false);
         aux_albedo = tr.albedo;
+        aux_emission = tr.emission;
         aux_normal = tr.normal;
         aux_depth = select(0.0, tr.t, tr.hit);
         aux_hit = select(0.0, 1.0, tr.hit);
@@ -6154,6 +6177,7 @@ fn sample_pixel(px: u32, py: u32, sample: u32, k: u32) -> vec3<f32> {
         let tr = trace(ro, rd, t0, max_t, t_base, sxr, syr, inside, g, path && b > 0u, in_water, crossed);
         if (b == 0u) {
             aux_albedo = tr.albedo;
+            aux_emission = tr.emission;
             aux_normal = tr.normal;
             aux_depth = select(0.0, tr.t, tr.hit);
             aux_hit = select(0.0, 1.0, tr.hit);
@@ -6506,12 +6530,14 @@ fn march_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let dh = aux_depth * aux_hit;
     if (u.size.z == 0u) {
         accum[idx] = vec4<f32>(c, 1.0);
-        aux[2u * idx] = vec4<f32>(aux_albedo, dh);
-        aux[2u * idx + 1u] = vec4<f32>(aux_normal, aux_hit);
+        aux[3u * idx] = vec4<f32>(aux_albedo, dh);
+        aux[3u * idx + 1u] = vec4<f32>(aux_normal, aux_hit);
+        aux[3u * idx + 2u] = vec4<f32>(aux_emission, 0.0);
     } else {
         accum[idx] += vec4<f32>(c, 1.0);
-        aux[2u * idx] += vec4<f32>(aux_albedo, dh);
-        aux[2u * idx + 1u] += vec4<f32>(aux_normal, aux_hit);
+        aux[3u * idx] += vec4<f32>(aux_albedo, dh);
+        aux[3u * idx + 1u] += vec4<f32>(aux_normal, aux_hit);
+        aux[3u * idx + 2u] += vec4<f32>(aux_emission, 0.0);
     }
 }
 

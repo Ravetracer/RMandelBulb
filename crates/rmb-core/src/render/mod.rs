@@ -8,6 +8,7 @@ pub mod bloom;
 pub mod cpu;
 pub mod denoise;
 pub mod oidn;
+pub mod tiled;
 
 use std::borrow::Cow;
 

@@ -80,11 +80,8 @@ pub fn run_job(job: &QueueJob, ctx: Option<GpuContext>, ffmpeg: &Path, cancel: &
                 None => rmb_core::io::image::auto_tile(w, h),
             };
             let outcome = match (ctx, tile) {
-                (Some(ctx), Some(t)) => {
-                    let (img, outcome) = crate::render_tiled_hdr(ctx, &scene, w, h, samples, t, kind == rmb_core::io::image::ImageKind::Exr, &mut keep_going)?;
-                    rmb_core::io::image::save_render_ex(&job.output, img, &scene, kind, true)?;
-                    outcome
-                }
+                (Some(ctx), Some(t)) => crate::save_tiled(ctx, &job.output, &scene, kind, w, h, samples, t, &mut keep_going)?,
+                (None, Some(t)) => rmb_core::render::tiled::save(&job.output, &scene, kind, w, h, t, &mut rmb_core::render::tiled::CpuTiles::new(&scene, samples), &mut keep_going)?,
                 (Some(ctx), None) => {
                     let img = crate::render_blocking_hdr(ctx, &scene, w, h, samples, &mut keep_going)?;
                     rmb_core::io::image::save_render(&job.output, img, &scene, kind)?

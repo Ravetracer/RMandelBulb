@@ -261,6 +261,12 @@ struct ObjGpu {
     rep_lim: [f32; 4],
     comb: [f32; 4],
     comb2: [f32; 4],
+    rot4: [[f32; 4]; 4],
+    xstart: [[u32; 4]; 4],
+    xstop: [[u32; 4]; 4],
+    xflags: [[u32; 4]; 4],
+    xweight: [[f32; 4]; 4],
+    cfac: [f32; 4],
 }
 
 /// Words per model header in the `vols` buffer (march.wgsl `MODEL_HEADER`).
@@ -682,8 +688,16 @@ fn objects_gpu(scene: &Scene, prog: &Program, lut: &mut Vec<[f32; 4]>) -> Vec<Ob
                 // Both chains of a DE combination share the sixteen slot entries.
                 let p2 = f.part2.as_deref();
                 for (i, s) in f.slots.iter().chain(p2.map(|p| p.slots.iter()).into_iter().flatten()).take(16).enumerate() {
-                    g.slots[i / 4][i % 4] = s.iterations;
+                    let (r, c) = (i / 4, i % 4);
+                    g.slots[r][c] = s.iterations;
+                    g.xstart[r][c] = s.start;
+                    g.xstop[r][c] = s.stop;
+                    g.xflags[r][c] = u32::from(!s.add_c) | (u32::from(!s.check_bailout) << 1);
+                    g.xweight[r][c] = s.weight as f32;
                 }
+                let rot = f.rotation_4d.unwrap_or([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]);
+                g.rot4 = rot.map(|r| r.map(|v| v as f32));
+                g.cfac = [f.c_factor[0] as f32, f.c_factor[1] as f32, f.c_factor[2] as f32, f.min_iterations as f32];
                 let [w1, w2] = f.blend.unwrap_or([0.0; 2]);
                 g.comb = [f.combine_mode.index() as f32, p2.map_or(0.0, |p| p.max_iterations as f32), p2.map_or(0.0, |p| p.repeat_from as f32), f.combine_smooth as f32];
                 g.comb2 = [p2.map_or(1.0, |p| p.de_scale as f32), f.mix_pow as f32, w1 as f32, w2 as f32];
@@ -1124,7 +1138,7 @@ struct Target {
     width: u32,
     height: u32,
     accum: wgpu::Buffer,
-    /// Denoiser helper images (albedo, normal; two vec4 per pixel).
+    /// Helper images (albedo, normal, emission; three vec4 per pixel).
     aux: wgpu::Buffer,
     output: wgpu::Texture,
     view: wgpu::TextureView,
@@ -1621,7 +1635,7 @@ impl GpuRenderer {
         });
         let view = output.create_view(&Default::default());
         let accum = storage_buffer(device, "accum", width as u64 * height as u64 * 16);
-        let aux = storage_buffer(device, "aux", width as u64 * height as u64 * 32);
+        let aux = storage_buffer(device, "aux", width as u64 * height as u64 * 48);
         self.target = Some(Target { width, height, accum, aux, output, view });
         self.generation += 1;
         self.samples = 0;
@@ -2068,18 +2082,20 @@ impl GpuRenderer {
         let t = self.target.as_ref()?;
         let n = (t.width * t.height) as usize;
         let accum = read_buffer_f32(&self.ctx, &t.accum, n * 4)?;
-        let aux = read_buffer_f32(&self.ctx, &t.aux, n * 8)?;
-        let mut img = HdrImage { width: t.width, height: t.height, color: Vec::with_capacity(n * 3), albedo: Vec::with_capacity(n * 3), normal: Vec::with_capacity(n * 3), alpha: Vec::with_capacity(n), depth: Vec::with_capacity(n), denoised: None };
+        let aux = read_buffer_f32(&self.ctx, &t.aux, n * 12)?;
+        let mut img = HdrImage { width: t.width, height: t.height, color: Vec::with_capacity(n * 3), albedo: Vec::with_capacity(n * 3), normal: Vec::with_capacity(n * 3), emission: Vec::with_capacity(n * 3), alpha: Vec::with_capacity(n), depth: Vec::with_capacity(n), denoised: None };
         for i in 0..n {
             let a = &accum[i * 4..i * 4 + 4];
             let k = 1.0 / a[3].max(1.0);
             img.color.extend(a[..3].iter().map(|v| v * k));
-            img.albedo.extend(aux[i * 8..i * 8 + 3].iter().map(|v| v * k));
-            img.normal.extend(aux[i * 8 + 4..i * 8 + 7].iter().map(|v| v * k));
+            let x = &aux[i * 12..i * 12 + 12];
+            img.albedo.extend(x[..3].iter().map(|v| v * k));
+            img.normal.extend(x[4..7].iter().map(|v| v * k));
+            img.emission.extend(x[8..11].iter().map(|v| v * k));
             // w: summed hit distances and hit count (march.wgsl aux_depth, aux_hit).
-            let hits = aux[i * 8 + 7];
+            let hits = x[7];
             img.alpha.push(hits * k);
-            img.depth.push(if hits > 0.0 { aux[i * 8 + 3] / hits } else { f32::INFINITY });
+            img.depth.push(if hits > 0.0 { x[3] / hits } else { f32::INFINITY });
         }
         Some(img)
     }
@@ -2311,6 +2327,8 @@ pub struct FrameRenderer {
     height: u32,
     samples: u32,
     shutter: f64,
+    /// Tile size (frames above about 16 megapixels: `io::image::auto_tile`).
+    tile: Option<u32>,
 }
 
 impl FrameRenderer {
@@ -2332,31 +2350,17 @@ impl FrameRenderer {
             r.set_baking(Some(constants));
             r.set_uniform_baking(Some(words));
         }
-        FrameRenderer { gpu, width, height, samples, shutter }
+        FrameRenderer { gpu, width, height, samples, shutter, tile: rmb_core::io::image::auto_tile(width, height) }
     }
 
-    /// Renders frame `f` and returns it finished (denoised and post processed as its scene
-    /// says) as RGBA8. `progress` gets the frame's completed fraction.
-    pub fn render(&mut self, f: usize, frame_scene: &impl Fn(f64) -> Scene, cancel: &std::sync::atomic::AtomicBool, progress: &mut dyn FnMut(f32)) -> Result<Vec<u8>, String> {
-        self.render_frame(f, frame_scene, cancel, progress, false).map(|fr| fr.into_rgba())
-    }
-
-    /// Renders frame `f`: finished as RGBA8, or (`hdr`) the image before the 8-bit conversion
-    /// with the frame's scene (16-bit PNG and EXR sequences).
-    pub fn render_frame(&mut self, f: usize, frame_scene: &impl Fn(f64) -> Scene, cancel: &std::sync::atomic::AtomicBool, progress: &mut dyn FnMut(f32), hdr: bool) -> Result<rmb_core::video::Frame, String> {
-        use std::sync::atomic::Ordering;
+    /// All samples of frame `f` at `width` × `height`, or of the region `tile` ([left, top,
+    /// full width, full height]) of a tiled frame, not denoised. `progress` gets 0..1 and
+    /// returns false to cancel.
+    fn render_region(&mut self, f: usize, frame_scene: &impl Fn(f64) -> Scene, width: u32, height: u32, tile: Option<[u32; 4]>, progress: &mut dyn FnMut(f32) -> bool) -> Result<HdrImage, String> {
         let (samples, shutter) = (self.samples, self.shutter);
-        if cancel.load(Ordering::Relaxed) {
-            return Err("cancelled".into());
-        }
-        // The frame's own scene: models, post processing and flares.
-        let scene = frame_scene(f as f64);
-        // Supersampling: twice the size, denoised and scaled down below.
-        let ss = scene.post.output_scale();
-        let (width, height) = (self.width * ss, self.height * ss);
-        rmb_core::compose::load_models(&scene);
-        let image = match self.gpu.as_mut() {
+        match self.gpu.as_mut() {
             Some(r) => {
+                r.set_tile(tile);
                 r.set_scene(&pass_scene(frame_scene, f, 0, samples, shutter), width, height, false);
                 r.wait_for_pipeline()?;
                 while r.samples() < samples {
@@ -2371,30 +2375,73 @@ impl FrameRenderer {
                         if let Some(e) = r.last_error() {
                             return Err(e);
                         }
-                        if cancel.load(Ordering::Relaxed) {
+                        if !progress((r.samples() as f32 + r.pass_progress()) / samples as f32) {
                             return Err("cancelled".into());
                         }
-                        progress((r.samples() as f32 + r.pass_progress()) / samples as f32);
                     }
                 }
-                r.read_hdr().ok_or("reading the image back failed")?
+                r.read_hdr().ok_or_else(|| "reading the image back failed".to_string())
             }
             None => {
                 let mut r = rmb_core::render::cpu::CpuRenderer::new(pass_scene(frame_scene, f, 0, samples, shutter), width, height);
+                if tile.is_some() {
+                    r.set_tile(tile);
+                }
                 for i in 0..samples {
-                    if cancel.load(Ordering::Relaxed) {
-                        return Err("cancelled".into());
-                    }
                     if shutter > 0.0 && i > 0 {
                         r.set_scene_keep(pass_scene(frame_scene, f, i, samples, shutter));
                     }
                     r.render_pass();
-                    progress((i + 1) as f32 / samples as f32);
+                    if !progress((i + 1) as f32 / samples as f32) {
+                        return Err("cancelled".into());
+                    }
                 }
-                r.hdr_image()
+                Ok(r.hdr_image())
+            }
+        }
+    }
+
+    /// Renders the frames in tiles of about `tile` pixels per side (None: whole).
+    pub fn set_tiles(&mut self, tile: Option<u32>) {
+        self.tile = tile;
+    }
+
+    /// Renders frame `f` and returns it finished (denoised and post processed as its scene
+    /// says) as RGBA8. `progress` gets the frame's completed fraction.
+    pub fn render(&mut self, f: usize, frame_scene: &impl Fn(f64) -> Scene, cancel: &std::sync::atomic::AtomicBool, progress: &mut dyn FnMut(f32)) -> Result<Vec<u8>, String> {
+        self.render_frame(f, frame_scene, cancel, progress, false).map(|fr| fr.into_rgba())
+    }
+
+    /// Renders frame `f`: finished as RGBA8, or (`hdr`) the image before the 8-bit conversion
+    /// with the frame's scene (16-bit PNG and EXR sequences).
+    pub fn render_frame(&mut self, f: usize, frame_scene: &impl Fn(f64) -> Scene, cancel: &std::sync::atomic::AtomicBool, progress: &mut dyn FnMut(f32), hdr: bool) -> Result<rmb_core::video::Frame, String> {
+        use std::sync::atomic::Ordering;
+        if cancel.load(Ordering::Relaxed) {
+            return Err("cancelled".into());
+        }
+        // The frame's own scene: models, post processing and flares.
+        let scene = frame_scene(f as f64);
+        rmb_core::compose::load_models(&scene);
+        // Frames above about 16 megapixels render in tiles (as big stills do).
+        let image = match self.tile {
+            Some(tile) => {
+                let mut src = FrameTiles { r: self, frame_scene, f };
+                let mut report = |p: f32| {
+                    progress(p);
+                    !cancel.load(Ordering::Relaxed)
+                };
+                rmb_core::render::tiled::render(&scene, src.r.width, src.r.height, tile, hdr, &mut src, &mut report)?.0
+            }
+            None => {
+                // Supersampling: twice the size, denoised and scaled down.
+                let ss = scene.post.output_scale();
+                let image = self.render_region(f, frame_scene, self.width * ss, self.height * ss, None, &mut |p| {
+                    progress(p);
+                    !cancel.load(Ordering::Relaxed)
+                })?;
+                if ss > 1 { image.finish_supersampled(&scene.post) } else { image }
             }
         };
-        let image = if ss > 1 { image.finish_supersampled(&scene.post) } else { image };
         if hdr {
             return Ok(rmb_core::video::Frame::Hdr(Box::new(image), Box::new(scene)));
         }
@@ -2403,6 +2450,18 @@ impl FrameRenderer {
     }
 }
 
+/// The tiles of frame `f` of a [`FrameRenderer`] (frames above about 16 megapixels).
+struct FrameTiles<'a, F: Fn(f64) -> Scene> {
+    r: &'a mut FrameRenderer,
+    frame_scene: &'a F,
+    f: usize,
+}
+
+impl<F: Fn(f64) -> Scene> rmb_core::render::tiled::TileSource for FrameTiles<'_, F> {
+    fn render(&mut self, layout: &rmb_core::render::denoise::TileLayout, t: &rmb_core::render::denoise::TileRect, progress: &mut dyn FnMut(f32) -> bool) -> Result<HdrImage, String> {
+        self.r.render_region(self.f, self.frame_scene, layout.rw, layout.rh, Some([t.ox, t.oy, layout.width, layout.height]), progress)
+    }
+}
 
 /// Renders like [`render_blocking_hdr`] and hands intermediate images to `snapshot` (the image
 /// and the samples in it) after 1, 2, 4, 8 … samples, at most about once a second after the
@@ -2463,53 +2522,50 @@ fn render_to(ctx: GpuContext, scene: &Scene, width: u32, height: u32, samples: u
     Ok(r)
 }
 
-/// Renders `scene` at `width` × `height` in tiles of about `tile` pixels per side (images
-/// larger than the GPU memory holds). Every tile renders the same pixels as a render of the
-/// whole image would; with the scene's denoiser on, each tile is denoised with a margin that
-/// is cut off. Returns the stitched image (already denoised: finish it with the denoiser off)
-/// and the denoiser's outcome. `passes`: also keep albedo, normal, coverage and depth (EXR).
+/// Renders `scene` at `width` × `height` on the GPU in tiles of about `tile` pixels per side
+/// (images larger than the GPU memory holds; see `rmb_core::render::tiled::render`).
 /// `progress` gets the completed fraction and returns false to cancel.
 #[allow(clippy::too_many_arguments)]
 pub fn render_tiled_hdr(ctx: GpuContext, scene: &Scene, width: u32, height: u32, samples: u32, tile: u32, passes: bool, mut progress: impl FnMut(f32) -> bool) -> Result<(HdrImage, rmb_core::render::denoise::Outcome), String> {
-    use rmb_core::render::denoise::{Outcome, TILE_MARGIN, TileLayout};
     rmb_core::compose::load_models(scene);
-    let denoise = scene.post.denoises();
-    // Supersampling: the tiles of an image twice the size, scaled down at the end.
-    let s = scene.post.output_scale();
-    let layout = TileLayout::new(width * s, height * s, tile, if denoise { TILE_MARGIN } else { 0 });
-    let mut img = HdrImage::blank(layout.width, layout.height, passes);
-    let mut r = TileRenderer::new(ctx, scene, &layout)?;
-    let mut outcome = if denoise { None } else { Some(Outcome::Off) };
-    let count = layout.tiles.len() as f32;
-    for (i, t) in layout.tiles.iter().enumerate() {
-        let done = i as f32;
+    rmb_core::render::tiled::render(scene, width, height, tile, passes, &mut GpuTiles::new(ctx, scene, samples), &mut progress)
+}
+
+/// Renders `scene` on the GPU in tiles and saves it to `path` (PNG band by band where
+/// possible; see `rmb_core::render::tiled::save`).
+#[allow(clippy::too_many_arguments)]
+pub fn save_tiled(ctx: GpuContext, path: &std::path::Path, scene: &Scene, kind: rmb_core::io::image::ImageKind, width: u32, height: u32, samples: u32, tile: u32, mut progress: impl FnMut(f32) -> bool) -> Result<rmb_core::render::denoise::Outcome, String> {
+    rmb_core::compose::load_models(scene);
+    rmb_core::render::tiled::save(path, scene, kind, width, height, tile, &mut GpuTiles::new(ctx, scene, samples), &mut progress)
+}
+
+/// Tile regions rendered on the GPU (one [`TileRenderer`], made at the first tile).
+pub struct GpuTiles {
+    ctx: GpuContext,
+    scene: Scene,
+    samples: u32,
+    r: Option<TileRenderer>,
+}
+
+impl GpuTiles {
+    pub fn new(ctx: GpuContext, scene: &Scene, samples: u32) -> GpuTiles {
+        GpuTiles { ctx, scene: scene.clone(), samples, r: None }
+    }
+}
+
+impl rmb_core::render::tiled::TileSource for GpuTiles {
+    fn render(&mut self, layout: &rmb_core::render::denoise::TileLayout, t: &rmb_core::render::denoise::TileRect, progress: &mut dyn FnMut(f32) -> bool) -> Result<HdrImage, String> {
+        if self.r.is_none() {
+            self.r = Some(TileRenderer::new(self.ctx.clone(), &self.scene, layout)?);
+        }
+        let r = self.r.as_mut().expect("tile renderer");
         let cancel = AtomicBool::new(false);
-        let mut part = r.render(t, samples, &cancel, &mut |p| {
-            if !progress((done + p) / count) {
+        r.render(t, self.samples, &cancel, &mut |p| {
+            if !progress(p) {
                 cancel.store(true, Ordering::Relaxed);
             }
-        })?;
-        if cancel.load(Ordering::Relaxed) {
-            return Err("cancelled".into());
-        }
-        if denoise {
-            let res = part.denoise(&scene.post);
-            // The first tile's device; any failure wins.
-            outcome = match (outcome.take(), res) {
-                (_, Err(e)) => Some(Outcome::Failed(e)),
-                (Some(Outcome::Failed(e)), _) => Some(Outcome::Failed(e)),
-                (None, Ok(d)) => Some(Outcome::Denoised(d)),
-                (o, Ok(_)) => o,
-            };
-        }
-        img.paste_tile(&part, t);
+        })
     }
-    let outcome = outcome.unwrap_or(Outcome::Off);
-    if s > 1 {
-        img = img.downscale2();
-    }
-    img.denoised = Some(outcome.clone());
-    Ok((img, outcome))
 }
 
 /// Renders the regions of a [`TileLayout`] one at a time with one shader (tiled renders,
@@ -2687,5 +2743,33 @@ mod cover_layout_tests {
         let s = &prog.covers[0].field.species[0];
         let want: Vec<f32> = s.branch_colors.iter().chain(&s.leaf_colors).flatten().copied().collect();
         assert_eq!(c, want);
+    }
+}
+
+#[cfg(test)]
+mod frame_tile_tests {
+    use super::*;
+
+    #[test]
+    fn tiled_cpu_frames_match_whole_frames_with_motion_blur() {
+        let mut scene = Scene::default();
+        scene.post.denoise = false;
+        let fs = |t: f64| {
+            let mut s = scene.clone();
+            s.camera.position.x += 0.01 * t;
+            s
+        };
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let frame = |tile: Option<u32>| -> HdrImage {
+            let mut r = FrameRenderer::new(None, 0..2, 150, 90, 2, 0.5, &fs);
+            r.set_tiles(tile);
+            match r.render_frame(1, &fs, &cancel, &mut |_| {}, true).unwrap() {
+                rmb_core::video::Frame::Hdr(img, _) => *img,
+                _ => panic!("no HDR frame"),
+            }
+        };
+        let (whole, tiled) = (frame(None), frame(Some(64)));
+        assert_eq!(whole.color, tiled.color);
+        assert_eq!(whole.depth, tiled.depth);
     }
 }

@@ -254,7 +254,11 @@ fn extras_skip(cfg: &Uni, k: &str) -> String {
     }
     let b = cfg.slot_base;
     format!(
-        "        let slot_ix = slot + {b}u;\n        if (n < u.slots[slot_ix].y || n > u.slots[slot_ix].z) {{\n            count = 0u;\n            slot += 1u;\n            if (slot >= NSLOTS_{k}) {{\n                slot = repeat_from;\n            }}\n            skipped += 1u;\n            if (skipped > NSLOTS_{k}) {{\n                break;\n            }}\n            continue;\n        }}\n        skipped = 0u;\n        let slot_flags = u.slots[slot_ix].w;\n        let slot_wt = u.slotw[slot_ix / 4u][slot_ix % 4u];\n"
+        "        let slot_ix = slot + {b}u;\n        if (n < {start} || n > {stop}) {{\n            count = 0u;\n            slot += 1u;\n            if (slot >= NSLOTS_{k}) {{\n                slot = repeat_from;\n            }}\n            skipped += 1u;\n            if (skipped > NSLOTS_{k}) {{\n                break;\n            }}\n            continue;\n        }}\n        skipped = 0u;\n        let slot_flags = {flags};\n        let slot_wt = {weight};\n",
+        start = cfg.x_start,
+        stop = cfg.x_stop,
+        flags = cfg.x_flags,
+        weight = cfg.x_weight,
     )
 }
 
@@ -283,8 +287,8 @@ fn extras_post(cfg: &Uni, n: &[String], prev: [&str; 5], blend: impl Fn(&str, &s
 }
 
 /// The extra escape condition: the slot tests (no flag 2) and the minimum iterations passed.
-fn extras_bail(cfg: &Uni) -> &'static str {
-    if cfg.extras { " && (slot_flags & 2u) == 0u && n >= u32(u.cfac.w)" } else { "" }
+fn extras_bail(cfg: &Uni) -> String {
+    if cfg.extras { format!(" && (slot_flags & 2u) == 0u && n >= u32({}.w)", cfg.cfac) } else { String::new() }
 }
 
 /// `chain` / `chain_dd` start: the constant factor (main fractal with extras).
@@ -293,8 +297,8 @@ fn extras_init(cfg: &Uni, n: &[String], mul: impl Fn(&str, &str) -> String) -> S
         return String::new();
     }
     let mut s = String::new();
-    for (c, f) in [(&n[4], "u.cfac.x"), (&n[5], "u.cfac.y"), (&n[6], "u.cfac.z")] {
-        let _ = writeln!(s, "    {c} = {};", mul(c, f));
+    for (c, a) in [(&n[4], "x"), (&n[5], "y"), (&n[6], "z")] {
+        let _ = writeln!(s, "    {c} = {};", mul(c, &format!("{}.{a}", cfg.cfac)));
     }
     s.push_str("    var skipped = 0u;\n");
     s
@@ -307,11 +311,11 @@ fn objects(prog: &Program) -> String {
     let mut s = String::new();
     for (j, o) in prog.objects.iter().enumerate() {
         if let ObjectShape::Fractal(f) = &o.shape {
-            s.push_str(&chain(f, &format!("o{j}"), &Uni::object(j)));
+            s.push_str(&chain(f, &format!("o{j}"), &Uni::object(j, f)));
             // The DE combination of the object (mirrors fractal.rs fractal_orbit).
             match f.part2.as_deref() {
                 Some(p2) => {
-                    s.push_str(&chain(p2, &format!("o{j}b"), &Uni::object2(j, f.slots.len())));
+                    s.push_str(&chain(p2, &format!("o{j}b"), &Uni::object2(j, f)));
                     if f.is_mix() {
                         let linear = f.de_kind == DeKind::Linear && !f.difs;
                         let _ = writeln!(
@@ -420,13 +424,21 @@ struct Uni {
     bail2: String,
     slot_iter: String,
     scale: String,
-    rot4: &'static str,
+    /// Whether the 4D start rotation applies, and its rows.
+    rot4: String,
+    rot4_rows: String,
     /// Interpolation hybrid weights (first chain only).
     blend: Option<(String, String)>,
-    /// Mandelbulber per-slot settings in the shader (main fractal: `u.slots`, `u.slotw`,
-    /// `u.cfac`); the chain's first slot in those tables.
+    /// Mandelbulber per-slot settings in the shader; the chain's first slot in the tables.
     extras: bool,
     slot_base: usize,
+    /// Per-slot settings of slot `slot_ix`: first and last iteration, flags, weight; and the
+    /// constant factor (xyz) with the minimum iterations (w).
+    x_start: String,
+    x_stop: String,
+    x_flags: String,
+    x_weight: String,
+    cfac: String,
 }
 
 impl Uni {
@@ -441,15 +453,22 @@ impl Uni {
             bail2: "u.march.z".into(),
             slot_iter: format!("u.slots[SLOT + {slot_base}u].x"),
             scale: scale.into(),
-            rot4: "ROTATE_4D",
+            rot4: "ROTATE_4D".into(),
+            rot4_rows: "u.rot4".into(),
             blend: (slot_base == 0).then(|| ("u.blend.x".into(), "u.blend.y".into())),
             extras: false,
             slot_base,
+            x_start: "u.slots[slot_ix].y".into(),
+            x_stop: "u.slots[slot_ix].z".into(),
+            x_flags: "u.slots[slot_ix].w".into(),
+            x_weight: "u.slotw[slot_ix / 4u][slot_ix % 4u]".into(),
+            cfac: "u.cfac".into(),
         }
     }
 
-    /// The fractal of composed object `j` (settings in `objs[j]`).
-    fn object(j: usize) -> Uni {
+    /// The fractal `f` of composed object `j` (settings in `objs[j]`).
+    fn object(j: usize, f: &Program) -> Uni {
+        let x = |field: &str| format!("objs[{j}].{field}[slot_ix / 4u][slot_ix % 4u]");
         Uni {
             wslice: format!("objs[{j}].frac.x"),
             julia_on: format!("objs[{j}].frac.y > 0.5"),
@@ -459,23 +478,31 @@ impl Uni {
             bail2: format!("objs[{j}].misc.x"),
             slot_iter: format!("objs[{j}].slots[SLOT / 4u][SLOT % 4u]"),
             scale: format!("objs[{j}].misc.y"),
-            rot4: "false",
+            rot4: f.rotation_4d.is_some().to_string(),
+            rot4_rows: format!("objs[{j}].rot4"),
             blend: Some((format!("objs[{j}].comb2.z"), format!("objs[{j}].comb2.w"))),
-            extras: false,
+            extras: f.slot_extras(),
             slot_base: 0,
+            x_start: x("xstart"),
+            x_stop: x("xstop"),
+            x_flags: x("xflags"),
+            x_weight: x("xweight"),
+            cfac: format!("objs[{j}].cfac"),
         }
     }
 
     /// The second chain of object `j`'s DE combination (its slots after the first chain's
     /// `slot_base`).
-    fn object2(j: usize, slot_base: usize) -> Uni {
+    fn object2(j: usize, f: &Program) -> Uni {
+        let slot_base = f.slots.len();
         Uni {
             limit: format!("objs[{j}].comb.y"),
             repeat: format!("objs[{j}].comb.z"),
             slot_iter: format!("objs[{j}].slots[(SLOT + {slot_base}u) / 4u][(SLOT + {slot_base}u) % 4u]"),
             scale: format!("objs[{j}].comb2.x"),
             blend: None,
-            ..Uni::object(j)
+            slot_base,
+            ..Uni::object(j, f)
         }
     }
 
@@ -545,8 +572,10 @@ fn chain(prog: &Program, k: &str, cfg: &Uni) -> String {
     let names: Vec<String> = (0..STATE_COUNT).map(state_name).collect();
     let _ = writeln!(
         s,
-        "    var v = vec4<fl>(fl(p.x), fl(p.y), fl(p.z), fl({}));\n    if ({}) {{\n        let q = vec4<fl>(fl(p.x), fl(p.y), fl(p.z), 0.0);\n        v = vec4<fl>(dot(vec4<fl>(u.rot4[0]), q), dot(vec4<fl>(u.rot4[1]), q), dot(vec4<fl>(u.rot4[2]), q), dot(vec4<fl>(u.rot4[3]), q));\n    }}",
-        cfg.wslice, cfg.rot4
+        "    var v = vec4<fl>(fl(p.x), fl(p.y), fl(p.z), fl({}));\n    if ({}) {{\n        let q = vec4<fl>(fl(p.x), fl(p.y), fl(p.z), 0.0);\n        v = vec4<fl>(dot(vec4<fl>({r}[0]), q), dot(vec4<fl>({r}[1]), q), dot(vec4<fl>({r}[2]), q), dot(vec4<fl>({r}[3]), q));\n    }}",
+        cfg.wslice,
+        cfg.rot4,
+        r = cfg.rot4_rows
     );
     let _ = writeln!(s, "    var {}: fl = v.x;\n    var {}: fl = v.y;\n    var {}: fl = v.z;\n    var {}: fl = v.w;", names[0], names[1], names[2], names[3]);
     let _ = writeln!(s, "    var {}: fl = v.x;\n    var {}: fl = v.y;\n    var {}: fl = v.z;\n    var {}: fl = v.w;", names[4], names[5], names[6], names[7]);

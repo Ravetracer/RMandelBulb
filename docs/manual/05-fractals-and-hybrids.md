@@ -79,7 +79,8 @@ that do not come with the program, the section also shows where the formula came
 ![The settings of a slot](images/slot-settings.png)
 
 The section **Slot N settings** holds per-slot settings in the style of Mandelbulber 2. They
-apply to the slots of the main fractal. As long as all are at their defaults, the section has
+apply to the selected slot of the fractal you are editing (the main fractal or a fractal
+object). As long as all are at their defaults, the section has
 no reset button.
 
 | Setting | What it does | Default |
@@ -200,6 +201,5 @@ Formulas you write yourself appear under their own category (chapter 6). The ful
 descriptions is in **Help › Formula reference**.
 
 !!! note
-    Composed fractal objects (chapter 7) have the same hybrid chain, parameters, Iteration and
-    Two chains settings, but not the slot settings, **Inside**, the 4D rotation, **Min
-    iterations** or the **C factor**.
+    Composed fractal objects (chapter 7) have the same hybrid chain, parameters, slot settings,
+    Iteration and Two chains settings as the main fractal, but not **Inside**.

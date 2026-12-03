@@ -128,6 +128,40 @@ pub fn group_chain(groups: &[ObjectGroup], first: Option<usize>) -> Vec<usize> {
     chain
 }
 
+/// The objects in group `g` or in a group nested in it.
+pub fn group_members(scene: &crate::Scene, g: usize) -> Vec<usize> {
+    scene.objects.iter().enumerate().filter(|(_, o)| group_chain(&scene.groups, o.group).contains(&g)).map(|(k, _)| k).collect()
+}
+
+/// The middle of group `g`: the mean position of its members (None when it has none).
+pub fn group_center(scene: &crate::Scene, g: usize) -> Option<V3> {
+    let members = group_members(scene, g);
+    (!members.is_empty()).then(|| members.iter().fold(V3::ZERO, |a, &k| a + scene.objects[k].transform.position) * (1.0 / members.len() as f64))
+}
+
+/// Places group `g` as a whole: every member (nested groups included) turns by the rotation
+/// `rot` (rows) and scales by `factor` about `pivot`, then moves by `offset`; the group keeps
+/// its shape. Blend distances of the members and of the nested groups scale along.
+pub fn place_group(scene: &mut crate::Scene, g: usize, pivot: V3, offset: V3, rot: [[f64; 3]; 3], factor: f64) {
+    let turn = rot != [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    let factor = if factor.is_finite() && factor > 0.0 { factor } else { 1.0 };
+    for k in group_members(scene, g) {
+        let o = &mut scene.objects[k];
+        let t = &mut o.transform;
+        t.position = pivot + offset + rotate(&rot, t.position - pivot) * factor;
+        if turn {
+            let r = t.rotation_matrix();
+            t.set_rotation_matrix(std::array::from_fn(|i| std::array::from_fn(|j| (0..3).map(|m| rot[i][m] * r[m][j]).sum())));
+        }
+        t.scale *= factor;
+        o.smooth *= factor;
+    }
+    let nested: Vec<usize> = (0..scene.groups.len()).filter(|&c| group_chain(&scene.groups, Some(c)).contains(&g)).collect();
+    for c in nested {
+        scene.groups[c].smooth *= factor;
+    }
+}
+
 /// The composition order of `items` (object index, its group chain from `group_chain`, in
 /// list order): every group appears where its first member is, with all its members (and
 /// nested groups) inside. Without any group: the objects in order.
@@ -1752,6 +1786,46 @@ impl Default for ObjectMaterial {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A group placed as a whole keeps its shape: the distances of the placed scene equal
+    /// the old ones at the moved, turned and scaled points (times the scale).
+    #[test]
+    fn placed_groups_keep_their_shape() {
+        let mut scene = crate::Scene::default();
+        let sphere = SceneObject { transform: Transform { position: v3(10.0, 0.5, 0.0), ..Default::default() }, group: Some(0), ..Default::default() };
+        let cube = SceneObject {
+            shape: Shape::Primitive(Primitive::Box { size: [0.6, 0.4, 0.3], rounding: 0.0 }),
+            transform: Transform { position: v3(11.0, -0.3, 0.2), rotation: [30.0, 0.0, 10.0], scale: 1.2, ..Default::default() },
+            op: BoolOp::SmoothUnion,
+            smooth: 0.2,
+            group: Some(1),
+            ..Default::default()
+        };
+        scene.objects = vec![sphere, cube];
+        scene.groups = vec![ObjectGroup::default(), ObjectGroup { parent: Some(0), ..Default::default() }];
+        assert_eq!(group_members(&scene, 0), vec![0, 1]);
+        assert_eq!(group_members(&scene, 1), vec![1]);
+        let pivot = group_center(&scene, 0).unwrap();
+        let (offset, factor) = (v3(0.3, -0.2, 0.5), 1.5);
+        let (s, c) = 40f64.to_radians().sin_cos();
+        let rot = [[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]];
+        let mut placed = scene.clone();
+        place_group(&mut placed, 0, pivot, offset, rot, factor);
+        assert!((placed.objects[1].smooth - 0.3).abs() < 1e-12);
+        let (pa, pb) = (crate::Program::for_scene(&scene), crate::Program::for_scene(&placed));
+        let (mut a, mut b) = (pa.evaluator(), pb.evaluator());
+        let mut checked = 0;
+        for i in 0..200 {
+            let f = |k: u32| ((i * 7919 + k * 104729) % 1000) as f64 / 1000.0;
+            let q = pivot + v3(f(1) * 3.0 - 1.5, f(2) * 3.0 - 1.5, f(3) * 3.0 - 1.5);
+            let (d0, d1) = (a.de(q, 1e-4), b.de(pivot + offset + rotate(&rot, q - pivot) * factor, 1e-4));
+            if d0 < 1.0 {
+                checked += 1;
+                assert!((d1 - d0 * factor).abs() < 1e-6 * factor.max(1.0) + 1e-6, "{d0} → {d1} at {q:?}");
+            }
+        }
+        assert!(checked > 50, "{checked} points near the group");
+    }
 
     #[test]
     fn groups_fold_where_their_first_member_is() {

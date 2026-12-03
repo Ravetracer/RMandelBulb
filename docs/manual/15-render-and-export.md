@@ -89,7 +89,7 @@ whether and where the image was denoised.
 | PNG 16-bit | The same with 16 bits per channel: no banding in dark gradients and fog when you edit the image further. |
 | EXR (linear, passes) | OpenEXR, 32-bit float, lossless compression: the linear light *before* the **Image** settings (denoised when the **Denoiser** is on; no lens flares, bloom, exposure, tone mapping or color grading), for compositing and grading in other programs. Scenes in display space (Mandelbulb3D imports) are converted to linear light. |
 
-**Tiles.** The graphics card keeps about 52 bytes per pixel while rendering, so very large
+**Tiles.** The graphics card keeps about 68 bytes per pixel while rendering, so very large
 images (prints, 8K and more) do not fit at once. With tiles, the export renders one part after
 the other and puts them together in main memory (about 20 bytes per pixel; the line under the
 settings shows the estimate). Every tile renders exactly the pixels a render of the whole image
@@ -97,6 +97,11 @@ would: without the denoiser the result is identical. With the denoiser, each til
 with an overlap of 64 pixels that is cut off, so no seams show. Lens flares, bloom and the
 **Image** settings work on the finished image as usual. An 8192 × 8192 image of the Mandelbulb
 preset with 4 samples took about a minute on an RTX A2000 laptop GPU and 1.6 GB of memory.
+
+PNG files without bloom, streaks, lens flares, chromatic aberration and **Supersample** are
+written one row of tiles at a time, so only that row is in memory (a 32768 × 32768 PNG then
+needs about 2 GB instead of 21 GB). The command line program renders tiles on the CPU too
+(`rmb-cli render --cpu --tiles 2048`), and so does the render queue without a graphics card.
 
 An EXR file holds these channels:
 
@@ -107,6 +112,7 @@ An EXR file holds these channels:
 | `Z` | Distance of the hits from the camera along the ray, in world units; infinite on the background. |
 | `albedo.R/G/B` | The surface colors without lighting. |
 | `normal.X/Y/Z` | World-space normals (z up). |
+| `emission.R/G/B` | The light glowing surfaces give off (emissive gradient colors, glow bands, color-map emission, emissive layers and model materials), plus the glow and steam halos around them; dimmed by fog, water, clouds and haze in front like the color. It is part of `R/G/B` and stays as rendered (not denoised): a mask or a source for extra bloom in compositing. Reflections and glass show no emission here. |
 
 The scene is stored in the EXR header as the text attribute `rmandelbulb3d`; opening EXR files in
 RMandelbulb3D is not supported.
@@ -204,6 +210,15 @@ While the job runs, the window shows a progress bar for the whole job and one pe
 frame it works on, how far it is, how many it finished and its speed. **Cancel** stops the
 job; finished frames stay in the output folder.
 
+**Continuing a stopped job.** Finished pieces stay on disk until the job is done: the frames
+in their folder (movies: the `.frames` folder next to the movie), and for still images the
+finished tiles or the sum of the finished samples in a `.parts` folder next to the image. If the
+job is cancelled, or this computer restarts or the program closes in the middle, start the same
+job again (same scene, size, samples, frames and output): it continues where it stopped, and
+the finished message says how many pieces came from the earlier run. A different job with the
+same output starts afresh. A still image's sample sum is saved at most every 15 seconds, so up
+to that much work can be rendered again.
+
 ![Progress of a network render](images/net-progress.png)
 
 How it works:
@@ -222,7 +237,8 @@ How it works:
   bokeh images. Clients keep them in their cache (by content), so the next job sends only
   what changed.
 - **Nothing gets lost.** A client keeps every finished frame on its disk until this computer
-  confirmed that it stored it. If the connection breaks, the server reconnects, and the client
+  confirmed that it stored it, and this computer keeps the finished pieces until the job is
+  done (see above). If the connection breaks, the server reconnects, and the client
   sends the frames it still holds first. A client that goes away gives its frame back to the
   others.
 - **Only matching versions work together**, so every client renders exactly the same image.
@@ -256,7 +272,7 @@ above; the box must be fitted and the file chosen first).
 | Remove pieces under | Removes loose pieces with fewer triangles than this share of the mesh, in percent: the dust of small separate bits around fractal surfaces, which printers cannot print. 0 keeps everything; 0.1 removes the dust and keeps the real parts. The status message tells how many pieces went. | 0 |
 | Keep triangles | Reduces the mesh to this share of its triangles, in percent: vertices merge where the surface is flat, fine detail keeps its triangles. Places where surfaces touch stay as they are, a closed mesh stays closed. About 5 seconds per million triangles. | 100 (all) |
 | Refine | Moves every vertex onto the surface after the grid placed it: sharper edges, a little slower. | On |
-| Vertex colors | The scene's colors at every vertex (gradient, color maps, texture layers, model colors; no lighting). PLY and OBJ only. | On |
+| Colors | The scene's colors without lighting (gradient, color maps, texture layers, model colors). **Vertex colors**: one color per vertex, in the mesh file. **Texture**: baked into a PNG image of 1024 to 8192 pixels per side next to the mesh (`name_color.png`; OBJ also gets `name.mtl`), much finer than the vertices, above all after **Keep triangles**. Every triangle takes a small cell of the image, so a texture holds a limited number of triangles (2048: about 230 000, 4096: about 930 000, 8192: 3.7 million); the window warns when the mesh will not fit. PLY and OBJ only. | Vertex colors |
 | Y up | Writes y as the up axis. RMandelbulb3D uses z up, like Blender's PLY import; Blender's OBJ import and many other programs expect y up. | Off |
 | Format | **PLY**: binary, small, with normals and colors (Blender, MeshLab). **OBJ**: text, colors as the `v x y z r g b` extension many programs read. **STL**: binary, for the slicers of 3D printers, no colors. | PLY |
 
@@ -367,7 +383,7 @@ output: the scene's name with `.mp4`.
 
 ```
 rmb-cli mesh <scene> [-o out.ply|.obj|.stl] [-r resolution] [--box x0,y0,z0,x1,y1,z1]
-             [--thickness cells] [--no-colors] [--no-refine] [--y-up] [--min-piece percent]
+             [--thickness cells] [--no-colors | --texture size] [--no-refine] [--y-up] [--min-piece percent]
              [--reduce percent] [--dense] [--cpu]
 ```
 
@@ -381,6 +397,7 @@ export window (sampled share, size, memory, processor time).
 | `--box x0,y0,z0,x1,y1,z1` | The sampled box. Default: fitted to the surface. |
 | `--thickness cells` | How far outside the fractal the surface lies (default 0.5). |
 | `--no-colors`, `--no-refine` | Without vertex colors / without moving the vertices onto the surface. |
+| `--texture size` | Bakes the colors into a PNG of that many pixels per side next to the mesh instead of vertex colors (see Colors above). |
 | `--min-piece percent` | Removes loose pieces with fewer triangles than this share of the mesh. |
 | `--reduce percent` | Keeps this share of the triangles (merges vertices where the surface is flat). |
 | `--y-up` | Writes y as the up axis. |

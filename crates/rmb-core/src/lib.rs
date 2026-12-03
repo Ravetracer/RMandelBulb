@@ -19,6 +19,7 @@ pub mod maps;
 pub mod mesh;
 pub mod mesh_export;
 pub mod mesh_simplify;
+pub mod mesh_texture;
 pub mod paths;
 pub mod plant_cover;
 pub mod plants;

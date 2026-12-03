@@ -5,7 +5,9 @@
 //! pieces than slow ones. When nothing is left, an idle client also starts the piece whose
 //! client will need the longest (by its measured speed, or its hardware before the first
 //! piece); the first result wins and the other client is stopped. Frames are written as soon
-//! as they arrive; sample ranges of a still image are added up and finished at the end.
+//! as they arrive; sample ranges of a still image are added up and finished at the end. The
+//! finished pieces stay on disk until the job is done, so a new run of the same job after a
+//! restart or cancel continues where it stopped (`resume`).
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::{SocketAddr, TcpStream};
@@ -175,15 +177,18 @@ struct StillSum {
     color: Vec<f64>,
     albedo: Vec<f64>,
     normal: Vec<f64>,
+    emission: Vec<f64>,
     hits: Vec<f64>,
     depth: Vec<f64>,
+    /// The sample ranges added (start, count).
+    ranges: Vec<(u32, u32)>,
 }
 
-/// A still image's sample range as bytes: per pixel color, albedo, normal (3 floats each),
-/// coverage and depth.
+/// A still image's sample range as bytes: per pixel color, albedo, normal, emission (3 floats
+/// each), coverage and depth.
 pub fn encode_hdr(img: &HdrImage) -> Vec<u8> {
     let n = (img.width * img.height) as usize;
-    let mut out = Vec::with_capacity(8 + n * 11 * 4);
+    let mut out = Vec::with_capacity(8 + n * 14 * 4);
     out.extend(img.width.to_le_bytes());
     out.extend(img.height.to_le_bytes());
     let get = |v: &[f32], i: usize| v.get(i).copied().unwrap_or(0.0);
@@ -196,6 +201,9 @@ pub fn encode_hdr(img: &HdrImage) -> Vec<u8> {
         }
         for k in 0..3 {
             out.extend(get(&img.normal, i * 3 + k).to_le_bytes());
+        }
+        for k in 0..3 {
+            out.extend(get(&img.emission, i * 3 + k).to_le_bytes());
         }
         out.extend(get(&img.alpha, i).to_le_bytes());
         out.extend(img.depth.get(i).copied().unwrap_or(f32::INFINITY).to_le_bytes());
@@ -211,20 +219,21 @@ pub fn decode_hdr(bytes: &[u8]) -> Result<HdrImage, String> {
     }
     let (w, h) = (rd(0), rd(4));
     let n = w as usize * h as usize;
-    if bytes.len() != 8 + n * 44 {
+    if bytes.len() != 8 + n * 56 {
         return Err("an image of the wrong size arrived".into());
     }
     let mut img = HdrImage::blank(w, h, true);
     let f = |i: usize| f32::from_bits(rd(8 + i * 4));
     for i in 0..n {
-        let b = i * 11;
+        let b = i * 14;
         for k in 0..3 {
             img.color[i * 3 + k] = f(b + k);
             img.albedo[i * 3 + k] = f(b + 3 + k);
             img.normal[i * 3 + k] = f(b + 6 + k);
+            img.emission[i * 3 + k] = f(b + 9 + k);
         }
-        img.alpha[i] = f(b + 9);
-        img.depth[i] = f(b + 10);
+        img.alpha[i] = f(b + 12);
+        img.depth[i] = f(b + 13);
     }
     Ok(img)
 }
@@ -235,6 +244,8 @@ struct TiledStill {
     img: HdrImage,
     denoise: Option<rmb_core::scene::Post>,
     outcome: Option<rmb_core::render::denoise::Outcome>,
+    /// Folder the finished tiles are kept in (resuming).
+    parts: Option<PathBuf>,
 }
 
 impl TiledStill {
@@ -254,7 +265,21 @@ impl TiledStill {
                 (o, Ok(_)) => o,
             };
         }
-        self.img.paste_tile(&part, &t);
+        self.img.paste_tile(&part, &t, 0);
+        if let Some(dir) = &self.parts {
+            crate::resume::write(&crate::resume::tile_file(dir, i), &crate::resume::encode_tile(&part, &t, !self.img.albedo.is_empty()))?;
+        }
+        Ok(())
+    }
+
+    /// Pastes tile `i` kept by an earlier run (`resume::encode_tile`).
+    fn restore(&mut self, i: u32, bytes: &[u8]) -> Result<(), String> {
+        let t = *self.layout.tiles.get(i as usize).ok_or("no such tile")?;
+        let own = crate::resume::decode_tile(bytes)?;
+        if (own.width, own.height) != (t.x1 - t.x0, t.y1 - t.y0) || own.albedo.is_empty() != self.img.albedo.is_empty() {
+            return Err("a kept tile of the wrong size".into());
+        }
+        self.img.paste_tile(&own, &rmb_core::render::denoise::TileRect { ox: t.x0, oy: t.y0, ..t }, 0);
         Ok(())
     }
 }
@@ -262,31 +287,53 @@ impl TiledStill {
 impl StillSum {
     fn new(w: u32, h: u32) -> StillSum {
         let n = (w * h) as usize;
-        StillSum { n: 0.0, color: vec![0.0; n * 3], albedo: vec![0.0; n * 3], normal: vec![0.0; n * 3], hits: vec![0.0; n], depth: vec![0.0; n] }
+        StillSum { n: 0.0, color: vec![0.0; n * 3], albedo: vec![0.0; n * 3], normal: vec![0.0; n * 3], emission: vec![0.0; n * 3], hits: vec![0.0; n], depth: vec![0.0; n], ranges: Vec::new() }
     }
 
-    /// Adds a range of `count` samples (see `encode_hdr`).
-    fn add(&mut self, bytes: &[u8], count: u32) -> Result<(), String> {
+    /// The sum as bytes (resuming): the ranges as JSON (length first), then the mean image.
+    fn save(&self, w: u32, h: u32) -> Vec<u8> {
+        let ranges = serde_json::to_vec(&self.ranges).unwrap_or_default();
+        let mut out = (ranges.len() as u32).to_le_bytes().to_vec();
+        out.extend(ranges);
+        out.extend(encode_hdr(&self.image(w, h)));
+        out
+    }
+
+    /// The inverse of [`StillSum::save`] for an image of `w` × `h`.
+    fn load(bytes: &[u8], w: u32, h: u32) -> Result<StillSum, String> {
+        let len = bytes.get(..4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize).ok_or("a broken sum file")?;
+        let ranges: Vec<(u32, u32)> = bytes.get(4..4 + len).and_then(|b| serde_json::from_slice(b).ok()).ok_or("a broken sum file")?;
+        let count: u32 = ranges.iter().map(|r| r.1).sum();
+        let mut sum = StillSum::new(w, h);
+        sum.add(&bytes[4 + len..], 0, count)?;
+        sum.ranges = ranges;
+        Ok(sum)
+    }
+
+    /// Adds the range of `count` samples from `start` (see `encode_hdr`).
+    fn add(&mut self, bytes: &[u8], start: u32, count: u32) -> Result<(), String> {
         let n = self.hits.len();
-        if bytes.len() != 8 + n * 44 {
+        if bytes.len() != 8 + n * 56 {
             return Err("an image of the wrong size arrived".into());
         }
         let f = |i: usize| f32::from_le_bytes([bytes[8 + i * 4], bytes[9 + i * 4], bytes[10 + i * 4], bytes[11 + i * 4]]) as f64;
         let c = count as f64;
         for i in 0..n {
-            let b = i * 11;
+            let b = i * 14;
             for k in 0..3 {
                 self.color[i * 3 + k] += f(b + k) * c;
                 self.albedo[i * 3 + k] += f(b + 3 + k) * c;
                 self.normal[i * 3 + k] += f(b + 6 + k) * c;
+                self.emission[i * 3 + k] += f(b + 9 + k) * c;
             }
-            let (a, d) = (f(b + 9), f(b + 10));
+            let (a, d) = (f(b + 12), f(b + 13));
             self.hits[i] += a * c;
             if a > 0.0 && d.is_finite() {
                 self.depth[i] += d * a * c;
             }
         }
         self.n += c;
+        self.ranges.push((start, count));
         Ok(())
     }
 
@@ -298,6 +345,7 @@ impl StillSum {
             color: self.color.iter().map(|v| (v * k) as f32).collect(),
             albedo: self.albedo.iter().map(|v| (v * k) as f32).collect(),
             normal: self.normal.iter().map(|v| (v * k) as f32).collect(),
+            emission: self.emission.iter().map(|v| (v * k) as f32).collect(),
             alpha: self.hits.iter().map(|v| (v * k) as f32).collect(),
             depth: self.depth.iter().zip(&self.hits).map(|(d, h)| if *h > 0.0 { (d / h) as f32 } else { f32::INFINITY }).collect(),
             denoised: None,
@@ -307,6 +355,24 @@ impl StillSum {
 
 /// A rough time per weight unit from the hardware (only until the first piece is measured):
 /// graphics cards far ahead of processors.
+/// The sample ranges of `0..samples` not in `done`, in pieces of at most `per` samples.
+fn sample_ranges(done: &[(u32, u32)], samples: u32, per: u32) -> Vec<Unit> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    while start < samples {
+        if let Some(&(s, c)) = done.iter().find(|r| r.0 <= start && start < r.0 + r.1) {
+            start = s + c;
+            continue;
+        }
+        // Up to the next done range.
+        let next = done.iter().map(|r| r.0).filter(|&s| s > start).min().unwrap_or(samples).min(samples);
+        let count = per.min(next - start);
+        out.push(Unit::Samples { start, count });
+        start += count;
+    }
+    out
+}
+
 fn guess_time(s: &Specs) -> f64 {
     if s.gpu.is_empty() { 1.0 / (s.threads.max(1) as f64) * 50.0 } else { 0.05 }
 }
@@ -321,6 +387,11 @@ struct Shared {
     frames_dir: Option<PathBuf>,
     from: usize,
     frame_ext: &'static str,
+    /// Folder of a still image's pieces (resuming), and when the sample sum was last saved.
+    parts: Option<PathBuf>,
+    saved: Mutex<Instant>,
+    /// Image size (still images).
+    size: (u32, u32),
 }
 
 /// Runs a job on `targets` (blocking). `status` is updated for a display; setting `cancel`
@@ -354,20 +425,16 @@ pub fn run_job(req: JobRequest, targets: Vec<Target>, status: Arc<Mutex<Status>>
             (t, margin, rmb_core::render::denoise::TileLayout::new(req.width, req.height, t, margin))
         }),
     };
-    let units: Vec<Unit> = match req.kind {
+    // About four sample ranges per client, so faster ones can take more.
+    let per = req.samples.max(1).div_ceil((targets.len() as u32 * 4).max(1)).max(1);
+    let mut units: Vec<Unit> = match req.kind {
         JobKind::Still if layout.is_some() => (0..layout.as_ref().map_or(0, |l| l.2.tiles.len() as u32)).map(|i| Unit::Tile { i }).collect(),
         JobKind::Animation { from, to } => (from..=to).map(|f| Unit::Frame { f }).collect(),
-        JobKind::Still => {
-            // About four pieces per client, so faster ones can take more.
-            let n = req.samples.max(1);
-            let per = n.div_ceil((targets.len() as u32 * 4).max(1)).max(1);
-            (0..n).step_by(per as usize).map(|start| Unit::Samples { start, count: per.min(n - start) }).collect()
-        }
+        JobKind::Still => sample_ranges(&[], req.samples.max(1), per),
     };
     let (frames_dir, from) = match (&req.output, req.kind) {
         (Output::Animation { path, format, .. }, JobKind::Animation { from, .. }) => {
             let dir = if format.needs_ffmpeg() { path.with_extension("frames") } else { path.clone() };
-            std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
             (Some(dir), from)
         }
         _ => (None, 0),
@@ -377,24 +444,66 @@ pub fn run_job(req: JobRequest, targets: Vec<Target>, status: Arc<Mutex<Status>>
         Output::Still { .. } => rmb_core::io::image::ImageKind::Png8,
     };
     let spec = JobSpec { job_id, scene: prepared.scene.to_json(), width: req.width, height: req.height, samples: req.samples, kind: req.kind, files: prepared.files.iter().map(|f| f.1.clone()).collect(), frame_kind, tiles: layout.as_ref().map(|l| [l.0, l.1]) };
+    let exr = matches!(req.output, Output::Still { kind: rmb_core::io::image::ImageKind::Exr, .. });
+    let mut still = (matches!(req.kind, JobKind::Still) && layout.is_none()).then(|| StillSum::new(req.width, req.height));
+    let mut tiled = layout.map(|(_, _, layout)| {
+        let denoise = req.scene.post.denoises().then(|| req.scene.post.clone());
+        TiledStill { img: HdrImage::blank(layout.width, layout.height, exr), layout, denoise, outcome: None, parts: None }
+    });
+    // Pieces of an earlier run of the same job (server restarted or job cancelled).
+    let mut done = HashSet::new();
+    let parts = match &req.output {
+        Output::Still { path, .. } => Some(crate::resume::parts_dir(path)),
+        Output::Animation { .. } => None,
+    };
+    let fp = crate::resume::fingerprint(&spec, match &req.output {
+        Output::Still { path, .. } | Output::Animation { path, .. } => path,
+    });
+    if let Some(dir) = &frames_dir {
+        if crate::resume::open(dir, &fp, |n| n.starts_with("frame_"))? {
+            let ext = frame_kind.extension();
+            done.extend(units.iter().filter(|u| matches!(u, Unit::Frame { f } if dir.join(format!("frame_{:05}.{ext}", f - from)).exists())));
+        }
+    } else if let Some(dir) = &parts {
+        let same = crate::resume::open(dir, &fp, |_| true)?;
+        if let Some(t) = tiled.as_mut() {
+            t.parts = Some(dir.clone());
+            for i in (0..t.layout.tiles.len() as u32).filter(|_| same) {
+                if std::fs::read(crate::resume::tile_file(dir, i)).ok().and_then(|b| t.restore(i, &b).ok()).is_some() {
+                    done.insert(Unit::Tile { i });
+                }
+            }
+        }
+        if let Some(sum) = still.as_mut()
+            && same
+            && let Some(saved) = std::fs::read(crate::resume::sum_file(dir)).ok().and_then(|b| StillSum::load(&b, req.width, req.height).ok())
+        {
+            *sum = saved;
+            done.extend(sum.ranges.iter().map(|&(start, count)| Unit::Samples { start, count }));
+            units = sample_ranges(&sum.ranges, req.samples.max(1), per);
+            units.extend(done.iter().copied());
+        }
+    }
+    let resumed = done.len();
     let total = units.len();
     {
         let mut s = status.lock().map_err(|_| "status lock")?;
-        *s = Status { clients: targets.iter().map(|t| ClientStatus { name: t.name.clone(), specs: t.specs.clone(), state: "connecting".into(), ..Default::default() }).collect(), done: 0, total, started: Some(Instant::now()), phase: "Rendering".into(), finished: false, error: None, samples: req.samples, animation: matches!(req.kind, JobKind::Animation { .. }) };
+        *s = Status { clients: targets.iter().map(|t| ClientStatus { name: t.name.clone(), specs: t.specs.clone(), state: "connecting".into(), ..Default::default() }).collect(), done: resumed, total, started: Some(Instant::now()), phase: "Rendering".into(), finished: false, error: None, samples: req.samples, animation: matches!(req.kind, JobKind::Animation { .. }) };
     }
+    let queue: VecDeque<Unit> = units.into_iter().filter(|u| !done.contains(u)).collect();
     let shared = Arc::new(Shared {
-        work: Mutex::new(Work { queue: units.into(), running: HashMap::new(), done: HashSet::new(), total, speed: vec![None; targets.len()], guess: targets.iter().map(|t| guess_time(&t.specs)).collect(), samples: req.samples }),
+        work: Mutex::new(Work { queue, running: HashMap::new(), done, total, speed: vec![None; targets.len()], guess: targets.iter().map(|t| guess_time(&t.specs)).collect(), samples: req.samples }),
         status: status.clone(),
-        still: (matches!(req.kind, JobKind::Still) && layout.is_none()).then(|| Mutex::new(StillSum::new(req.width, req.height))),
-        tiled: layout.map(|(_, _, layout)| {
-            let exr = matches!(req.output, Output::Still { kind: rmb_core::io::image::ImageKind::Exr, .. });
-            let denoise = req.scene.post.denoises().then(|| req.scene.post.clone());
-            Mutex::new(TiledStill { img: HdrImage::blank(layout.width, layout.height, exr), layout, denoise, outcome: None })
-        }),
+        still: still.map(Mutex::new),
+        tiled: tiled.map(Mutex::new),
         cancel: cancel.clone(),
         frames_dir: frames_dir.clone(),
         from,
         frame_ext: frame_kind.extension(),
+        parts: parts.clone(),
+        // The first finished range is kept at once.
+        saved: Mutex::new(Instant::now().checked_sub(Duration::from_secs(60)).unwrap_or_else(Instant::now)),
+        size: (req.width, req.height),
     });
     let files: Arc<HashMap<String, PathBuf>> = Arc::new(prepared.files.iter().map(|(p, e)| (e.hash.clone(), p.clone())).collect());
     let spec = Arc::new(spec);
@@ -434,7 +543,7 @@ pub fn run_job(req: JobRequest, targets: Vec<Target>, status: Arc<Mutex<Status>>
         }
         return Err(reason.into());
     }
-    let summary = finish(&req, &shared, &set_phase);
+    let summary = finish(&req, &shared, &set_phase).map(|s| if resumed > 0 { format!("{s}, {resumed} of {total} pieces from an earlier run") } else { s });
     if let Ok(mut s) = status.lock() {
         s.finished = true;
         s.phase = "Finished".into();
@@ -453,6 +562,7 @@ fn finish(req: &JobRequest, shared: &Shared, set_phase: &impl Fn(&str)) -> Resul
             let dir = shared.frames_dir.clone().ok_or("no frames folder")?;
             let n = to + 1 - from;
             if !format.needs_ffmpeg() {
+                crate::resume::close(&dir);
                 return Ok(format!("{} frames in {}", n, dir.display()));
             }
             set_phase("Encoding the movie");
@@ -471,7 +581,9 @@ fn finish(req: &JobRequest, shared: &Shared, set_phase: &impl Fn(&str)) -> Resul
             if let Some(note) = sink.finish()? {
                 vr_note = Some(note);
             }
-            if !keep_frames {
+            if *keep_frames {
+                crate::resume::close(&dir);
+            } else {
                 let _ = std::fs::remove_dir_all(&dir);
             }
             let vr = vr_note.map(|v| format!(", {v}")).unwrap_or_default();
@@ -492,6 +604,9 @@ fn finish(req: &JobRequest, shared: &Shared, set_phase: &impl Fn(&str)) -> Resul
                     rmb_core::io::image::save_render(path, img, &req.scene, *kind)?
                 }
             };
+            if let Some(dir) = &shared.parts {
+                let _ = std::fs::remove_dir_all(dir);
+            }
             let note = if req.scene.post.denoise { format!(", {}", outcome.describe()) } else { String::new() };
             Ok(format!("{} ({} × {}, {} samples{note})", path.display(), req.width, req.height, req.samples))
         }
@@ -714,8 +829,16 @@ fn store(i: usize, shared: &Shared, unit: Unit, blob: &[u8]) -> Result<(), Strin
             let tmp = file.with_extension("part");
             std::fs::write(&tmp, blob).and_then(|_| std::fs::rename(&tmp, &file)).map_err(|e| format!("{}: {e}", file.display()))?;
         }
-        Unit::Samples { count, .. } => {
-            shared.still.as_ref().ok_or("no image")?.lock().map_err(|_| "image lock")?.add(blob, count)?;
+        Unit::Samples { start, count } => {
+            let mut sum = shared.still.as_ref().ok_or("no image")?.lock().map_err(|_| "image lock")?;
+            sum.add(blob, start, count)?;
+            // Kept for resuming, at most every 15 seconds (the whole image each time).
+            if let (Some(dir), Ok(mut saved)) = (&shared.parts, shared.saved.lock())
+                && saved.elapsed() > Duration::from_secs(15)
+            {
+                *saved = Instant::now();
+                crate::resume::write(&crate::resume::sum_file(dir), &sum.save(shared.size.0, shared.size.1))?;
+            }
         }
         Unit::Tile { i } => {
             shared.tiled.as_ref().ok_or("no tiled image")?.lock().map_err(|_| "image lock")?.add(i, blob)?;
@@ -776,12 +899,24 @@ mod tests {
     }
 
     #[test]
+    fn missing_sample_ranges_fill_the_gaps() {
+        let r = |v: Vec<Unit>| v.into_iter().map(|u| if let Unit::Samples { start, count } = u { (start, count) } else { panic!() }).collect::<Vec<_>>();
+        assert_eq!(r(sample_ranges(&[], 10, 4)), vec![(0, 4), (4, 4), (8, 2)]);
+        assert_eq!(r(sample_ranges(&[(4, 4)], 10, 4)), vec![(0, 4), (8, 2)]);
+        assert_eq!(r(sample_ranges(&[(0, 3), (5, 2)], 10, 4)), vec![(3, 2), (7, 3)]);
+        assert!(sample_ranges(&[(0, 10)], 10, 4).is_empty());
+    }
+
+    #[test]
     fn sample_ranges_add_up_to_the_mean() {
-        let img = |v: f32| HdrImage { width: 1, height: 1, color: vec![v; 3], albedo: vec![v; 3], normal: vec![0.0, 0.0, 1.0], alpha: vec![1.0], depth: vec![2.0], denoised: None };
+        let img = |v: f32| HdrImage { width: 1, height: 1, color: vec![v; 3], albedo: vec![v; 3], normal: vec![0.0, 0.0, 1.0], emission: vec![v; 3], alpha: vec![1.0], depth: vec![2.0], denoised: None };
         let mut s = StillSum::new(1, 1);
-        s.add(&encode_hdr(&img(1.0)), 1).unwrap();
-        s.add(&encode_hdr(&img(4.0)), 3).unwrap();
+        s.add(&encode_hdr(&img(1.0)), 0, 1).unwrap();
+        s.add(&encode_hdr(&img(4.0)), 1, 3).unwrap();
+        // Saved and loaded (resuming): the same mean and ranges.
+        let s = StillSum::load(&s.save(1, 1), 1, 1).unwrap();
+        assert_eq!(s.ranges, vec![(0, 1), (1, 3)]);
         let m = s.image(1, 1);
-        assert!((m.color[0] - 3.25).abs() < 1e-6 && (m.depth[0] - 2.0).abs() < 1e-6 && m.alpha[0] == 1.0);
+        assert!((m.color[0] - 3.25).abs() < 1e-6 && (m.emission[2] - 3.25).abs() < 1e-6 && (m.depth[0] - 2.0).abs() < 1e-6 && m.alpha[0] == 1.0);
     }
 }

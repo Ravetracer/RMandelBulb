@@ -26,6 +26,11 @@ pub struct FormulasPanel {
 }
 
 impl FormulasPanel {
+    /// The boolean group being edited (its handles show in the view).
+    pub fn group(&self) -> Option<usize> {
+        self.group
+    }
+
     /// `selected`: the object being edited (None: the main fractal), shared with the view.
     /// `main_gizmos`: the main fractal shows its placement handles in the view.
     pub fn show(&mut self, ui: &mut Ui, scene: &mut Scene, selected: &mut Option<usize>, main_gizmos: &mut bool) {
@@ -443,6 +448,9 @@ impl FormulasPanel {
                 ui.add_space(4.0);
                 ui.separator();
                 self.params(ui, f);
+                if let Some(slot) = f.slots.get_mut(self.selected) {
+                    slot_settings(ui, slot, self.selected);
+                }
                 ui.separator();
                 iteration(ui, f, false);
             }
@@ -649,8 +657,7 @@ impl FormulasPanel {
     }
 }
 
-/// Mandelbulber's per-slot settings of the main fractal: iteration range, weight, adding the
-/// constant, escape test.
+/// Mandelbulber's per-slot settings: iteration range, weight, adding the constant, escape test.
 fn slot_settings(ui: &mut Ui, slot: &mut Slot, index: usize) {
     let sec = widgets::section(ui, &format!("Slot {} settings", index + 1), slot.has_extras());
     if sec.reset {
@@ -1292,21 +1299,19 @@ fn iteration(ui: &mut Ui, f: &mut Fractal, main: bool) {
                     widgets::drag(ui, n, "Julia constant", &mut f.julia_c[k], 0.002, 0.0);
                 }
             }
-            if main {
-                for (k, n) in ["Rotate XW", "Rotate YW", "Rotate ZW"].iter().enumerate() {
-                    widgets::slider(ui, n, "Rotates the start point into the 4th dimension (formulas that use w)", &mut f.rotation_4d[k], -180.0..=180.0, 0.0);
-                }
-                widgets::slider_u32(
-                    ui,
-                    "Min iterations",
-                    "No point escapes before this many iterations (Mandelbulber's and Mandelbulb3D's minimum iterations): fills thin or empty parts of hybrids whose first formulas throw points out",
-                    &mut f.min_iterations,
-                    0..=50,
-                    d.min_iterations,
-                );
-                for (k, n) in ["C factor X", "C factor Y", "C factor Z"].iter().enumerate() {
-                    widgets::slider(ui, n, "Multiplies the constant (the point's position, or the Julia constant) per axis before the formulas add it (Mandelbulber's constant factor)", &mut f.c_factor[k], -2.0..=2.0, 1.0);
-                }
+            for (k, n) in ["Rotate XW", "Rotate YW", "Rotate ZW"].iter().enumerate() {
+                widgets::slider(ui, n, "Rotates the start point into the 4th dimension (formulas that use w)", &mut f.rotation_4d[k], -180.0..=180.0, 0.0);
+            }
+            widgets::slider_u32(
+                ui,
+                "Min iterations",
+                "No point escapes before this many iterations (Mandelbulber's and Mandelbulb3D's minimum iterations): fills thin or empty parts of hybrids whose first formulas throw points out",
+                &mut f.min_iterations,
+                0..=50,
+                d.min_iterations,
+            );
+            for (k, n) in ["C factor X", "C factor Y", "C factor Z"].iter().enumerate() {
+                widgets::slider(ui, n, "Multiplies the constant (the point's position, or the Julia constant) per axis before the formulas add it (Mandelbulber's constant factor)", &mut f.c_factor[k], -2.0..=2.0, 1.0);
             }
         });
         combine(ui, f);
@@ -1395,6 +1400,9 @@ fn group_editor(ui: &mut Ui, scene: &mut Scene, g: usize) -> Option<String> {
     // Groups this one can go into: not itself and none inside it.
     let inside = |c: usize| rmb_core::compose::group_chain(&scene.groups, Some(c)).contains(&g);
     let parents: Vec<usize> = (0..scene.groups.len().min(MAX_GROUPS)).filter(|&c| !inside(c)).collect();
+    // The middle of the members: editing it moves the whole group.
+    let before = rmb_core::compose::group_center(scene, g);
+    let mut middle = before;
     let gr = &mut scene.groups[g];
     let mut remove = false;
     widgets::grid(ui, "group", |ui| {
@@ -1421,7 +1429,18 @@ fn group_editor(ui: &mut Ui, scene: &mut Scene, g: usize) -> Option<String> {
             }
         });
         ui.end_row();
+        if let Some(m) = middle.as_mut() {
+            const TIP: &str = "The middle of the group's members (their mean position): change it to move the whole group. In the view, the group's handles move, turn and scale all its members together (Move, Rotate, Scale in the view's toolbar)";
+            widgets::drag(ui, "Middle X", TIP, &mut m.x, 0.01, 0.0);
+            widgets::drag(ui, "Middle Y", TIP, &mut m.y, 0.01, 0.0);
+            widgets::drag(ui, "Middle Z", TIP, &mut m.z, 0.01, 0.0);
+        }
     });
+    if let (Some(a), Some(b)) = (before, middle)
+        && a != b
+    {
+        rmb_core::compose::place_group(scene, g, a, b - a, [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 1.0);
+    }
     ui.label(RichText::new(format!("{members} object(s) in this group. Its members are combined with each other in list order (the first one's operation does not count); choose the group in an object's Group setting.")).size(theme::fs(11.0)).color(theme::TEXT_MUTED));
     if ui.button(format!("{}  Remove group", icons::TRASH)).on_hover_text("Removes the group; its members and nested groups move to the group around it").clicked() {
         remove = true;

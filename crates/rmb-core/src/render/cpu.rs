@@ -1819,7 +1819,7 @@ impl<'a> Shader<'a> {
         }
         let l = self.sample_eye(ev, px, py, sample, 0);
         let r = self.sample_eye(ev, px, py, sample, 1);
-        Sample { color: v.anaglyph(l.color, r.color), albedo: v.anaglyph(l.albedo, r.albedo), normal: (l.normal + r.normal) * 0.5, depth: (l.depth + r.depth) * 0.5, hit: (l.hit + r.hit) * 0.5 }
+        Sample { color: v.anaglyph(l.color, r.color), albedo: v.anaglyph(l.albedo, r.albedo), emission: v.anaglyph(l.emission, r.emission), normal: (l.normal + r.normal) * 0.5, depth: (l.depth + r.depth) * 0.5, hit: (l.hit + r.hit) * 0.5 }
     }
 
     /// One sample of pixel (`px`, `py`) for image `k` (the eye of an anaglyph).
@@ -1839,7 +1839,7 @@ impl<'a> Shader<'a> {
         };
         let (sx, sy, eye) = fr.view.eye_screen(px as f64 + jx, py as f64 + jy, fr.width, fr.height, k);
         let Some((mut o, mut d)) = fr.view.ray(cam, sx, sy, fr.aspect, eye) else {
-            return Sample { color: [0.0; 3], albedo: [0.0; 3], normal: V3::ZERO, depth: 0.0, hit: 0.0 };
+            return Sample { color: [0.0; 3], albedo: [0.0; 3], emission: [0.0; 3], normal: V3::ZERO, depth: 0.0, hit: 0.0 };
         };
         if sc.dof.enabled && sample > 0 {
             // Perspective: focus on a plane; other projections: on a sphere, with the lens
@@ -2037,7 +2037,7 @@ impl<'a> Shader<'a> {
         let (depth, hit) = first.surface.map_or((0.0, 0.0), |s| (s.t, 1.0));
         let sky = sc.lighting.sky_color.map(|v| v as f64 * sc.lighting.ambient);
         let color = [0, 1, 2].map(|k| c[k] * line + glint * sky[k]);
-        Sample { color, albedo: first.albedo, normal: first.normal, depth, hit }
+        Sample { color, albedo: first.albedo, emission: first.emission, normal: first.normal, depth, hit }
     }
 
     /// Direction of the path after surface `s` (`inside`: the ray travels inside glass), the
@@ -2193,6 +2193,8 @@ impl<'a> Shader<'a> {
         };
         let (near, far) = (super::start_distance(sc), sc.march.max_distance);
         let albedo: [f64; 3];
+        // Light the surface and the emissive halos give off (EXR emission pass).
+        let mut emission = [0.0; 3];
         let mut normal = V3::ZERO;
         let mut surface = None;
         let mut c = match &hit {
@@ -2350,6 +2352,7 @@ impl<'a> Shader<'a> {
                 let lit = [0, 1, 2].map(|k| base[k] * (diffuse[k] * keep + emis) + spec[k] * spec_col[k] + model_emis[k]);
                 let f = if inside || water { 0.0 } else { sc.fog.amount(h.t - t_base, near, far) };
                 albedo = [0, 1, 2].map(|k| (base[k] * (1.0 - f) + fog_col[k] * f.max(0.0)).clamp(0.0, 1.0));
+                emission = [0, 1, 2].map(|k| (base[k] * emis + model_emis[k]) * (1.0 - f));
                 normal = n;
                 surface = Some(Surface { pos: p, hit: h.pos + far_down, eps: h.eps, n, dir: d, t: h.t, spec: spec_col, base, trans, fog: f, mirror, see, medium });
                 [0, 1, 2].map(|k| lit[k] * (1.0 - f) + fog_col[k] * f.max(0.0))
@@ -2358,6 +2361,7 @@ impl<'a> Shader<'a> {
         // Glow and steam of the emissive colors the ray passed (strengths included).
         for k in 0..3 {
             c[k] += halo[k];
+            emission[k] += halo[k];
         }
         // In the water: faded by the way through it, plus the water's own light.
         let mut albedo = albedo;
@@ -2367,6 +2371,7 @@ impl<'a> Shader<'a> {
             let (keep, add) = self.medium_path(m, o + d * t_base, d, len);
             for k in 0..3 {
                 c[k] = c[k] * keep[k] + add[k];
+                emission[k] *= keep[k];
                 albedo[k] = albedo[k] * keep[k] + (1.0 - keep[k]) * m.color[k].clamp(0.0, 1.0);
             }
             self.water_drops(m, o + d * t_base, d, len, &mut c);
@@ -2444,6 +2449,7 @@ impl<'a> Shader<'a> {
             let (keep, add) = crate::clouds::march(cf, o + d * t_base, d, end, jitter, crate::sky::air(&self.sky, d), flash);
             for k in 0..3 {
                 c[k] = c[k] * keep + add[k];
+                emission[k] *= keep;
                 albedo[k] = albedo[k] * keep + (1.0 - keep) * (add[k] / (1.0 - keep).max(1e-9)).clamp(0.0, 1.0);
             }
         }
@@ -2457,6 +2463,7 @@ impl<'a> Shader<'a> {
             for (keep, add) in [crate::weather::haze(wf, start, d, end), crate::weather::mist(wf, start, d, end), crate::weather::particles(wf, start, d, end, fr.pixel_angle)] {
                 for k in 0..3 {
                     c[k] = c[k] * keep + add[k];
+                    emission[k] *= keep;
                     albedo[k] = albedo[k] * keep + (1.0 - keep) * (add[k] / (1.0 - keep).max(1e-9)).clamp(0.0, 1.0);
                 }
             }
@@ -2466,6 +2473,7 @@ impl<'a> Shader<'a> {
             let keep = pick.haze_keep;
             for k in 0..3 {
                 c[k] = c[k] * keep + pick.haze_light[k];
+                emission[k] *= keep;
                 albedo[k] = albedo[k] * keep + (1.0 - keep) * (pick.haze_light[k] / (1.0 - keep).max(1e-9)).clamp(0.0, 1.0);
             }
         }
@@ -2477,12 +2485,13 @@ impl<'a> Shader<'a> {
             let keep = pick.spray_keep;
             for k in 0..3 {
                 c[k] = c[k] * keep + pick.spray_light[k] + pick.spray_sun[k] * sh[k];
+                emission[k] *= keep;
                 albedo[k] = albedo[k] * keep + (1.0 - keep) * SPRAY_ALBEDO;
             }
         }
         if inside {
             // Inside glass: no glow and no visible lights.
-            return Traced { color: c, albedo, normal, surface };
+            return Traced { color: c, albedo, emission, normal, surface };
         }
         let g1 = sc.fog.glow_color;
         let g2 = sc.fog.glow_color2;
@@ -2509,7 +2518,7 @@ impl<'a> Shader<'a> {
                 }
             }
         }
-        Traced { color: c, albedo, normal, surface }
+        Traced { color: c, albedo, emission, normal, surface }
     }
 }
 
@@ -2520,6 +2529,7 @@ pub type ColorMapData = (std::sync::Arc<crate::maps::Map>, [[f64; 3]; 3], [f64; 
 struct Traced {
     color: [f64; 3],
     albedo: [f64; 3],
+    emission: [f64; 3],
     normal: V3,
     surface: Option<Surface>,
 }
@@ -2580,6 +2590,8 @@ struct Surface {
 pub struct Sample {
     pub color: [f64; 3],
     pub albedo: [f64; 3],
+    /// Light the first surface and the emissive halos on the way give off (in `color` too).
+    pub emission: [f64; 3],
     pub normal: V3,
     /// Distance of the first hit from the camera (0 for misses) and whether there is one (0..1;
     /// anaglyphs average both eyes).
@@ -2641,8 +2653,8 @@ pub struct CpuRenderer {
     width: u32,
     height: u32,
     accum: Vec<[f64; 3]>,
-    /// Summed albedo and normal per pixel.
-    aux: Vec<[f64; 8]>,
+    /// Summed albedo, normal, depth × hit, hit and emission per pixel.
+    aux: Vec<[f64; 11]>,
     samples: u32,
     /// Index of the first sample in the sums (network renders split the samples).
     first: u32,
@@ -2658,14 +2670,14 @@ impl CpuRenderer {
         prog.plant_lod = plant_lod(&scene, width, height);
         prog.plant_far = plant_far(&scene, width, height);
         let n = (width * height) as usize;
-        CpuRenderer { scene, prog, width, height, accum: vec![[0.0; 3]; n], aux: vec![[0.0; 8]; n], samples: 0, first: 0, tile: None }
+        CpuRenderer { scene, prog, width, height, accum: vec![[0.0; 3]; n], aux: vec![[0.0; 11]; n], samples: 0, first: 0, tile: None }
     }
 
     /// Starts again at sample `first` with empty sums: the next passes are samples `first`,
     /// `first + 1` … of a whole render (same random numbers), averaged by themselves.
     pub fn start_at_sample(&mut self, first: u32) {
         self.accum.iter_mut().for_each(|a| *a = [0.0; 3]);
-        self.aux.iter_mut().for_each(|a| *a = [0.0; 8]);
+        self.aux.iter_mut().for_each(|a| *a = [0.0; 11]);
         self.samples = first;
         self.first = first;
     }
@@ -2715,6 +2727,7 @@ impl CpuRenderer {
                         acc[k] += s.color[k];
                         aux[k] += s.albedo[k];
                         aux[k + 3] += n[k];
+                        aux[k + 8] += s.emission[k];
                     }
                     {
                         aux[6] += s.depth * s.hit;
@@ -2735,6 +2748,7 @@ impl CpuRenderer {
             img.albedo.extend(x[..3].iter().map(|v| (v / n) as f32));
             // Averaged, not renormalized: OIDN takes shorter normals where hits and misses mix.
             img.normal.extend(x[3..6].iter().map(|v| (v / n) as f32));
+            img.emission.extend(x[8..11].iter().map(|v| (v / n) as f32));
             img.alpha.push((x[7] / n) as f32);
             img.depth.push(if x[7] > 0.0 { (x[6] / x[7]) as f32 } else { f32::INFINITY });
         }

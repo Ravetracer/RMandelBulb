@@ -20,7 +20,7 @@ USAGE:
                  [--ffmpeg path] [--audio file [--audio-offset s] | --no-audio]
                  [--shutter fraction] [--16bit | --exr] [--vr-metadata | --no-vr-metadata]
   rmb-cli mesh <scene> [-o out.ply|.obj|.stl] [-r resolution] [--box x0,y0,z0,x1,y1,z1]
-                 [--thickness cells] [--no-colors] [--no-refine] [--y-up] [--min-piece percent]
+                 [--thickness cells] [--no-colors | --texture size] [--no-refine] [--y-up] [--min-piece percent]
                  [--reduce percent] [--dense] [--cpu]
   rmb-cli voxels <scene> [-o folder|out.vox] [-r resolution] [--box …] [--thickness cells]
                  [--no-colors] [--hollow] [--dense] [--cpu]
@@ -51,9 +51,11 @@ giving only one keeps the aspect ratio. Rendering uses the GPU unless --cpu is g
 --denoise runs the AI denoiser (Intel Open Image Denoise; blend 0..1, default 1) whatever the
 scene says, --no-denoise skips it. --16bit writes a 16-bit PNG. An .exr output gets the linear
 image before the post processing (denoised as the scene says) with the passes coverage, Z
-(distance from the camera), albedo and normal. --tiles renders on the GPU in tiles of about
-that many pixels per side (images larger than the GPU memory holds); by default images above
-about 16 megapixels use tiles of 2048, --tiles off never. The library is loaded at runtime: RMB_OIDN_DIR, next to the
+(distance from the camera), albedo, normal and emission. --tiles renders in tiles of about
+that many pixels per side (images larger than the memory holds; also with --cpu); by default
+images above about 16 megapixels use tiles of 2048, --tiles off never. Tiled PNGs without
+bloom, streaks, lens flares, chromatic aberration and supersampling are written band by band
+(only one row of tiles in memory). The library is loaded at runtime: RMB_OIDN_DIR, next to the
 executable (lib/ on Linux), ./oidn (python3 tools/fetch_oidn.py) or the system.
 
 animate renders the scene's keyframe animation. The output's extension picks the format
@@ -71,7 +73,10 @@ only), --no-vr-metadata leaves it out.
 
 mesh exports the scene's surface as a closed triangle mesh (surface nets on a grid of distance
 estimates). The extension picks the format: .ply (binary, normals and vertex colors), .obj
-(normals, vertex colors as `v x y z r g b`), .stl (binary, no colors). -r sets the grid cells
+(normals, vertex colors as `v x y z r g b`), .stl (binary, no colors). --texture size bakes
+the colors into a PNG of that many pixels per side next to the mesh (name_color.png; OBJ also
+gets a .mtl file) instead of vertex colors: much finer, above all with --reduce (each triangle
+takes a small cell of the image, so big meshes need large textures). -r sets the grid cells
 along the longest side of the box (default 256); --box the sampled box (default: fitted to the
 surface); --thickness how many cells outside the fractal the surface lies (default 0.5; more
 thickens thin parts); --y-up writes y up instead of z up; --min-piece removes loose pieces
@@ -95,8 +100,9 @@ for a still image or with --still, ranges of its samples, or tiles for images ab
 megapixels or with --tiles) on all clients or the ones named
 with --clients; --local renders on this machine too, --client adds one by address where the
 network blocks the announcements. Frames go into the output folder (movies are encoded after
-the last frame; --keep-frames keeps the PNG files). A shared --key on both sides keeps other
-servers out. `batch --net` renders the image and animation jobs of a queue the same way, one
+the last frame; --keep-frames keeps the PNG files). Starting the same job again after a
+cancel or crash continues with the frames, tiles or samples finished before. A shared --key on
+both sides keeps other servers out. `batch --net` renders the image and animation jobs of a queue the same way, one
 job after the other on all clients (same client options); mesh and voxel jobs run here."
 );
 
@@ -231,6 +237,12 @@ fn mesh(args: &[String], voxels: bool) -> Result<(), String> {
             }
             "--hollow" if voxels => vs.hollow = true,
             "--no-refine" => s.refine = false,
+            "--texture" => {
+                s.texture = val("--texture")?.parse().map_err(|_| "bad texture size")?;
+                if !(64..=16384).contains(&s.texture) {
+                    return Err("--texture needs a size from 64 to 16384".into());
+                }
+            }
             "--min-piece" => s.min_piece = val("--min-piece")?.parse().map_err(|_| "bad piece size")?,
             "--reduce" => s.reduce = val("--reduce")?.parse::<f64>().map_err(|_| "bad --reduce percentage")?.clamp(0.1, 100.0),
             "--y-up" => s.y_up = true,
@@ -284,6 +296,13 @@ fn mesh(args: &[String], voxels: bool) -> Result<(), String> {
     let sampled = if s.sparse { format!("about {:.0} % of the grid sampled", e.sampled_share * 100.0) } else { "every sample computed".to_string() };
     let secs = if voxels { e.voxel_seconds(&vs) } else { e.mesh_seconds(&s) };
     eprintln!("estimate: {sampled}, {size}{models}, {:.0} MB of memory, about {} on the CPU", memory / 1e6, rmb_core::mesh_export::duration_text(secs));
+    if !voxels && s.colors && s.texture > 0 {
+        let tris = e.surface_cells * 2.0 * if s.reduce < 100.0 { s.reduce / 100.0 } else { 1.0 };
+        let max = rmb_core::mesh_texture::max_triangles(s.texture);
+        if tris > max as f64 * 0.8 {
+            eprintln!("warning: a {0} × {0} texture holds at most {max} triangles; lower --reduce or use a larger --texture", s.texture);
+        }
+    }
     let start = std::time::Instant::now();
     let mut gpu = if cpu {
         None
@@ -530,6 +549,12 @@ fn render(args: &[String]) -> Result<(), String> {
     if !prog.missing.is_empty() {
         eprintln!("warning: formulas not available: {}", prog.missing.join(", "));
     }
+    // The GPU renders bake the 3D models themselves.
+    if o.cpu {
+        for e in rmb_core::compose::load_models(&scene) {
+            eprintln!("warning: 3D model not loaded: {e}");
+        }
+    }
     let start = std::time::Instant::now();
     let kind = rmb_core::io::image::ImageKind::of_path(&out, o.sixteen);
     let tile = match o.tiles {
@@ -537,20 +562,29 @@ fn render(args: &[String]) -> Result<(), String> {
         Some(t) => Some(t),
         None => rmb_core::io::image::auto_tile(w, h),
     };
-    if let (Some(t), false) = (tile, o.cpu) {
-        let ctx = rmb_gpu::GpuContext::new_headless()?;
-        eprintln!("GPU: {}, tiles of {t} px ({} × {})", ctx.adapter_name, w.div_ceil(t.clamp(64, 16384)), h.div_ceil(t.clamp(64, 16384)));
+    if let Some(t) = tile {
         let mut last = 0;
-        let (image, denoised) = rmb_gpu::render_tiled_hdr(ctx, &scene, w, h, o.samples, t, kind == rmb_core::io::image::ImageKind::Exr, |p| {
+        let progress = |p: f32| {
             let pct = (p * 100.0) as u32;
             if pct != last {
                 last = pct;
                 eprint!("\r{pct:3}%");
             }
             true
-        })?;
+        };
+        let tiles = format!("tiles of {t} px ({} × {})", w.div_ceil(t.clamp(64, 16384)), h.div_ceil(t.clamp(64, 16384)));
+        let denoised = if o.cpu {
+            if let Some(t) = o.threads {
+                let _ = rayon::ThreadPoolBuilder::new().num_threads(t).build_global();
+            }
+            eprintln!("CPU, {tiles}");
+            rmb_core::render::tiled::save(&out, &scene, kind, w, h, t, &mut rmb_core::render::tiled::CpuTiles::new(&scene, o.samples), &mut { progress })?
+        } else {
+            let ctx = rmb_gpu::GpuContext::new_headless()?;
+            eprintln!("GPU: {}, {tiles}", ctx.adapter_name);
+            rmb_gpu::save_tiled(ctx, &out, &scene, kind, w, h, o.samples, t, progress)?
+        };
         eprintln!();
-        rmb_core::io::image::save_render_ex(&out, image, &scene, kind, true)?;
         if scene.post.denoise {
             eprintln!("{}", denoised.describe());
         }

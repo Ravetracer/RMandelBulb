@@ -209,7 +209,17 @@ impl MeshDialog {
                     widgets::slider(ui, "Remove pieces under", "Removes loose pieces with fewer triangles than this share of the mesh, in percent (the dust around fractal surfaces, which 3D printers cannot print; 0 keeps everything)", &mut s.min_piece, 0.0..=5.0, d.min_piece);
                     widgets::slider(ui, "Keep triangles", "Reduces the mesh to this share of its triangles, in percent, by merging vertices where the surface is flat; fine detail keeps its triangles (100 = all; smaller files for viewers and printers)", &mut s.reduce, 1.0..=100.0, d.reduce);
                     widgets::checkbox(ui, "Refine", "Moves every vertex onto the surface after the grid placed it: sharper edges, a little slower", &mut s.refine);
-                    widgets::checkbox(ui, "Vertex colors", "The scene's colors at every vertex (PLY and OBJ; STL has none)", &mut s.colors);
+                    widgets::label(ui, "Colors", "The scene's colors without lighting (PLY and OBJ; STL has none). Vertex colors: one color per vertex, in the mesh file. Texture: baked into a PNG image next to the mesh (name_color.png; OBJ also gets a .mtl file), much finer than the vertices, above all with Keep triangles; every triangle takes a small cell of the image, so large textures or fewer triangles are needed for big meshes");
+                    let name = |colors: bool, texture: u32| if !colors { "None".to_string() } else if texture == 0 { "Vertex colors".to_string() } else { format!("Texture {texture} × {texture}") };
+                    egui::ComboBox::from_id_salt("mesh-colors").selected_text(name(s.colors, s.texture)).show_ui(ui, |ui| {
+                        let options = [(false, 0), (true, 0)].into_iter().chain(rmb_core::mesh_texture::SIZES.map(|t| (true, t)));
+                        for (colors, texture) in options {
+                            if ui.selectable_label(s.colors == colors && (s.texture == texture || !colors), name(colors, texture)).clicked() {
+                                (s.colors, s.texture) = (colors, texture);
+                            }
+                        }
+                    });
+                    ui.end_row();
                     widgets::checkbox(ui, "Y up", "Write y as the up axis (many 3D programs; RMandelbulb3D uses z up)", &mut s.y_up);
                     widgets::label(ui, "Format", "PLY: binary, small, with colors (Blender, MeshLab). OBJ: text, colors as an extension many programs read. STL: binary, for slicers of 3D printers, no colors");
                     let before = s.format;
@@ -346,6 +356,14 @@ impl MeshDialog {
         } else {
             (format!("about {:.1} million triangles", e.surface_cells * 2.0 / 1e6), e.mesh_memory(g, used), e.mesh_seconds(used), e.mesh_seconds(used) - e.sample_seconds)
         };
+        // A texture holds a limited number of triangles.
+        if !self.voxels && used.colors && used.texture > 0 && used.format != MeshFormat::Stl {
+            let tris = e.surface_cells * 2.0 * if used.reduce < 100.0 { used.reduce / 100.0 } else { 1.0 };
+            let max = rmb_core::mesh_texture::max_triangles(used.texture);
+            if tris > max as f64 * 0.8 {
+                ui.label(RichText::new(format!("A {0} × {0} texture holds at most {1:.1} million triangles: lower Keep triangles or choose a larger texture.", used.texture, max as f64 / 1e6)).size(theme::fs(11.5)).color(theme::WARN));
+            }
+        }
         let cpu_part = if self.voxels { "colors" } else { "refinement and colors" };
         let time = if gpu { format!("{cpu_part} about {} on the CPU", duration_text(surface)) } else { format!("about {}", duration_text(cpu)) };
         small(ui, format!("Estimate: {sampled}, {output}, {:.0} MB of memory, {time}", memory / 1e6));

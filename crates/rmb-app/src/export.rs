@@ -277,7 +277,7 @@ impl Export {
             widgets::label(
                 ui,
                 "Format",
-                "PNG 8-bit: the image as shown, with the scene inside (open it to get the scene back). PNG 16-bit: the same with 16 bits per channel, for smooth gradients in further editing. EXR: linear light before the Image settings (denoised as set; no lens flares, bloom or color grading), 32-bit float, with the passes coverage, Z (distance from the camera), albedo and normal for compositing",
+                "PNG 8-bit: the image as shown, with the scene inside (open it to get the scene back). PNG 16-bit: the same with 16 bits per channel, for smooth gradients in further editing. EXR: linear light before the Image settings (denoised as set; no lens flares, bloom or color grading), 32-bit float, with the passes coverage, Z (distance from the camera), albedo, normal and emission for compositing",
             );
             let before = self.kind;
             egui::ComboBox::from_id_salt("export-kind").selected_text(self.kind.label()).show_ui(ui, |ui| {
@@ -311,8 +311,8 @@ impl Export {
         let (w, h) = (self.width as u64, self.height as u64);
         let tile = self.tile_size();
         let tiles = tile.map(|t| format!("{} × {} tiles, ", w.div_ceil(t as u64), h.div_ceil(t as u64))).unwrap_or_default();
-        // Main memory: the image (12 bytes per pixel; EXR passes 32 more) and the output.
-        let per_px = 12 + if self.kind == ImageKind::Exr { 32 } else { 8 };
+        // Main memory: the image (12 bytes per pixel; EXR passes 44 more) and the output.
+        let per_px = 12 + if self.kind == ImageKind::Exr { 44 } else { 8 };
         let bytes = (w * h * per_px) as f64;
         let mem = if bytes >= 1e9 { format!("{:.1} GB", bytes / 1e9) } else { format!("{:.0} MB", (bytes / 1e6).max(1.0)) };
         ui.label(RichText::new(format!("{tiles}about {mem} of memory")).size(theme::fs(11.5)).color(theme::TEXT_MUTED));
@@ -488,7 +488,7 @@ impl Export {
             };
             let res = match tile {
                 // Tiles are denoised one by one while rendering.
-                Some(t) => rmb_gpu::render_tiled_hdr(ctx, &sc, w, h, n, t, kind == rmb_core::io::image::ImageKind::Exr, report).and_then(|(img, outcome)| rmb_core::io::image::save_render_ex(&path, img, &sc, kind, true).map(|_| outcome)),
+                Some(t) => rmb_gpu::save_tiled(ctx, &path, &sc, kind, w, h, n, t, report),
                 None => rmb_gpu::render_blocking_hdr(ctx, &sc, w, h, n, report).and_then(|img| rmb_core::io::image::save_render(&path, img, &sc, kind)),
             }
             .map(|outcome| {

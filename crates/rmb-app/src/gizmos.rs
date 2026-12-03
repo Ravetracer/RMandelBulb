@@ -416,12 +416,26 @@ fn ring_points(axes: &[V3; 3], a: usize, p: V3, rad: f64) -> Vec<V3> {
 /// composed object's).
 pub const MAIN: usize = usize::MAX;
 
-/// Placement and name of composed object `k` or, for [`MAIN`], of the main fractal.
-fn placement(scene: &Scene, k: usize) -> Option<(&rmb_core::compose::Transform, &str)> {
+/// Object index of boolean group `g` in object handles: [`GROUP`] + `g` (a group moves,
+/// turns and scales all its members about their middle).
+pub const GROUP: usize = usize::MAX - 1 - rmb_core::compose::MAX_GROUPS;
+
+/// The group an object index of the handles stands for.
+pub fn group_of(k: usize) -> Option<usize> {
+    (GROUP..GROUP + rmb_core::compose::MAX_GROUPS).contains(&k).then(|| k - GROUP)
+}
+
+/// Placement and name of composed object `k`, of the main fractal ([`MAIN`]) or of a group
+/// (its members' middle, world axes).
+fn placement(scene: &Scene, k: usize) -> Option<(rmb_core::compose::Transform, String)> {
     if k == MAIN {
-        return Some((&scene.fractal.transform, "Main fractal"));
+        return Some((scene.fractal.transform.clone(), "Main fractal".into()));
     }
-    scene.objects.get(k).map(|o| (&o.transform, o.name.as_str()))
+    if let Some(g) = group_of(k) {
+        let position = rmb_core::compose::group_center(scene, g)?;
+        return Some((rmb_core::compose::Transform { position, ..Default::default() }, scene.groups.get(g)?.name.clone()));
+    }
+    scene.objects.get(k).map(|o| (o.transform.clone(), o.name.clone()))
 }
 
 fn placement_mut(scene: &mut Scene, k: usize) -> Option<&mut rmb_core::compose::Transform> {
@@ -443,6 +457,7 @@ pub fn object_handles(scene: &Scene, k: usize, projs: &[Proj], mode: GizmoMode) 
 /// The handles of object `k` in one eye's image.
 fn eye_object_handles(scene: &Scene, k: usize, proj: &Proj, mode: GizmoMode) -> Vec<(Handle, Pos2)> {
     let Some((t, _)) = placement(scene, k) else { return Vec::new() };
+    let t = &t;
     let p = t.position;
     let center = if mode == GizmoMode::Scale { Handle::ObjScaleAll(k) } else { Handle::ObjCenter(k) };
     let mut out: Vec<(Handle, Pos2)> = proj.screen(p).map(|s| (center, s)).into_iter().collect();
@@ -459,6 +474,8 @@ fn eye_object_handles(scene: &Scene, k: usize, proj: &Proj, mode: GizmoMode) -> 
                 out.extend(ring_points(&axes, a, p, len * RING).into_iter().filter_map(|q| proj.screen(q).map(|s| (Handle::ObjRing(k, a), s))));
             }
         }
+        // Groups scale only as a whole (stretching turned members would shear them).
+        GizmoMode::Scale if group_of(k).is_some() => {}
         GizmoMode::Scale => {
             for (a, e) in axes.iter().enumerate() {
                 out.extend(proj.screen(p + *e * len).map(|s| (Handle::ObjScale(k, a), s)));
@@ -541,7 +558,13 @@ fn along_axis(proj: &Proj, p: V3, a: usize, delta: Vec2) -> V3 {
 pub fn apply(h: Handle, scene: &mut Scene, proj: &Proj, rect: Rect, pointer: Pos2, delta: Vec2, depth: bool) {
     let cam = proj.cam.clone();
     if let Some(k) = object_of(h) {
-        if let Some(t) = placement_mut(scene, k) {
+        if let Some(g) = group_of(k) {
+            // The members follow what the drag does to the group's own placement.
+            let Some((t0, _)) = placement(scene, k) else { return };
+            let mut t = t0.clone();
+            apply_object(h, &mut t, proj, pointer, delta, depth);
+            rmb_core::compose::place_group(scene, g, t0.position, t.position - t0.position, t.rotation_matrix(), t.scale / t0.scale);
+        } else if let Some(t) = placement_mut(scene, k) {
             apply_object(h, t, proj, pointer, delta, depth);
         }
         return;
@@ -792,7 +815,7 @@ fn draw_object_eye(painter: &Painter, scene: &Scene, k: usize, proj: &Proj, hove
     let p = t.position;
     drop_line(painter, proj, p);
     let len = ARROW_PX * proj.world_per_px(p);
-    let axes = own_axes(t);
+    let axes = own_axes(&t);
     match mode {
         GizmoMode::Move => {
             let hot = match hover {
@@ -814,6 +837,7 @@ fn draw_object_eye(painter: &Painter, scene: &Scene, k: usize, proj: &Proj, hove
                 }
             }
         }
+        GizmoMode::Scale if group_of(k).is_some() => {}
         GizmoMode::Scale => {
             let Some(p0) = proj.screen(p) else { return };
             for (a, e) in axes.iter().enumerate() {
@@ -839,9 +863,12 @@ fn draw_object_eye(painter: &Painter, scene: &Scene, k: usize, proj: &Proj, hove
 /// Hover text for a handle.
 pub fn tip(h: Handle, scene: &Scene) -> String {
     if let Some(k) = object_of(h) {
-        let name = placement(scene, k).map_or("", |(_, n)| n);
+        let name = placement(scene, k).map_or(String::new(), |(_, n)| n);
+        let group = group_of(k).is_some();
         return match h {
             Handle::ObjAxis(_, a) => format!("{name}: drag to move along {}", AXES[a].2),
+            Handle::ObjRing(_, a) if group => format!("{name}: drag around the middle to turn all its members about the {} axis", AXES[a].2),
+            Handle::ObjScaleAll(_) if group => format!("{name}: drag right or up to make the whole group larger, left or down smaller"),
             Handle::ObjRing(_, a) => format!("{name}: drag around the center to turn about its own {} axis", AXES[a].2),
             Handle::ObjScale(_, a) => format!("{name}: drag to stretch along its own {} axis", AXES[a].2),
             Handle::ObjScaleAll(_) => format!("{name}: drag right or up to make it larger, left or down smaller"),
@@ -867,6 +894,9 @@ pub fn position_text(h: Handle, scene: &Scene) -> Option<String> {
     if let Some(k) = object_of(h) {
         let (t, _) = placement(scene, k)?;
         let p = t.position;
+        if group_of(k).is_some() {
+            return Some(format!("middle x {:.3}  y {:.3}  z {:.3}", p.x, p.y, p.z));
+        }
         return Some(match h {
             Handle::ObjRing(..) => format!("turn x {:.1}°  y {:.1}°  z {:.1}°", t.rotation[0], t.rotation[1], t.rotation[2]),
             Handle::ObjScale(..) | Handle::ObjScaleAll(_) => format!("scale {:.3}  stretch {:.3} × {:.3} × {:.3}", t.scale, t.stretch[0], t.stretch[1], t.stretch[2]),

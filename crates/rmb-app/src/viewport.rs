@@ -121,6 +121,8 @@ pub struct Viewport {
     pub light_clicked: bool,
     /// The composed object being edited (None: the main fractal), shared with the left panel.
     pub selected_object: Option<usize>,
+    /// The boolean group being edited in the left panel: its handles move all its members.
+    pub selected_group: Option<usize>,
     /// The main fractal shows its placement handles while it is selected (Ctrl+click on it, or
     /// the option in its Placement section).
     pub main_gizmos: bool,
@@ -204,6 +206,7 @@ impl Viewport {
             selected_light: 0,
             light_clicked: false,
             selected_object: None,
+            selected_group: None,
             main_gizmos: false,
             gizmo: None,
             gizmo_pointer: egui::Pos2::ZERO,
@@ -305,9 +308,10 @@ impl Viewport {
         // Gizmos and guides follow the projection, in each eye's image of a stereo pair.
         let gizmos_on = self.show_lights && editing;
         // The selected composed object has its move gizmo whatever the light gizmos do.
-        let object = match self.selected_object {
-            Some(k) => Some(k).filter(|k| *k < doc.scene.objects.len()),
-            None => self.main_gizmos.then_some(crate::gizmos::MAIN),
+        let object = match (self.selected_object, self.selected_group) {
+            (Some(k), _) => Some(k).filter(|k| *k < doc.scene.objects.len()),
+            (None, Some(g)) => rmb_core::compose::group_center(&doc.scene, g).map(|_| crate::gizmos::GROUP + g),
+            (None, None) => self.main_gizmos.then_some(crate::gizmos::MAIN),
         };
         let object_on = object.is_some() && editing;
         let mut hover_handle = None;

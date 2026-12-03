@@ -12,6 +12,22 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- Fractal objects have the 4D rotation, the slot settings (iteration range, weight, add C,
+  escape test), **Min iterations** and the **C factor** of the main fractal.
+- Boolean groups can be placed as a whole: **Middle X, Y, Z** in the group's settings and
+  move, rotate and scale handles in the view at the group's middle.
+- Mesh export: **Colors › Texture** bakes the colors into a PNG image (1024 to 8192 pixels)
+  next to the PLY or OBJ file instead of vertex colors, much finer after reducing the mesh;
+  `rmb-cli mesh --texture size`.
+- Network renders continue where they stopped: when a job is started again after a cancel, a
+  crash or a restart, the finished frames, tiles or samples of the earlier run are taken over.
+- Tiled renders also on the CPU (`rmb-cli render --cpu --tiles`, render queue without a GPU)
+  and for animation frames above about 16 megapixels (8K video, big panoramas). Tiled PNGs
+  without bloom, streaks, lens flares, chromatic aberration and supersampling are written one
+  row of tiles at a time (a 32768 × 32768 PNG needs about 2 GB instead of 21 GB).
+- EXR files get an emission pass (`emission.R/G/B`): the light glowing surfaces and their halos
+  give off, for masks and extra bloom in compositing. Network render clients need this version
+  (protocol 4).
 - VR metadata in WebM movies too (Matroska projection and stereo mode), and Photo Sphere
   metadata (XMP GPano) in PNG stills of mono 360° and 180° panoramas.
 

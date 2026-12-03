@@ -276,7 +276,11 @@ The formats:
 | **GIF** | One 256-color palette for the whole animation, no sound. |
 | **PNG images** | Numbered PNG files in a folder (`frame_00000.png` …). |
 | **PNG 16-bit images** | The same with 16 bits per channel: no banding when the frames are graded later. |
-| **EXR images (passes)** | Numbered OpenEXR files: linear light before the Image settings, with the coverage, depth, albedo and normal passes (see "Export window" in chapter 15), for compositing. |
+| **EXR images (passes)** | Numbered OpenEXR files: linear light before the Image settings, with the coverage, depth, albedo, normal and emission passes (see "Export window" in chapter 15), for compositing. |
+
+Frames larger than about 16 megapixels (8K video, big 360° panoramas) render in tiles of 2048
+pixels like big still images (chapter "Render and export", Tiles), so they fit into the graphics
+card's memory; the frames look the same.
 
 All movie formats are written by **ffmpeg**, which must be installed. If it is not on the search
 path, choose the program in **Preferences › Movies**. Without ffmpeg only PNG images are

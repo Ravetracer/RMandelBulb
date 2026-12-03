@@ -84,7 +84,7 @@
         into the reference point), repetition of objects (spacing per own axis, endless or a
         number of copies on each side), capsule, cone, hexagonal and triangular prism, object
         fractals with DE combination (incl. dIFS mix) and interpolation hybrids
-  - [ ] Possible: 4D rotation for object fractals, gizmos for the main fractal's placement
+  - [x] 4D rotation for object fractals, gizmos for the main fractal's placement
 - [x] Loading 3D objects into the scene: OBJ (+MTL), STL, PLY, glTF/GLB as composition objects,
       baked into a signed distance grid (16-bit, up to 256 points per side) with exact triangle
       distances near the surface; per-material colors, color textures, bump and specular maps
@@ -163,9 +163,9 @@
         Kleinian formulas (Pseudo Kleinian, Jos Kleinian) with presets. Inside rendering
         (Mandelbulber's interior mode) is covered by the existing MB3D inside rendering
   - [x] Nested boolean groups (Mandelbulber's object tree; `Scene::groups`)
-  - [ ] Possible later: per-slot settings and 4D rotation for object fractals, language
-        helpers (functions, vectors, enum parameters), group placement (move a group as a
-        whole)
+  - [x] Per-slot settings and 4D rotation for object fractals (`objs` fields `rot4`, `x*`,
+        `cfac`), group placement (group gizmo, Middle X/Y/Z; `compose::place_group`)
+  - [ ] Possible later: language helpers (functions, vectors, enum parameters)
 - [x] Explore lane: own presets (thumbnails), random batches, mutations (like RWildFire)
   - [x] Quality filter (`explore::thumb_quality`: brightness change between half and all
         samples, relative to the contrast; above 0.22 the scene is made again, up to four
@@ -259,7 +259,7 @@ Features the two programs have that RMandelbulb3D does not have yet, in the plan
   - [x] Sparse sampling: empty 16³ blocks skipped by the estimate at their centers (same
         result, dense fallback when the estimates run too large), 2048³ grids, size / memory /
         time estimate in the window and the CLI (`SparseField`, `estimate`, `--dense`)
-  - [ ] Possible: texture-baked colors
+  - [x] Texture-baked colors (`mesh_texture.rs`: per-triangle atlas, OBJ+MTL, PLY s/t)
 - [x] Voxel export: PNG slices per z layer (colors with transparency or white on black, hollow
       option) and MagicaVoxel `.vox` (≤256³, median-cut palette); File › Export voxels…,
       `rmb-cli voxels`. MB3D `VoxelExport`, Mandelbulber `voxel_export`
@@ -269,14 +269,14 @@ Features the two programs have that RMandelbulb3D does not have yet, in the plan
         --16bit`, render queue, network renders: `JobSpec::frame_kind`, protocol 2)
   - [x] Larger MagicaVoxel scenes: several 256³ models in one `.vox` (scene graph nTRN/nGRP/
         nSHP, shared palette), up to 2048 per side; voxels spooled per model while streaming
-  - [ ] Possible: an emission pass
+  - [x] Emission pass (`emission.R/G/B`: glowing surfaces and their halos, first hit, CPU/GPU,
+        network tiles; protocol 4)
 - [x] Big renders in tiles (sizes beyond the GPU memory, for prints; up to 32768 px): tiles
       render the full image's pixels (identical without the denoiser), denoised per tile with a
       64 px overlap, post processing on the stitched image. Export window › Tiles,
       `rmb-cli render --tiles`. MB3D `Tiling`
-  - [ ] Possible: tiled renders in the CPU path of `render`/queue (`CpuRenderer::set_tile`
-        exists), writing PNG rows while tiles finish (less memory
-        for 32K images), tiled animation frames
+  - [x] Tiled renders in the CPU path of `render`/queue, PNG rows written while tiles finish
+        (one band in memory), tiled animation frames above 16 MP (`render::tiled`)
 - [x] Batch rendering / render queue (several scenes and animations overnight): File › Render
       queue… (jobs from "Add to queue" in the export window with a scene snapshot, or scene
       files; saved in queue.json), `rmb-cli batch`. MB3D `BatchForm`, Mandelbulber
@@ -329,8 +329,8 @@ Features the two programs have that RMandelbulb3D does not have yet, in the plan
   - [x] Tiled stills over the network (`Unit::Tile`, `JobSpec::tiles`, protocol 3): clients
         render tile regions (GPU `TileRenderer`, CPU `CpuRenderer::set_tile`), the server
         denoises each with its margin and stitches (identical to a local tiled render)
-  - [ ] Possible: subnet broadcast addresses per network interface (macOS/Windows may need them),
-        resuming a job after the server restarts
+  - [x] Subnet broadcast addresses per network interface (since 1.0), resuming a job after
+        the server restarts or a cancel (`resume.rs`)
 - Low value (covered by raytraced AO and bloom): SSAO, HDR blur post effects
 
 ## Performance

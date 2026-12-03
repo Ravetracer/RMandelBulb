@@ -470,13 +470,9 @@ impl Program {
             }
             let shape = match &o.shape {
                 Shape::Fractal(f) => {
-                    // With DE combination and interpolation; no 4D rotation (the GPU has one
-                    // rotation for the main fractal only).
+                    // With DE combination, interpolation, 4D rotation and the per-slot settings
+                    // (GPU: per object in `objs`).
                     let mut op = Self::new_at(f, &crate::scene::Cutting::default(), p.constants.len());
-                    op.rotation_4d = None;
-                    // The Mandelbulber per-slot settings belong to the main fractal (the GPU
-                    // keeps only iteration counts per object slot).
-                    op.clear_extras();
                     op.color2 = p.color2;
                     p.constants.append(&mut op.constants);
                     p.missing.append(&mut op.missing);
@@ -613,21 +609,6 @@ impl Program {
         uses(self) || self.part2.as_deref().is_some_and(uses)
     }
 
-    /// Drops the per-slot settings, the minimum iterations and the constant factor.
-    pub fn clear_extras(&mut self) {
-        let clear = |p: &mut Program| {
-            p.min_iterations = 0;
-            p.c_factor = [1.0; 3];
-            for s in &mut p.slots {
-                (s.start, s.stop, s.weight, s.add_c, s.check_bailout) = (0, u32::MAX, 1.0, true, true);
-            }
-        };
-        clear(self);
-        if let Some(p2) = self.part2.as_deref_mut() {
-            clear(p2);
-        }
-    }
-
     /// The open sea for rays that run out of steps above it (`render::cpu`, march.wgsl
     /// `sea_hit`): a point of the first water object's mean plane, its up axis and the
     /// object's number in `Orbit::object` (index + 1).
@@ -686,6 +667,13 @@ impl Program {
                 ObjectShape::Fractal(f) => {
                     s.push_str("|obj:");
                     s.push_str(&part(f));
+                    if let Some(p2) = &f.part2 {
+                        s.push_str("||");
+                        s.push_str(&part(p2));
+                    }
+                    s.push_str(if f.rotation_4d.is_some() { "|r4" } else { "" });
+                    s.push_str(if f.slot_extras() { "|extras" } else { "" });
+                    s.push_str(if f.is_mix() { "|mix" } else { "" });
                 }
                 ObjectShape::Primitive(k, _) => s.push_str(&format!("|prim:{k}{}", if o.plants.is_some() { "p" } else { "" })),
                 ObjectShape::Model(_) => s.push_str("|model"),

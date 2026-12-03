@@ -132,7 +132,7 @@ cargo clippy -j 8 --workspace --all-targets
 - `render/oidn.rs` (runtime-loaded OIDN, from RWildFire) and `render/denoise.rs` (`HdrImage`:
   averaged color + albedo + normal, `finish` = denoise then `post_process`). Final images (CLI,
   export, "Denoised" preview) go through `HdrImage::finish`; the GPU reads its accumulation and
-  the `aux` buffer (binding 4: albedo, normal per pixel) back with `read_hdr`.
+  the `aux` buffer (binding 4: albedo, normal, emission; three vec4 per pixel) back with `read_hdr`.
 - `python3 tools/fetch_oidn.py` fills `oidn/` (gitignored) for development.
 
 ## Mandelbulb3D formulas
@@ -179,8 +179,9 @@ cargo clippy -j 8 --workspace --all-targets
 - Mandelbulber per-slot settings (`Slot::start/stop/weight/add_c/check_bailout`,
   `Fractal::min_iterations`, `c_factor`): `fractal.rs` `iterate_from`; on the GPU only when
   `Program::slot_extras()` (part of the signature), emitted by `codegen.rs` `extras_*` into the
-  f32 and df64 loops (`u.slots` y/z/w, `u.slotw`, `u.cfac`). Object fractals drop them
-  (`Program::clear_extras`). Up to 9 slots (`MAX_SLOTS`; uniform tables hold 16).
+  f32 and df64 loops (`u.slots` y/z/w, `u.slotw`, `u.cfac`; the sources are `Uni` fields).
+  Object fractals keep them too
+  (per object: `Obj` fields `xstart`/`xstop`/`xflags`/`xweight`/`cfac`, `Uni::object`). Up to 9 slots (`MAX_SLOTS`; uniform tables hold 16).
 - DE kinds `maxaxis` and `custom` (`DeKind`): custom formulas write `dist` (alias of `a7`,
   `lang::STATE_DIST`); `Iterated::custom` / WGSL `Iterated.cd` carry its final value, the
   chain uses it whether escaped or not, and `Program::new` sets the bailout to 1e18 (no escape;
@@ -216,11 +217,14 @@ cargo clippy -j 8 --workspace --all-targets
   order). `Evaluator::orbit` keeps a stack per open group (empty start
   `EMPTY_DISTANCE`; the first member of a group combines as a union); codegen emits
   `outer{depth}` copies, group operation and blend in uniform `grp` (two per entry), the
-  plan is part of the signature. Members of hidden groups are left out. Water stays outside
+  plan is part of the signature. Members of hidden groups are left out. Group placement
+  (`compose::group_center` / `place_group`: members' positions, turns and scales about a
+  pivot) is an edit of the members, not a render feature; the app's gizmo for a group is
+  `gizmos::GROUP + g` with a synthetic transform at the middle. Water stays outside
   groups (last). Tests `a_cut_inside_a_group_cuts_only_its_group`,
   `gpu_matches_cpu_with_nested_boolean_groups`.
-- Object fractals are built with `Program::new_at` (DE combination, interpolation; no 4D
-  rotation, no cuts) and evaluated by `fractal_orbit` like the main fractal. GPU: per object
+- Object fractals are built with `Program::new_at` (DE combination, interpolation, 4D rotation
+  in `Obj.rot4`, per-slot settings; no cuts) and evaluated by `fractal_orbit` like the main fractal. GPU: per object
   `fractal_de_o{j}` with a second chain `o{j}b` (`Uni::object2`; `comb`, `comb2` in `Obj`; both
   chains share the object's eight slot entries).
 - The main fractal's placement (`Fractal::transform`, `Program::main_transform`) applies in
@@ -305,6 +309,11 @@ cargo clippy -j 8 --workspace --all-targets
   along the vertex normal, at most half a cell), `vertex_colors` (`Shader::surface_base`: the
   shading's base color without lighting), writers for PLY/OBJ/STL, `fit_bounds` (coarse search
   over growing boxes). App: `mesh_dialog.rs` (also the voxel mode); CLI: `rmb-cli mesh`.
+- Texture colors (`MeshSettings::texture`, `mesh_texture.rs`): per-triangle atlas, two
+  triangles per square cell (margin 1 texel, diagonal gap 2.5, so bilinear samples stay in their
+  triangle; cells at least 6 texels, `max_triangles`); every texel: clamped barycentric point
+  on its triangle, Newton steps onto the surface, `surface_base`. OBJ: `vt` per corner, `.mtl`
+  with `map_Kd`; PLY: three vertices per triangle with `s`/`t` and `comment TextureFile`.
 - Sparse sampling (`MeshSettings::sparse`, default on): `SparseField` wraps any `Field`; per
   layer of `BLOCK` (16³) blocks the CPU estimate at each block center (`empty_block`: estimate
   × `sparse_trust` > half diagonal grown by one sample + iso + a step) marks empty blocks;
@@ -392,6 +401,12 @@ cargo clippy -j 8 --workspace --all-targets
   over `render::denoise::TileLayout` (tile size and margin in `JobSpec::tiles`); clients
   render the region with all samples (`rmb_gpu::TileRenderer`, `CpuRenderer::set_tile`) and
   send it undenoised; the server's `TiledStill` denoises and pastes (`HdrImage::paste_tile`).
+- Resuming (`resume.rs`): a marker `.rmb-net-job` with `resume::fingerprint` (spec without
+  `job_id`, plus the output path) in the frames folder or `<output>.parts`. Same fingerprint:
+  existing frames, `tile_NNNNN.bin` (own part, `encode_tile`) and `samples.bin`
+  (`StillSum::save`: ranges + mean image; first range at once, then every 15 s) become done
+  units; the missing sample ranges come from `sample_ranges`. Other fingerprint: the old
+  pieces are removed. `finish` drops the marker / parts folder.
 - `client::start_local` runs a client in-process ("this computer too", `--local`).
 
 ## Tiled renders
@@ -404,6 +419,13 @@ cargo clippy -j 8 --workspace --all-targets
   (`uniform_words_never_baked`). With the denoiser, tiles get a `TILE_MARGIN` overlap and are
   denoised one by one; `io::image::save_render_ex(…, denoised = true)` finishes without
   denoising again. `io::image::auto_tile` decides Auto.
+- The tile loop is `rmb_core::render::tiled` (`render` stitches, `save` writes a file) over a
+  `TileSource`: `CpuTiles` (`CpuRenderer::set_tile`), `rmb_gpu::GpuTiles` (`TileRenderer`),
+  and `FrameTiles` for animation frames above `auto_tile` (`FrameRenderer::render_region`
+  with the animation's baked shader; `set_tiles` overrides). `tiled::save` streams PNGs band by
+  band (`io::image::PngRows`, `HdrImage::rows_rgba8/16` with the band's `top` for the
+  vignette) when `tiled::streams` holds: no bloom, streaks, chromatic aberration, flares
+  (`flare::any`) or supersampling; failures and cancels remove the partial file.
 
 ## Image formats
 
@@ -411,7 +433,10 @@ cargo clippy -j 8 --workspace --all-targets
   crate) takes `HdrImage::finish_linear` (denoised, display space decoded, no post). The GPU
   `aux` buffer's w components carry the summed hit distance (`aux_depth * aux_hit`) and hit
   count (`aux_hit`); `read_hdr` / `CpuRenderer::hdr_image` turn them into `HdrImage::depth`
-  and `alpha`.
+  and `alpha`. The emission pass (`Traced::emission`, `aux_emission`, third vec4) is the first
+  hit's `(base * emis + model_emis) * (1 - fog)` plus the halo, multiplied by the same keep
+  factors as the color (water medium, clouds, weather, haze, spray); glows and visible lights
+  stay out. It is not denoised; network tiles carry it (`encode_hdr`, 14 floats per pixel).
 
 ## Glossy reflections
 

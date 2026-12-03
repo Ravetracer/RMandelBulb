@@ -21,6 +21,9 @@ pub struct HdrImage {
     pub albedo: Vec<f32>,
     /// World normal of the first hit (zero for misses).
     pub normal: Vec<f32>,
+    /// Light the first hit's surface and the emissive halos give off (part of `color`; empty
+    /// if unknown).
+    pub emission: Vec<f32>,
     /// Share of the samples that hit a surface (0..1, one value per pixel; empty if unknown).
     pub alpha: Vec<f32>,
     /// Mean distance of the hits from the camera (infinity without hits; empty if unknown).
@@ -73,31 +76,36 @@ impl TileLayout {
 }
 
 impl HdrImage {
-    /// An empty image to paste tiles into (`passes`: with albedo, normal, coverage and depth).
+    /// An empty image to paste tiles into (`passes`: with albedo, normal, emission, coverage and
+    /// depth).
     pub fn blank(width: u32, height: u32, passes: bool) -> HdrImage {
         let n = (width * height) as usize;
         let mut img = HdrImage { width, height, color: vec![0.0; n * 3], ..Default::default() };
         if passes {
             img.albedo = vec![0.0; n * 3];
             img.normal = vec![0.0; n * 3];
+            img.emission = vec![0.0; n * 3];
             img.alpha = vec![0.0; n];
             img.depth = vec![0.0; n];
         }
         img
     }
 
-    /// Copies the own part of tile `t` from its rendered region `part` into this image (the
-    /// passes only when this image has them).
-    pub fn paste_tile(&mut self, part: &HdrImage, t: &TileRect) {
+    /// Copies the own part of tile `t` from its rendered region `part` into this image, whose
+    /// first row is row `top` of the full image (the passes only when this image has them).
+    pub fn paste_tile(&mut self, part: &HdrImage, t: &TileRect, top: u32) {
         let (w, rw) = (self.width, part.width);
         let passes = !self.albedo.is_empty();
         for y in t.y0..t.y1 {
-            let (src, dst) = (((y - t.oy) * rw + (t.x0 - t.ox)) as usize, (y * w + t.x0) as usize);
+            let (src, dst) = (((y - t.oy) * rw + (t.x0 - t.ox)) as usize, ((y - top) * w + t.x0) as usize);
             let len = (t.x1 - t.x0) as usize;
             self.color[dst * 3..(dst + len) * 3].copy_from_slice(&part.color[src * 3..(src + len) * 3]);
             if passes {
                 self.albedo[dst * 3..(dst + len) * 3].copy_from_slice(&part.albedo[src * 3..(src + len) * 3]);
                 self.normal[dst * 3..(dst + len) * 3].copy_from_slice(&part.normal[src * 3..(src + len) * 3]);
+                if part.emission.len() == part.color.len() {
+                    self.emission[dst * 3..(dst + len) * 3].copy_from_slice(&part.emission[src * 3..(src + len) * 3]);
+                }
                 self.alpha[dst..dst + len].copy_from_slice(&part.alpha[src..src + len]);
                 self.depth[dst..dst + len].copy_from_slice(&part.depth[src..src + len]);
             }
@@ -202,7 +210,7 @@ impl HdrImage {
             }
             o
         };
-        HdrImage { width: w, height: h, color: avg3(&self.color), albedo: avg3(&self.albedo), normal: avg3(&self.normal), alpha: avg1(&self.alpha, false), depth: avg1(&self.depth, true), denoised: self.denoised.clone() }
+        HdrImage { width: w, height: h, color: avg3(&self.color), albedo: avg3(&self.albedo), normal: avg3(&self.normal), emission: avg3(&self.emission), alpha: avg1(&self.alpha, false), depth: avg1(&self.depth, true), denoised: self.denoised.clone() }
     }
 
     /// A supersampled render (twice the output size): denoised there as `post` says, then
@@ -216,31 +224,38 @@ impl HdrImage {
 
     /// Post processing into tightly packed 16-bit RGBA.
     pub fn to_rgba16(&self, post: &Post) -> Vec<u16> {
-        let (w, h) = (self.width as usize, self.height as usize);
-        let mut out = vec![0u16; w * h * 4];
-        out.par_chunks_mut(w * 4).enumerate().for_each(|(y, row)| {
-            for x in 0..w {
-                let i = (y * w + x) * 3;
-                let c = [self.color[i] as f64, self.color[i + 1] as f64, self.color[i + 2] as f64].map(|v| if v.is_finite() { v } else { 0.0 });
-                let c = post_process(c, post, (x as f64 + 0.5) / w as f64, (y as f64 + 0.5) / h as f64);
-                let q = |v: f64| (v.clamp(0.0, 1.0) * 65535.0 + 0.5) as u16;
-                row[x * 4..x * 4 + 4].copy_from_slice(&[q(c[0]), q(c[1]), q(c[2]), 65535]);
-            }
-        });
-        out
+        self.rows_rgba16(post, 0, self.height)
     }
 
     /// Post processing into tightly packed RGBA8 (same as the GPU display pass).
     pub fn to_rgba8(&self, post: &Post) -> Vec<u8> {
+        self.rows_rgba8(post, 0, self.height)
+    }
+
+    /// [`to_rgba16`](Self::to_rgba16) of a band of rows: this image is rows `top..` of an
+    /// image `full_height` rows high (the vignette's position).
+    pub fn rows_rgba16(&self, post: &Post, top: u32, full_height: u32) -> Vec<u16> {
+        self.rows_rgba(post, top, full_height, |c| {
+            let q = |v: f64| (v.clamp(0.0, 1.0) * 65535.0 + 0.5) as u16;
+            [q(c[0]), q(c[1]), q(c[2]), 65535]
+        })
+    }
+
+    /// [`to_rgba8`](Self::to_rgba8) of a band of rows, as [`rows_rgba16`](Self::rows_rgba16).
+    pub fn rows_rgba8(&self, post: &Post, top: u32, full_height: u32) -> Vec<u8> {
+        self.rows_rgba(post, top, full_height, |c| [(c[0] * 255.0 + 0.5) as u8, (c[1] * 255.0 + 0.5) as u8, (c[2] * 255.0 + 0.5) as u8, 255])
+    }
+
+    fn rows_rgba<T: Copy + Default + Send>(&self, post: &Post, top: u32, full_height: u32, out_px: impl Fn([f64; 3]) -> [T; 4] + Sync) -> Vec<T> {
         let (w, h) = (self.width as usize, self.height as usize);
-        let mut out = vec![0u8; w * h * 4];
+        let mut out = vec![T::default(); w * h * 4];
         out.par_chunks_mut(w * 4).enumerate().for_each(|(y, row)| {
+            let fy = (y as f64 + top as f64 + 0.5) / full_height as f64;
             for x in 0..w {
                 let i = (y * w + x) * 3;
                 let c = [self.color[i] as f64, self.color[i + 1] as f64, self.color[i + 2] as f64].map(|v| if v.is_finite() { v } else { 0.0 });
-                let c = post_process(c, post, (x as f64 + 0.5) / w as f64, (y as f64 + 0.5) / h as f64);
-                let o = &mut row[x * 4..x * 4 + 4];
-                o.copy_from_slice(&[(c[0] * 255.0 + 0.5) as u8, (c[1] * 255.0 + 0.5) as u8, (c[2] * 255.0 + 0.5) as u8, 255]);
+                let c = post_process(c, post, (x as f64 + 0.5) / w as f64, fy);
+                row[x * 4..x * 4 + 4].copy_from_slice(&out_px(c));
             }
         });
         out
@@ -289,7 +304,7 @@ impl HdrImage {
             for c in self.color.iter_mut() {
                 *c = super::srgb_decode(c.max(0.0) as f64) as f32;
             }
-            for c in self.albedo.iter_mut() {
+            for c in self.albedo.iter_mut().chain(self.emission.iter_mut()) {
                 *c = super::srgb_decode(c.max(0.0) as f64) as f32;
             }
         }

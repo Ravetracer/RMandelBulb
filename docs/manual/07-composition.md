@@ -92,6 +92,12 @@ fractal" possible: without a group, the cut would also go through the fractal.
   and **In group**, which nests it in another group (up to four levels).
 - **Remove group** deletes the group; its members and nested groups move to the group around
   it.
+- **Middle X, Y, Z** show the middle of the group's members (the mean of their positions);
+  dragging one moves the whole group, members of nested groups included.
+- A selected group has handles in the view like an object (see "Placement and gizmos"
+  below), at its middle: **Move** shifts all members, **Rotate** turns them around the middle
+  (positions and the members' own turns), **Scale** (center handle only) scales their
+  distances to the middle and their sizes. The members keep their arrangement.
 
 !!! tip
     For a carved object: put the object and the cutting shape (set to **Cut away**) into one
@@ -521,9 +527,9 @@ And for the whole section:
 ## Fractal objects
 
 A fractal object has the same hybrid chain, formula parameters, **Iteration** settings and
-**Two chains** (DE combination and interpolation) as the main fractal (chapter 5). It does not
-have the slot settings, **Inside**, the 4D rotation, **Min iterations** or the **C factor**. The
-formula editor works on the selected slot of the fractal you are editing.
+**Two chains** (DE combination and interpolation) as the main fractal (chapter 5), including
+the slot settings, the 4D rotation, **Min iterations** and the **C factor**. Only **Inside**
+and deep zooms (double precision) belong to the main fractal. The formula editor works on the selected slot of the fractal you are editing.
 
 ## Materials
 
