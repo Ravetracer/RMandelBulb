@@ -12,6 +12,8 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-03
+
 - Formula language: functions (`fn`), vectors (`vec2` to `vec4`, `xyz`, parts like `v.zyx`,
   `dot`, `length`, `normalize`, `cross`, element-wise arithmetic) and `enum("A", "B")`
   parameters, shown as a list in the scene panel. They expand to plain code, so formulas run
