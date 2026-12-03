@@ -1940,6 +1940,9 @@ impl<'a> Shader<'a> {
             let mut weight = [1.0; 3];
             let mut surf = first.surface;
             let mut inside = false;
+            // Wavelength (nm) the path follows after refracting through glass with
+            // dispersion (0: all of them).
+            let mut lambda = 0.0;
             for b in 0..max_b {
                 let Some(s) = surf else { break };
                 let vis = (1.0 - s.fog).clamp(0.0, 1.0);
@@ -1953,7 +1956,7 @@ impl<'a> Shader<'a> {
                         None => path_specular_share(amount, s.spec, s.trans, glass),
                     };
                     if ps > 0.0 && rng.next_f64() < ps {
-                        let (dir, f, refract) = if s.medium { self.water_bounce(&s, in_water, &mut rng) } else { self.bounce(&s, inside, &mut rng) };
+                        let (dir, f, refract) = if s.medium { self.water_bounce(&s, in_water, &mut rng) } else { self.bounce(&s, inside, &mut lambda, &mut rng) };
                         for (w, fk) in weight.iter_mut().zip(f) {
                             *w *= fk * amount / ps * vis;
                         }
@@ -1967,7 +1970,7 @@ impl<'a> Shader<'a> {
                         (cosine_dir(s.n, u1, u2), false, true)
                     }
                 } else {
-                    let (dir, f, refract) = if s.medium { self.water_bounce(&s, in_water, &mut rng) } else { self.bounce(&s, inside, &mut rng) };
+                    let (dir, f, refract) = if s.medium { self.water_bounce(&s, in_water, &mut rng) } else { self.bounce(&s, inside, &mut lambda, &mut rng) };
                     for (w, fk) in weight.iter_mut().zip(f) {
                         *w *= fk * amount * vis;
                     }
@@ -2042,8 +2045,10 @@ impl<'a> Shader<'a> {
 
     /// Direction of the path after surface `s` (`inside`: the ray travels inside glass), the
     /// factor of the path weight and whether the ray was refracted. Mirrors CalcSR.CalcRay:
-    /// Fresnel reflectance and total internal reflection.
-    fn bounce(&self, s: &Surface, inside: bool, rng: &mut Rng) -> (V3, [f64; 3], bool) {
+    /// Fresnel reflectance and total internal reflection. Glass with dispersion: a path that
+    /// has no wavelength yet (`lambda` 0) draws one; when it refracts, it keeps it and is
+    /// weighted by its RGB response (else it is dropped again).
+    fn bounce(&self, s: &Surface, inside: bool, lambda: &mut f64, rng: &mut Rng) -> (V3, [f64; 3], bool) {
         let m = &self.scene.material;
         // Rough surfaces: reflect and refract on a random micro facet (GGX); facets facing away
         // from the ray fall back to the surface normal.
@@ -2065,7 +2070,17 @@ impl<'a> Shader<'a> {
         if !m.transmission || a <= 0.0 {
             return (reflect, s.spec, false);
         }
-        let eta = if inside { m.refraction_index } else { 1.0 / m.refraction_index };
+        let b = crate::spectrum::cauchy_b(m.dispersion);
+        let mut picked = 0.0;
+        let ior = if b > 0.0 {
+            if *lambda <= 0.0 {
+                picked = crate::spectrum::wavelength(rng.next_f64());
+            }
+            crate::spectrum::ior_at(m.refraction_index, b, lambda.max(picked))
+        } else {
+            m.refraction_index
+        };
+        let eta = if inside { ior } else { 1.0 / ior };
         let ci = -s.dir.dot(s.n);
         let k = 1.0 - eta * eta * (1.0 - ci * ci);
         let smax = s.spec[0].max(s.spec[1]).max(s.spec[2]);
@@ -2086,7 +2101,14 @@ impl<'a> Shader<'a> {
             return (reflect, [0.0; 3], false);
         }
         let p = wt / (wt + lr);
-        if rng.next_f64() < p { (t, [wt / p; 3], true) } else { (reflect, wr.map(|v| v / (1.0 - p)), false) }
+        if rng.next_f64() >= p {
+            return (reflect, wr.map(|v| v / (1.0 - p)), false);
+        }
+        if picked > 0.0 {
+            *lambda = picked;
+            return (t, crate::spectrum::spectral_rgb(picked).map(|v| v * wt / p), true);
+        }
+        (t, [wt / p; 3], true)
     }
 
     /// Direction after the surface of the water medium `s` (`in_water`: the ray comes from

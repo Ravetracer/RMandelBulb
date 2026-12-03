@@ -830,6 +830,7 @@ fn mapping(ui: &mut Ui, m: &mut rmb_core::scene::Material, d: &rmb_core::scene::
             widgets::checkbox(ui, "Glass", "Light passes through the surfaces by the transparency of each gradient color (set next to the colors), refracted and absorbed inside", &mut m.transmission);
             if m.transmission {
                 widgets::slider(ui, "Refraction index", "How much rays bend entering the glass (1 = not at all, water 1.33, glass 1.5, diamond 2.4)", &mut m.refraction_index, 1.0..=3.0, d.refraction_index);
+                widgets::slider_log(ui, "Dispersion", "Splits white light into rainbow colors: how much more blue light bends than red (n_F - n_C; 0 = off, crown glass 0.008, diamond 0.044, larger values for a stronger effect). Adds color noise that needs more samples", &mut m.dispersion, 0.0..=0.5, d.dispersion);
                 widgets::slider_log(ui, "Absorption", "How much light the glass absorbs per world unit; tints with the surface color where the ray entered", &mut m.absorption, 0.0..=1000.0, d.absorption);
                 widgets::slider_log(ui, "Scattering", "Light scattered inside the glass, in the surface color", &mut m.scattering, 0.0..=1000.0, d.scattering);
                 widgets::checkbox(ui, "Light through glass", "Shadows of glass let light through, tinted by the surface color and the absorption along the way (straight through: no caustics; costs a little more per shadow ray)", &mut m.glass_shadows);

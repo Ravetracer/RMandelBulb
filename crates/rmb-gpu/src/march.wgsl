@@ -56,6 +56,7 @@ struct U {
     cmap2: vec4<f32>,      // luminance only, average color
     cmap_rot: array<vec4<f32>, 3>, // rotation of the normal mode (rows)
     glass: vec4<f32>,      // transmission on, refraction index, absorption, scattering
+    glass2: vec4<f32>,     // Cauchy coefficient of the dispersion (0 = none)
     bg2: vec4<f32>,        // background image brightness, screen coordinates, ambient from it, fog added
     emis: vec4<f32>,       // emissive colors: light, reach, glow, glow size (0 when nothing emits)
     emis2: vec4<f32>,      // emissive colors: rays for their light; steam strength (0 when nothing emits), size, grain
@@ -6083,6 +6084,7 @@ fn sample_pixel(px: u32, py: u32, sample: u32, k: u32) -> vec3<f32> {
     }
     let fov = 2.0 * atan(u.cam_pos.w);
     var inside = false;
+    var lambda = 0.0;     // wavelength after glass with dispersion (Shader::sample_eye)
     // The camera under the water: the ray starts in the medium; the point of the camera's
     // front glass this pixel looks through decides (mirrors Shader::sample_eye).
     var in_water = false;
@@ -6230,7 +6232,8 @@ fn sample_pixel(px: u32, py: u32, sample: u32, k: u32) -> vec3<f32> {
                 if (MEDIUM && tr.medium) {
                     bn = water_bounce(tr, in_water);
                 } else {
-                    bn = bounce(tr, inside);
+                    bn = bounce(tr, inside, lambda);
+                    lambda = bn.lambda;
                 }
                 weight *= bn.f * amt / ps * vis;
             } else {
@@ -6253,7 +6256,8 @@ fn sample_pixel(px: u32, py: u32, sample: u32, k: u32) -> vec3<f32> {
             if (MEDIUM && tr.medium) {
                 bn = water_bounce(tr, in_water);
             } else {
-                bn = bounce(tr, inside);
+                bn = bounce(tr, inside, lambda);
+                lambda = bn.lambda;
             }
             weight *= bn.f * amt * vis;
         }
@@ -6387,6 +6391,33 @@ struct Bounce {
     dir: vec3<f32>,
     f: vec3<f32>,
     refract: bool,
+    lambda: f32,           // wavelength the path follows from here on (0: all)
+}
+
+// Mirrors spectrum::spectral_rgb: linear sRGB response of a wavelength (nm), mean white.
+fn spectral_lobe(x: f32, m: f32, s1: f32, s2: f32) -> f32 {
+    var s = s2;
+    if (x < m) {
+        s = s1;
+    }
+    let t = (x - m) / s;
+    return exp(-0.5 * t * t);
+}
+
+fn spectral_rgb(l: f32) -> vec3<f32> {
+    let x = 1.056 * spectral_lobe(l, 599.8, 37.9, 31.0) + 0.362 * spectral_lobe(l, 442.0, 16.0, 26.7) - 0.065 * spectral_lobe(l, 501.1, 20.4, 26.2);
+    let y = 0.821 * spectral_lobe(l, 568.8, 46.9, 40.5) + 0.286 * spectral_lobe(l, 530.9, 16.3, 31.1);
+    let z = 1.217 * spectral_lobe(l, 437.0, 11.8, 36.0) + 0.681 * spectral_lobe(l, 459.0, 26.0, 13.8);
+    let r = 3.2406 * x - 1.5372 * y - 0.4986 * z;
+    let g = -0.9689 * x + 1.8758 * y + 0.0415 * z;
+    let b = 0.0557 * x - 0.2040 * y + 1.0570 * z;
+    return max(vec3<f32>(r, g, b), vec3<f32>(0.0)) * vec3<f32>(1.929846, 2.946889, 3.110814);
+}
+
+// Mirrors spectrum::ior_at: refraction index at a wavelength (nm).
+fn dispersion_ior(l: f32) -> f32 {
+    let m = l * 1.0e-3;
+    return max(u.glass.y + u.glass2.x * (1.0 / (m * m) - 2.896253), 1.0);
 }
 
 // Mirrors Shader::bounce: direction after surface `s`, path weight factor, refracted or not.
@@ -6405,8 +6436,9 @@ fn ggx_normal(n: vec3<f32>, alpha: f32, u1: f32, u2: f32) -> vec3<f32> {
     return normalize(t * (st * cos(phi)) + b * (st * sin(phi)) + n * ct);
 }
 
-fn bounce(s_in: Traced, inside: bool) -> Bounce {
+fn bounce(s_in: Traced, inside: bool, lambda: f32) -> Bounce {
     var r: Bounce;
+    r.lambda = lambda;
     var s = s_in;
     // Rough surfaces: a random micro facet (mirrors Shader::bounce).
     if (u.gloss.x > 0.0) {
@@ -6427,9 +6459,18 @@ fn bounce(s_in: Traced, inside: bool) -> Bounce {
     if (u.glass.x < 0.5 || a <= 0.0) {
         return r;
     }
-    var eta = 1.0 / u.glass.y;
+    // Dispersion: a path without a wavelength draws one and keeps it only when it refracts.
+    var ior = u.glass.y;
+    var picked = 0.0;
+    if (u.glass2.x > 0.0) {
+        if (lambda <= 0.0) {
+            picked = 380.0 + rnd() * 340.0;
+        }
+        ior = dispersion_ior(max(lambda, picked));
+    }
+    var eta = 1.0 / ior;
     if (inside) {
-        eta = u.glass.y;
+        eta = ior;
     }
     var ci = -dot(s.dir, s.n);
     let k = 1.0 - eta * eta * (1.0 - ci * ci);
@@ -6460,6 +6501,10 @@ fn bounce(s_in: Traced, inside: bool) -> Bounce {
         r.dir = t;
         r.f = vec3<f32>(wt / p);
         r.refract = true;
+        if (picked > 0.0) {
+            r.lambda = picked;
+            r.f *= spectral_rgb(picked);
+        }
     } else {
         r.f = wr / (1.0 - p);
     }

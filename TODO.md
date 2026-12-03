@@ -7,7 +7,7 @@ plants make frames very slow: every item here needs a cost that stays near zero 
 off (compile switches, as for clouds and water) and should be measured with the bench
 example before and after. Real-time features (live input, VR preview) are out of scope.
 
-- [ ] Glass with rainbow dispersion: the index of refraction varies with the wavelength
+- [x] Glass with rainbow dispersion: the index of refraction varies with the wavelength
       (Cauchy or Abbe number per material); a glass path picks one wavelength per sample
       (hero wavelength, or three for RGB), refracts with its index and weights the result by
       the wavelength's RGB response, so prisms and glass fractals split white light into

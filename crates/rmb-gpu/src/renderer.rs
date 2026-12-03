@@ -120,6 +120,7 @@ struct Uniforms {
     cmap2: [f32; 4],
     cmap_rot: [[f32; 4]; 3],
     glass: [f32; 4],
+    glass2: [f32; 4],
     bg2: [f32; 4],
     emis: [f32; 4],
     emis2: [f32; 4],
@@ -954,6 +955,7 @@ fn uniforms(scene: &Scene, prog: &Program, w: u32, h: u32, fast: bool, tile: Opt
             [0, 1, 2].map(|i| [r[i][0] as f32, r[i][1] as f32, r[i][2] as f32, 0.0])
         },
         glass: [if m.transmission && m.reflection > 0.0 { 1.0 } else { 0.0 }, m.refraction_index as f32, m.absorption as f32, m.scattering as f32],
+        glass2: [rmb_core::spectrum::cauchy_b(m.dispersion) as f32, 0.0, 0.0, 0.0],
         emis: {
             let any = emissive_any(scene, prog);
             let on = |v: f64| if any { v.max(0.0) as f32 } else { 0.0 };

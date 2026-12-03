@@ -12,6 +12,9 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- Glass with dispersion: a new **Dispersion** setting splits white light into rainbow colors.
+  Each refracted path follows one wavelength and bends by that wavelength's refraction index.
+
 ## [1.11.0] - 2026-12-03
 
 - Formula language: functions (`fn`), vectors (`vec2` to `vec4`, `xyz`, parts like `v.zyx`,

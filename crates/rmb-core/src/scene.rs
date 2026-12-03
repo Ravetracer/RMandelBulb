@@ -1220,6 +1220,10 @@ pub struct Material {
     pub transmission: bool,
     /// Index of refraction of the glass (1 = no bending).
     pub refraction_index: f64,
+    /// Dispersion of the glass as n_F − n_C, the difference of the refraction index between
+    /// blue and red light (0 = none; crown glass 0.008, diamond 0.044): refracted paths follow
+    /// one wavelength each, so white light splits into rainbow colors.
+    pub dispersion: f64,
     /// Absorption per world unit inside the glass; tints with the surface color where the ray
     /// entered.
     pub absorption: f64,
@@ -1292,6 +1296,7 @@ impl Default for Material {
             gloss: 0.0,
             transmission: false,
             refraction_index: 1.5,
+            dispersion: 0.0,
             absorption: 1.0,
             scattering: 0.0,
             glass_shadows: false,

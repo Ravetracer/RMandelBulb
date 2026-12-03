@@ -572,6 +572,32 @@ fn gpu_matches_cpu_with_glass() {
 }
 
 #[test]
+fn gpu_matches_cpu_with_dispersion() {
+    // Glass with dispersion: refracted paths follow one wavelength (one more random number
+    // at the first refraction) and take its color.
+    let mut scene = Scene::default();
+    scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
+    for s in &mut scene.material.gradient {
+        s.transparency = 1.0;
+    }
+    scene.material.reflection = 1.0;
+    scene.material.reflection_bounces = 4;
+    scene.material.transmission = true;
+    scene.material.refraction_index = 1.5;
+    scene.material.dispersion = 0.3;
+    let cpu = |s: &Scene| {
+        let mut r = rmb_core::render::cpu::CpuRenderer::new(s.clone(), 48, 32);
+        r.render_pass();
+        r.rgba8()
+    };
+    let mut plain = scene.clone();
+    plain.material.dispersion = 0.0;
+    let changed = cpu(&scene).iter().zip(cpu(&plain)).filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8).count();
+    assert!(changed > 100, "dispersion changes only {changed} channels");
+    parity(scene);
+}
+
+#[test]
 fn gpu_matches_cpu_with_light_through_glass() {
     // Shadows of a glass bulb on a plane, tinted by the glass color and its absorption.
     let mut scene = Scene::default();

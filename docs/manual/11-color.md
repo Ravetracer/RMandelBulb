@@ -142,11 +142,14 @@ With **Reflection** above 0 more settings appear:
 | **Gloss** | Blurs reflections and refractions like brushed metal or frosted glass (0 = mirror sharp). Needs more samples. |
 | **Glass** | Light passes through the surfaces by the transparency of each gradient color, refracted and absorbed inside. |
 | **Refraction index** | *Glass.* 1 = no bending, water 1.33, glass 1.5, diamond 2.4. |
+| **Dispersion** | *Glass.* Splits white light into rainbow colors: how much more blue light bends than red (n_F − n_C; 0 = off, crown glass 0.008, diamond 0.044; larger values exaggerate it). Each refracted path follows one wavelength, so the colors appear as noise that clears with more samples. Shows best on clear glass in front of a background with contrast. |
 | **Absorption** | *Glass.* Light absorbed per world unit, tinted with the surface color where the ray entered. |
 | **Scattering** | *Glass.* Light scattered inside the glass, in the surface color. |
 | **Light through glass** | *Glass.* Shadows of glass let light through: by the transparency of the gradient color, tinted by the surface color and the absorption along the way. The light goes straight through (no caustics). Off by default; costs a little more per shadow ray. |
 
 ![Light through glass: off (left) and on (right)](images/glass-shadows.jpg)
+
+![Clear glass without dispersion (left) and with dispersion 0.15 (right)](images/glass-dispersion.jpg)
 
 ![The "Glass bulb" preset](images/preset-glass-bulb.jpg)
 

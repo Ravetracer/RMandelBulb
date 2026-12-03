@@ -824,6 +824,16 @@ cargo clippy -j 8 --workspace --all-targets
   m3p: lights with Loption & 3 = 2 (docs/mb3d-notes.md). Test
   `gpu_matches_cpu_with_light_maps`.
 
+## Glass with dispersion
+
+- `Material::dispersion` (n_F − n_C; `spectrum::cauchy_b` → Cauchy index per wavelength,
+  `ior_at`; GPU uniform `glass2.x`, `dispersion_ior`). `bounce` (cpu.rs, march.wgsl) draws a
+  wavelength (380-720 nm, one random number before the Fresnel pick) when the path has none
+  and the glass disperses; on refraction the path keeps it (`lambda` in the bounce loop,
+  `Bounce.lambda` on the GPU) and its weight takes `spectrum::spectral_rgb` (CIE fit in linear
+  sRGB, clipped, mean white over the range: `SPECTRAL_NORM`); a reflection drops it. No draw
+  when the dispersion is 0. Test `gpu_matches_cpu_with_dispersion`.
+
 ## Light through glass
 
 - `Material::glass_shadows` (`Program::glass_shadows`, GPU switch `GLASS_SHADOW`):

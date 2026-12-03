@@ -29,6 +29,7 @@ pub mod math;
 pub mod render;
 pub mod scene;
 pub mod sky;
+pub mod spectrum;
 pub mod clouds;
 pub mod storm;
 pub mod sky_env;
