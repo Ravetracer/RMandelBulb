@@ -12,6 +12,10 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- Formula language: functions (`fn`), vectors (`vec2` to `vec4`, `xyz`, parts like `v.zyx`,
+  `dot`, `length`, `normalize`, `cross`, element-wise arithmetic) and `enum("A", "B")`
+  parameters, shown as a list in the scene panel. They expand to plain code, so formulas run
+  as fast as hand-written ones.
 - Fractal objects have the 4D rotation, the slot settings (iteration range, weight, add C,
   escape test), **Min iterations** and the **C factor** of the main fractal.
 - Boolean groups can be placed as a whole: **Middle X, Y, Z** in the group's settings and

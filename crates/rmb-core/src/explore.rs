@@ -298,7 +298,7 @@ pub fn mutate(base: &Scene, what: Mutation, strength: f64, seed: u64) -> Scene {
             for slot in &mut s.fractal.slots {
                 let Some(f) = crate::formula::find(&slot.formula) else { continue };
                 for p in &f.def.params {
-                    if matches!(p.kind, crate::formula::ParamKind::Bool | crate::formula::ParamKind::Int) || rnd.chance(0.4) {
+                    if matches!(p.kind, crate::formula::ParamKind::Bool | crate::formula::ParamKind::Int | crate::formula::ParamKind::Enum) || rnd.chance(0.4) {
                         continue;
                     }
                     let v = slot.value(p);

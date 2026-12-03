@@ -165,7 +165,8 @@
   - [x] Nested boolean groups (Mandelbulber's object tree; `Scene::groups`)
   - [x] Per-slot settings and 4D rotation for object fractals (`objs` fields `rot4`, `x*`,
         `cfac`), group placement (group gizmo, Middle X/Y/Z; `compose::place_group`)
-  - [ ] Possible later: language helpers (functions, vectors, enum parameters)
+  - [x] Language helpers: functions, vectors, enum parameters (expanded by the parser in
+        `lang.rs`, so CPU closures, JIT and WGSL are unchanged)
 - [x] Explore lane: own presets (thumbnails), random batches, mutations (like RWildFire)
   - [x] Quality filter (`explore::thumb_quality`: brightness change between half and all
         samples, relative to the contrast; above 0.22 the scene is made again, up to four

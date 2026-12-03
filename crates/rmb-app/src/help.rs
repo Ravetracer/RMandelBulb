@@ -71,7 +71,8 @@ formula "My bulb" {
     de log                       // log (bulbs), linear (boxes, IFS) or numeric
     alias "MB3D name" (p1, p2)   // import name and option order
     param power "Power" = 8 [2, 16]
-    param flip "Flip" = 0 bool    // kinds: int, bool, angle (degrees)
+    param flip "Flip" = 0 bool    // kinds: int, bool, angle (degrees), enum("A", "B")
+    fn sq(v: vec3) = dot(v, v)    // functions: numbers and vectors (vec2..vec4)
     init {                        // runs once per render (CPU)
         let half = power * 0.5    // top-level lets become constants
     }
@@ -86,6 +87,8 @@ formula "My bulb" {
 
 State: x y z w (point), cx cy cz cw (pixel position or Julia constant), dr (derivative for the distance estimate), i (iteration, read only).
 Functions: abs sqrt rsqrt sin cos tan asin acos atan atan2 exp log pow floor ceil fract round min max clamp sign sinh cosh tanh mix step smoothstep sqr sel(cond, a, b). Constants: pi, tau.
+Vectors: vec2(a, b), vec3, vec4; xyz, xyzw, cxyz, cxyzw, pxyz (state); parts v.x, v.zyx; dot length normalize cross; the functions above work part by part.
+Enum parameters compare by name: if shape == "Ball" { … }.
 Every formula compiles for the GPU (WGSL) and the CPU, so both renderers compute the same."#;
 
 impl Help {

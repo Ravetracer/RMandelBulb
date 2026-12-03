@@ -33,6 +33,14 @@
 //! `setcount(slot, count)` (in `iter`) sets the iteration count of hybrid slot `slot` (1-based,
 //! rounded; numbers outside the hybrid are ignored) for the rest of the point's orbit
 //! (Mandelbulb3D's `_Cond*` formulas); the new count applies the next time the slot is entered.
+//!
+//! Helpers that the parser writes out into the scalar statements above (the compilers never
+//! see them): functions (`fn name(a, v: vec3) = value` or `{ …; return value }`, expanded at
+//! every call with their arguments copied into new locals), vectors of 2 to 4 numbers
+//! (`vec3(…)`, the state vectors `xyz` …, parts `v.zyx`, element-wise arithmetic and
+//! functions, `dot` `length` `normalize` `cross`; a vector variable is one local per part) and
+//! `enum("A", "B")` parameters (`mode == "B"` compares with the option's number). Values used
+//! more than once by the expansion go into new locals first (`Scope::pre`).
 
 use std::fmt;
 
@@ -86,9 +94,9 @@ enum Tok {
     Eof,
 }
 
-const SYMBOLS: [&str; 27] = [
+const SYMBOLS: [&str; 29] = [
     "+=", "-=", "*=", "/=", "==", "!=", "<=", ">=", "&&", "||", "..", "+", "-", "*", "/", "%", "<", ">", "=", "!", "(", ")", "{", "}", "[",
-    "]", ",",
+    "]", ",", ".", ":",
 ];
 
 fn lex(src: &str) -> Res<Vec<(Tok, usize)>> {
@@ -328,6 +336,8 @@ pub enum ParamKind {
     Bool,
     /// Degrees in the UI and in the value.
     Angle,
+    /// One of named options (`ParamDef::options`); the value is the option's number from 0.
+    Enum,
 }
 
 /// Another name of a formula. `params` maps the other program's option order to parameter
@@ -346,6 +356,8 @@ pub struct ParamDef {
     pub min: f64,
     pub max: f64,
     pub kind: ParamKind,
+    /// The option names of an `enum` parameter.
+    pub options: Vec<String>,
 }
 
 /// A parsed and resolved formula.
@@ -405,47 +417,112 @@ impl FormulaDef {
 
 // ---------------------------------------------------------------- parser
 
+/// A function of the formula (`fn name(a, v: vec3) { …; return value }` or `fn name(a) =
+/// value`), expanded at every call: the backends only ever see scalar statements.
+#[derive(Clone, Debug)]
+struct FnDef {
+    name: String,
+    /// Parameter names and sizes (0: number, 2–4: vector).
+    params: Vec<(String, usize)>,
+    /// Token position of the body (`{` or the expression after `=`).
+    body: usize,
+    expr_form: bool,
+}
+
+/// Vector functions of the language (besides the element-wise use of the scalar ones).
+const VECTOR_FUNCS: [&str; 7] = ["vec2", "vec3", "vec4", "dot", "length", "cross", "normalize"];
+
+/// Calls nested deeper than this are taken as recursion.
+const MAX_CALL_DEPTH: usize = 32;
+
 struct Parser {
     toks: Vec<(Tok, usize)>,
     pos: usize,
+    /// Functions of the formula being parsed.
+    funcs: Vec<FnDef>,
+    /// Functions being expanded (recursion check).
+    calls: Vec<String>,
+}
+
+/// What a name stands for.
+#[derive(Clone, Debug)]
+enum Bound {
+    Scalar(VarRef),
+    /// Vector: its components.
+    Vector(Vec<VarRef>),
+}
+
+/// A parsed value: a number or condition, or a vector (2 to 4 numbers).
+enum Val {
+    S(Expr),
+    V(Vec<Expr>),
 }
 
 /// Name resolution scope while parsing a block.
 struct Scope<'a> {
     params: &'a [ParamDef],
     derived: Vec<String>,
-    /// Stack of block scopes: (name, local index).
-    frames: Vec<Vec<(String, usize)>>,
+    /// Stack of block scopes: name and what it stands for.
+    frames: Vec<Vec<(String, Bound)>>,
     local_names: Vec<String>,
     /// In `init`: top-level `let`s define constants.
     init: bool,
     /// Nesting depth of loops (`break` / `continue` are allowed inside).
     loops: usize,
+    /// Statements that must run before the statement being parsed (function bodies, values
+    /// used more than once by vector operations).
+    pre: Vec<Stmt>,
+    /// First frame name lookup sees (a function body sees only its own frames).
+    base: usize,
+    /// In a function body: the state variables are not visible.
+    in_fn: bool,
 }
 
-impl Scope<'_> {
-    fn lookup(&self, name: &str) -> Option<VarRef> {
-        for f in self.frames.iter().rev() {
-            if let Some((_, i)) = f.iter().rev().find(|(n, _)| n == name) {
-                return Some(VarRef::Local(*i));
+/// State registers as vectors.
+const STATE_VECTORS: [(&str, usize, usize); 5] = [("xyz", 0, 3), ("xyzw", 0, 4), ("cxyz", 4, 3), ("cxyzw", 4, 4), ("pxyz", STATE_PX, 3)];
+
+const COMPONENTS: [&str; 4] = ["x", "y", "z", "w"];
+
+impl<'a> Scope<'a> {
+    fn new(params: &'a [ParamDef], derived: Vec<String>, init: bool) -> Self {
+        Scope { params, derived, frames: vec![Vec::new()], local_names: Vec::new(), init, loops: 0, pre: Vec::new(), base: 0, in_fn: false }
+    }
+
+    fn resolve(&self, name: &str) -> Option<Bound> {
+        for f in self.frames[self.base..].iter().rev() {
+            if let Some((_, b)) = f.iter().rev().find(|(n, _)| n == name) {
+                return Some(b.clone());
             }
         }
+        let np = self.params.len();
         if let Some(i) = self.derived.iter().position(|n| n == name) {
-            return Some(VarRef::Param(self.params.len() + i));
+            return Some(Bound::Scalar(VarRef::Param(np + i)));
+        }
+        // Vector constants of `init` (components named `v.x`, `v.y`, …).
+        let comps: Vec<VarRef> =
+            COMPONENTS.iter().map_while(|c| self.derived.iter().rposition(|n| *n == format!("{name}.{c}")).map(|i| VarRef::Param(np + i))).collect();
+        if comps.len() >= 2 {
+            return Some(Bound::Vector(comps));
         }
         if let Some(i) = self.params.iter().position(|p| p.ident == name) {
-            return Some(VarRef::Param(i));
+            return Some(Bound::Scalar(VarRef::Param(i)));
         }
-        if !self.init
-            && let Some(i) = STATE_NAMES.iter().position(|n| *n == name)
-        {
-            return Some(VarRef::State(i));
+        if self.init || self.in_fn {
+            return None;
+        }
+        if let Some(i) = STATE_NAMES.iter().position(|n| *n == name) {
+            return Some(Bound::Scalar(VarRef::State(i)));
+        }
+        if let Some((_, first, n)) = STATE_VECTORS.iter().find(|(v, ..)| *v == name) {
+            return Some(Bound::Vector((*first..first + n).map(VarRef::State).collect()));
         }
         // The estimate of `de custom` formulas.
-        if !self.init && name == "dist" {
-            return Some(VarRef::State(STATE_DIST));
-        }
-        None
+        (name == "dist").then_some(Bound::Scalar(VarRef::State(STATE_DIST)))
+    }
+
+    fn local(&mut self, name: &str) -> VarRef {
+        self.local_names.push(name.to_string());
+        VarRef::Local(self.local_names.len() - 1)
     }
 
     fn declare(&mut self, name: &str) -> VarRef {
@@ -453,16 +530,66 @@ impl Scope<'_> {
             self.derived.push(name.to_string());
             return VarRef::Param(self.params.len() + self.derived.len() - 1);
         }
-        let i = self.local_names.len();
-        self.local_names.push(name.to_string());
-        self.frames.last_mut().expect("scope frame").push((name.to_string(), i));
-        VarRef::Local(i)
+        let v = self.local(name);
+        self.frames.last_mut().expect("scope frame").push((name.to_string(), Bound::Scalar(v)));
+        v
+    }
+
+    fn declare_vector(&mut self, name: &str, n: usize) -> Vec<VarRef> {
+        if self.init && self.frames.len() == 1 {
+            return COMPONENTS[..n]
+                .iter()
+                .map(|c| {
+                    self.derived.push(format!("{name}.{c}"));
+                    VarRef::Param(self.params.len() + self.derived.len() - 1)
+                })
+                .collect();
+        }
+        let comps: Vec<VarRef> = COMPONENTS[..n].iter().map(|c| self.local(&format!("{name}_{c}"))).collect();
+        self.frames.last_mut().expect("scope frame").push((name.to_string(), Bound::Vector(comps.clone())));
+        comps
+    }
+
+    /// `e` as an expression that may be used several times: a number or variable as it is,
+    /// anything else through a new local computed before the statement.
+    fn share(&mut self, e: Expr) -> Expr {
+        if matches!(e, Expr::Num(_) | Expr::Var(_)) {
+            return e;
+        }
+        let t = self.local("t");
+        self.pre.push(Stmt::Let(t, e));
+        Expr::Var(t)
     }
 }
 
+/// True if `e` reads `v`.
+fn reads(e: &Expr, v: VarRef) -> bool {
+    match e {
+        Expr::Num(_) => false,
+        Expr::Var(r) => *r == v,
+        Expr::Neg(a) | Expr::Not(a) => reads(a, v),
+        Expr::Bin(_, a, b) => reads(a, v) || reads(b, v),
+        Expr::Call(_, args) => args.iter().any(|a| reads(a, v)),
+    }
+}
+
+/// The components a swizzle like `xy` or `zyx` picks out of a vector of `n` (at most 4).
+fn swizzle(sw: &str, n: usize) -> Option<Vec<usize>> {
+    let picks: Vec<usize> = sw.chars().map(|c| COMPONENTS.iter().position(|k| k.starts_with(c)).filter(|&i| i < n)).collect::<Option<_>>()?;
+    (1..=4).contains(&picks.len()).then_some(picks)
+}
+
 impl Parser {
+    fn new(toks: Vec<(Tok, usize)>) -> Parser {
+        Parser { toks, pos: 0, funcs: Vec::new(), calls: Vec::new() }
+    }
+
     fn peek(&self) -> &Tok {
         &self.toks[self.pos].0
+    }
+
+    fn peek_ident(&self, word: &str) -> bool {
+        matches!(self.peek(), Tok::Ident(s) if s == word)
     }
 
     fn line(&self) -> usize {
@@ -517,6 +644,17 @@ impl Parser {
         }
     }
 
+    /// A type after `:`: `float` (0) or `vec2` … `vec4`.
+    fn type_size(&mut self) -> Res<usize> {
+        match self.ident()?.as_str() {
+            "float" => Ok(0),
+            "vec2" => Ok(2),
+            "vec3" => Ok(3),
+            "vec4" => Ok(4),
+            t => self.err(format!("unknown type '{t}' (float, vec2, vec3, vec4)")),
+        }
+    }
+
     fn formula(&mut self) -> Res<FormulaDef> {
         let kw = self.ident()?;
         if kw != "formula" {
@@ -524,6 +662,7 @@ impl Parser {
         }
         let name = self.string()?;
         self.expect("{")?;
+        self.funcs.clear();
         let mut f = FormulaDef {
             name,
             category: "Other".into(),
@@ -601,10 +740,26 @@ impl Parser {
                         Tok::Ident(k) if k == "int" => ParamKind::Int,
                         Tok::Ident(k) if k == "bool" => ParamKind::Bool,
                         Tok::Ident(k) if k == "angle" => ParamKind::Angle,
+                        Tok::Ident(k) if k == "enum" => ParamKind::Enum,
                         _ => ParamKind::Float,
                     };
                     if kind != ParamKind::Float {
                         self.pos += 1;
+                    }
+                    let mut options = Vec::new();
+                    if kind == ParamKind::Enum {
+                        self.expect("(")?;
+                        loop {
+                            options.push(self.string()?);
+                            if self.eat(")") {
+                                break;
+                            }
+                            self.expect(",")?;
+                        }
+                        (min, max) = (0.0, (options.len() - 1) as f64);
+                        if default.fract() != 0.0 || !(min..=max).contains(&default) {
+                            return self.err(format!("the default of '{ident}' must be the number of an option (0 to {max})"));
+                        }
                     }
                     if kind == ParamKind::Bool {
                         (min, max) = (0.0, 1.0);
@@ -615,17 +770,18 @@ impl Parser {
                     if f.params.iter().any(|p| p.ident == ident) || STATE_NAMES.contains(&ident.as_str()) {
                         return self.err(format!("parameter '{ident}' is defined twice or shadows a state variable"));
                     }
-                    f.params.push(ParamDef { ident, label, default, min, max, kind });
+                    f.params.push(ParamDef { ident, label, default, min, max, kind, options });
                 }
+                "fn" => self.function(&f)?,
                 "init" => {
-                    let mut sc = Scope { params: &f.params, derived: Vec::new(), frames: vec![Vec::new()], local_names: Vec::new(), init: true, loops: 0 };
+                    let mut sc = Scope::new(&f.params, Vec::new(), true);
                     self.expect("{")?;
                     f.init = self.block_body(&mut sc)?;
                     f.derived = sc.derived;
                     f.init_locals = sc.local_names.len();
                 }
                 "iter" => {
-                    let mut sc = Scope { params: &f.params, derived: f.derived.clone(), frames: vec![Vec::new()], local_names: Vec::new(), init: false, loops: 0 };
+                    let mut sc = Scope::new(&f.params, f.derived.clone(), false);
                     self.expect("{")?;
                     f.iter = self.block_body(&mut sc)?;
                     f.locals = sc.local_names;
@@ -646,16 +802,130 @@ impl Parser {
         Ok(f)
     }
 
+    /// `fn name(a, v: vec3) { …; return value }` or `fn name(a) = value` (after `fn`): checks
+    /// the body once with stand-in arguments and skips it.
+    fn function(&mut self, f: &FormulaDef) -> Res<()> {
+        let name = self.ident()?;
+        if Func::from_name(&name).is_some() || VECTOR_FUNCS.contains(&name.as_str()) || self.funcs.iter().any(|g| g.name == name) {
+            return self.err(format!("function '{name}' is defined twice or is a built-in function"));
+        }
+        self.expect("(")?;
+        let mut params: Vec<(String, usize)> = Vec::new();
+        if !self.eat(")") {
+            loop {
+                let p = self.ident()?;
+                let n = if self.eat(":") { self.type_size()? } else { 0 };
+                if params.iter().any(|(q, _)| *q == p) {
+                    return self.err(format!("parameter '{p}' of '{name}' is defined twice"));
+                }
+                params.push((p, n));
+                if self.eat(")") {
+                    break;
+                }
+                self.expect(",")?;
+            }
+        }
+        let expr_form = self.eat("=");
+        if !expr_form && *self.peek() != Tok::Sym("{") {
+            return self.err(format!("expected '{{' or '=' after the parameters of '{name}'"));
+        }
+        let args = params.iter().map(|(_, n)| if *n == 0 { Val::S(Expr::Num(0.0)) } else { Val::V(vec![Expr::Num(0.0); *n]) }).collect();
+        self.funcs.push(FnDef { name, params, body: self.pos, expr_form });
+        let mut sc = Scope::new(&f.params, f.derived.clone(), false);
+        let (_, end) = self.call(&mut sc, self.funcs.len() - 1, args)?;
+        self.pos = end;
+        Ok(())
+    }
+
+    /// Expands function `k` with `args`: binds them to new locals, adds the body's statements
+    /// to `sc.pre` and returns the value with the token position after the body.
+    fn call(&mut self, sc: &mut Scope, k: usize, args: Vec<Val>) -> Res<(Val, usize)> {
+        let fd = self.funcs[k].clone();
+        if self.calls.contains(&fd.name) || self.calls.len() >= MAX_CALL_DEPTH {
+            return self.err(format!("function '{}' calls itself", fd.name));
+        }
+        if args.len() != fd.params.len() {
+            return self.err(format!("'{}' takes {} arguments, got {}", fd.name, fd.params.len(), args.len()));
+        }
+        let saved = (self.pos, sc.base, sc.in_fn, sc.loops);
+        self.calls.push(fd.name.clone());
+        sc.frames.push(Vec::new());
+        sc.base = sc.frames.len() - 1;
+        sc.in_fn = true;
+        sc.loops = 0;
+        let mut bad = None;
+        for (i, (a, (pn, n))) in args.into_iter().zip(&fd.params).enumerate() {
+            match (a, *n) {
+                (Val::S(e), 0) if !is_bool(&e) => {
+                    let v = sc.declare(pn);
+                    sc.pre.push(Stmt::Let(v, e));
+                }
+                (Val::V(es), n) if es.len() == n => {
+                    let vs = sc.declare_vector(pn, n);
+                    sc.pre.extend(vs.into_iter().zip(es).map(|(v, e)| Stmt::Let(v, e)));
+                }
+                _ => bad = bad.or(Some(i)),
+            }
+        }
+        let result = match bad {
+            Some(i) => self.err(format!("argument {} of '{}' has the wrong type", i + 1, fd.name)),
+            None => {
+                self.pos = fd.body;
+                self.function_body(sc, fd.expr_form)
+            }
+        };
+        let end = self.pos;
+        self.pos = saved.0;
+        sc.frames.pop();
+        (sc.base, sc.in_fn, sc.loops) = (saved.1, saved.2, saved.3);
+        self.calls.pop();
+        Ok((result?, end))
+    }
+
+    fn function_body(&mut self, sc: &mut Scope, expr_form: bool) -> Res<Val> {
+        if expr_form {
+            return self.val(sc);
+        }
+        self.expect("{")?;
+        loop {
+            if self.peek_ident("return") {
+                self.pos += 1;
+                let v = self.val(sc)?;
+                if matches!(&v, Val::S(e) if is_bool(e)) {
+                    return self.err("a function returns a number or a vector, not a condition");
+                }
+                self.expect("}")?;
+                return Ok(v);
+            }
+            if matches!(self.peek(), Tok::Sym("}") | Tok::Eof) {
+                return self.err("a function ends with 'return value'");
+            }
+            let s = self.stmt(sc)?;
+            sc.pre.extend(s);
+        }
+    }
+
     /// Statements up to the closing `}` (already past the opening one).
     fn block_body(&mut self, sc: &mut Scope) -> Res<Vec<Stmt>> {
+        let outer = std::mem::take(&mut sc.pre);
         let mut out = Vec::new();
-        while !self.eat("}") {
-            if *self.peek() == Tok::Eof {
-                return self.err("missing '}'");
+        let res = loop {
+            if self.eat("}") {
+                break Ok(());
             }
-            out.push(self.stmt(sc)?);
-        }
-        Ok(out)
+            if *self.peek() == Tok::Eof {
+                break self.err("missing '}'");
+            }
+            match self.stmt(sc) {
+                Ok(s) => {
+                    out.append(&mut sc.pre);
+                    out.extend(s);
+                }
+                Err(e) => break Err(e),
+            }
+        };
+        sc.pre = outer;
+        res.map(|_| out)
     }
 
     fn nested_block(&mut self, sc: &mut Scope) -> Res<Vec<Stmt>> {
@@ -666,18 +936,26 @@ impl Parser {
         b
     }
 
-    fn stmt(&mut self, sc: &mut Scope) -> Res<Stmt> {
+    /// One statement; values it needs first go to `sc.pre`.
+    fn stmt(&mut self, sc: &mut Scope) -> Res<Vec<Stmt>> {
         let name = self.ident()?;
         match name.as_str() {
             "let" => {
                 let n = self.ident()?;
                 self.expect("=")?;
-                let e = self.expr(sc)?;
-                self.check_float(&e)?;
-                let v = sc.declare(&n);
-                Ok(Stmt::Let(v, e))
+                match self.val(sc)? {
+                    Val::S(e) => {
+                        self.check_float(&e)?;
+                        let v = sc.declare(&n);
+                        Ok(vec![Stmt::Let(v, e)])
+                    }
+                    Val::V(es) => {
+                        let vs = sc.declare_vector(&n, es.len());
+                        Ok(vs.into_iter().zip(es).map(|(v, e)| Stmt::Let(v, e)).collect())
+                    }
+                }
             }
-            "if" => self.if_stmt(sc),
+            "if" => Ok(vec![self.if_stmt(sc)?]),
             "for" => {
                 let n = self.ident()?;
                 if self.ident()? != "in" {
@@ -693,16 +971,16 @@ impl Parser {
                 let body = self.block_body(sc);
                 sc.loops -= 1;
                 sc.frames.pop();
-                Ok(Stmt::For(idx, a, b, body?))
+                Ok(vec![Stmt::For(idx, a, b, body?)])
             }
             "loop" => {
                 sc.loops += 1;
                 let body = self.nested_block(sc);
                 sc.loops -= 1;
-                Ok(Stmt::Loop(body?))
+                Ok(vec![Stmt::Loop(body?)])
             }
             "setcount" if *self.peek() == Tok::Sym("(") => {
-                if sc.init {
+                if sc.init || sc.in_fn {
                     return self.err("'setcount' only works in 'iter'");
                 }
                 self.expect("(")?;
@@ -712,38 +990,78 @@ impl Parser {
                 let count = self.expr(sc)?;
                 self.check_float(&count)?;
                 self.expect(")")?;
-                Ok(Stmt::SetCount(slot, count))
+                Ok(vec![Stmt::SetCount(slot, count)])
             }
             "break" | "continue" => {
                 if sc.loops == 0 {
                     return self.err(format!("'{name}' outside a loop"));
                 }
-                Ok(if name == "break" { Stmt::Break } else { Stmt::Continue })
+                Ok(vec![if name == "break" { Stmt::Break } else { Stmt::Continue }])
             }
-            _ => {
-                let target = sc.lookup(&name).ok_or_else(|| LangError { line: self.line(), msg: format!("unknown variable '{name}'") })?;
-                match target {
-                    VarRef::Param(_) => return self.err(format!("'{name}' is a parameter and read only")),
-                    VarRef::State(s) if is_read_only(s) => return self.err(format!("'{name}' is read only")),
-                    _ => {}
-                }
-                let op = match self.next() {
-                    Tok::Sym("=") => None,
-                    Tok::Sym("+=") => Some(BinOp::Add),
-                    Tok::Sym("-=") => Some(BinOp::Sub),
-                    Tok::Sym("*=") => Some(BinOp::Mul),
-                    Tok::Sym("/=") => Some(BinOp::Div),
-                    t => return self.err(format!("expected an assignment after '{name}', found {t:?}")),
-                };
-                let e = self.expr(sc)?;
-                self.check_float(&e)?;
-                let e = match op {
-                    None => e,
-                    Some(op) => Expr::Bin(op, Box::new(Expr::Var(target)), Box::new(e)),
-                };
-                Ok(Stmt::Assign(target, e))
+            "return" => self.err("'return' only as the last statement of a function"),
+            _ => self.assign(sc, &name),
+        }
+    }
+
+    /// `name = value` (also `+=` … and `name.xy = …` for vector parts).
+    fn assign(&mut self, sc: &mut Scope, name: &str) -> Res<Vec<Stmt>> {
+        let bound = sc.resolve(name).ok_or_else(|| LangError { line: self.line(), msg: format!("unknown variable '{name}'") })?;
+        let mut targets = match bound {
+            Bound::Scalar(v) => vec![v],
+            Bound::Vector(vs) => vs,
+        };
+        let whole_vector = targets.len() > 1;
+        if self.eat(".") {
+            let sw = self.ident()?;
+            if !whole_vector {
+                return self.err(format!("'{name}' is a number, not a vector"));
+            }
+            let picks = swizzle(&sw, targets.len()).ok_or_else(|| LangError { line: self.line(), msg: format!("'{name}' has no part '{sw}'") })?;
+            if (1..picks.len()).any(|i| picks[..i].contains(&picks[i])) {
+                return self.err(format!("'{name}.{sw}' names a part twice"));
+            }
+            targets = picks.into_iter().map(|i| targets[i]).collect();
+        }
+        for t in &targets {
+            match t {
+                VarRef::Param(_) => return self.err(format!("'{name}' is a parameter and read only")),
+                VarRef::State(s) if is_read_only(*s) => return self.err(format!("'{name}' is read only")),
+                _ => {}
             }
         }
+        let op = match self.next() {
+            Tok::Sym("=") => None,
+            Tok::Sym("+=") => Some(BinOp::Add),
+            Tok::Sym("-=") => Some(BinOp::Sub),
+            Tok::Sym("*=") => Some(BinOp::Mul),
+            Tok::Sym("/=") => Some(BinOp::Div),
+            t => return self.err(format!("expected an assignment after '{name}', found {t:?}")),
+        };
+        let mut rhs = match self.val(sc)? {
+            Val::S(e) => {
+                self.check_float(&e)?;
+                if targets.len() == 1 {
+                    vec![e]
+                } else {
+                    let e = sc.share(e);
+                    vec![e; targets.len()]
+                }
+            }
+            Val::V(es) if es.len() == targets.len() => es,
+            Val::V(es) => return self.err(format!("a vector of {} assigned to {} values", es.len(), targets.len())),
+        };
+        if let Some(op) = op {
+            rhs = rhs.into_iter().zip(&targets).map(|(e, t)| Expr::Bin(op, Box::new(Expr::Var(*t)), Box::new(e))).collect();
+        }
+        // Parts written before a later part reads them: compute all parts first.
+        let clash = (1..targets.len()).any(|k| targets[..k].iter().any(|t| reads(&rhs[k], *t)));
+        if !clash {
+            return Ok(targets.into_iter().zip(rhs).map(|(t, e)| Stmt::Assign(t, e)).collect());
+        }
+        let temps: Vec<VarRef> = rhs.iter().map(|_| sc.local("t")).collect();
+        let mut out: Vec<Stmt> = temps.iter().zip(rhs).map(|(t, e)| Stmt::Let(*t, e)).collect();
+        out.extend(targets.into_iter().zip(temps).map(|(t, v)| Stmt::Assign(t, Expr::Var(v))));
+        Ok(out)
     }
 
     fn if_stmt(&mut self, sc: &mut Scope) -> Res<Stmt> {
@@ -753,9 +1071,9 @@ impl Parser {
         }
         let then = self.nested_block(sc)?;
         let mut els = Vec::new();
-        if matches!(self.peek(), Tok::Ident(s) if s == "else") {
+        if self.peek_ident("else") {
             self.pos += 1;
-            if matches!(self.peek(), Tok::Ident(s) if s == "if") {
+            if self.peek_ident("if") {
                 self.pos += 1;
                 els.push(self.if_stmt(sc)?);
             } else {
@@ -769,11 +1087,19 @@ impl Parser {
         if is_bool(e) { self.err("expected a number, found a condition") } else { Ok(()) }
     }
 
+    /// A number or condition (no vector).
     fn expr(&mut self, sc: &mut Scope) -> Res<Expr> {
+        match self.val(sc)? {
+            Val::S(e) => Ok(e),
+            Val::V(_) => self.err("expected a number, found a vector"),
+        }
+    }
+
+    fn val(&mut self, sc: &mut Scope) -> Res<Val> {
         self.binary(sc, 0)
     }
 
-    fn binary(&mut self, sc: &mut Scope, min_prec: u8) -> Res<Expr> {
+    fn binary(&mut self, sc: &mut Scope, min_prec: u8) -> Res<Val> {
         let mut lhs = self.unary(sc)?;
         loop {
             let (op, prec) = match self.peek() {
@@ -796,77 +1122,249 @@ impl Parser {
                 break;
             }
             self.pos += 1;
-            let rhs = self.binary(sc, prec + 1)?;
-            let logic = matches!(op, BinOp::And | BinOp::Or);
-            if logic != is_bool(&lhs) || logic != is_bool(&rhs) {
-                return self.err(if logic { "'&&' and '||' need conditions on both sides" } else { "arithmetic or comparison on a condition" });
+            // An option of an enum parameter by name: `mode == "Box"`.
+            if let (BinOp::Eq | BinOp::Ne, Tok::Str(s), Val::S(Expr::Var(VarRef::Param(k)))) = (op, self.peek().clone(), &lhs)
+                && let Some(p) = sc.params.get(*k).filter(|p| !p.options.is_empty())
+            {
+                let Some(i) = p.options.iter().position(|o| *o == s) else {
+                    return self.err(format!("'{}' has no option \"{s}\" ({})", p.ident, p.options.join(", ")));
+                };
+                self.pos += 1;
+                let Val::S(l) = lhs else { unreachable!() };
+                lhs = Val::S(Expr::Bin(op, Box::new(l), Box::new(Expr::Num(i as f64))));
+                continue;
             }
-            lhs = Expr::Bin(op, Box::new(lhs), Box::new(rhs));
+            let rhs = self.binary(sc, prec + 1)?;
+            lhs = self.combine(sc, op, lhs, rhs)?;
         }
         Ok(lhs)
     }
 
-    fn unary(&mut self, sc: &mut Scope) -> Res<Expr> {
+    /// `a op b` for numbers, conditions and vectors (element by element; a number goes with
+    /// every element).
+    fn combine(&self, sc: &mut Scope, op: BinOp, a: Val, b: Val) -> Res<Val> {
+        let logic = matches!(op, BinOp::And | BinOp::Or);
+        match (a, b) {
+            (Val::S(a), Val::S(b)) => {
+                if logic != is_bool(&a) || logic != is_bool(&b) {
+                    return self.err(if logic { "'&&' and '||' need conditions on both sides" } else { "arithmetic or comparison on a condition" });
+                }
+                Ok(Val::S(Expr::Bin(op, Box::new(a), Box::new(b))))
+            }
+            (a, b) => {
+                if !matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem) {
+                    return self.err("comparisons and '&&', '||' work on numbers, not vectors (compare parts like v.x)");
+                }
+                let parts = |v: Val, sc: &mut Scope| -> Res<(Option<Vec<Expr>>, Option<Expr>)> {
+                    match v {
+                        Val::V(es) => Ok((Some(es), None)),
+                        Val::S(e) if is_bool(&e) => self.err("arithmetic on a condition"),
+                        Val::S(e) => Ok((None, Some(sc.share(e)))),
+                    }
+                };
+                let (av, as_) = parts(a, sc)?;
+                let (bv, bs) = parts(b, sc)?;
+                let n = av.as_ref().or(bv.as_ref()).map_or(0, |v| v.len());
+                if av.as_ref().is_some_and(|v| v.len() != n) || bv.as_ref().is_some_and(|v| v.len() != n) {
+                    return self.err("vectors of different sizes");
+                }
+                let pick = |v: &Option<Vec<Expr>>, s: &Option<Expr>, i: usize| v.as_ref().map_or_else(|| s.clone().expect("scalar"), |v| v[i].clone());
+                Ok(Val::V((0..n).map(|i| Expr::Bin(op, Box::new(pick(&av, &as_, i)), Box::new(pick(&bv, &bs, i)))).collect()))
+            }
+        }
+    }
+
+    fn unary(&mut self, sc: &mut Scope) -> Res<Val> {
         if self.eat("-") {
-            let e = self.unary(sc)?;
-            self.check_float(&e)?;
-            return Ok(match e {
+            let neg = |e: Expr| match e {
                 Expr::Num(v) => Expr::Num(-v),
                 e => Expr::Neg(Box::new(e)),
-            });
+            };
+            return match self.unary(sc)? {
+                Val::S(e) => {
+                    self.check_float(&e)?;
+                    Ok(Val::S(neg(e)))
+                }
+                Val::V(es) => Ok(Val::V(es.into_iter().map(neg).collect())),
+            };
         }
         if self.eat("!") {
-            let e = self.unary(sc)?;
+            let e = self.expr_unary(sc)?;
             if !is_bool(&e) {
                 return self.err("'!' needs a condition");
             }
-            return Ok(Expr::Not(Box::new(e)));
+            return Ok(Val::S(Expr::Not(Box::new(e))));
         }
         if self.eat("+") {
             return self.unary(sc);
         }
-        self.primary(sc)
+        let mut v = self.primary(sc)?;
+        // Parts of a vector: `v.x`, `v.xy`, `v.zyx`, …
+        while self.eat(".") {
+            let sw = self.ident()?;
+            let Val::V(es) = v else { return self.err(format!("'.{sw}' needs a vector")) };
+            let picks = swizzle(&sw, es.len()).ok_or_else(|| LangError { line: self.line(), msg: format!("a vector of {} has no part '{sw}'", es.len()) })?;
+            let es: Vec<Expr> = if (1..picks.len()).any(|i| picks[..i].contains(&picks[i])) { es.into_iter().map(|e| sc.share(e)).collect() } else { es };
+            let mut parts: Vec<Expr> = picks.into_iter().map(|i| es[i].clone()).collect();
+            v = if parts.len() == 1 { Val::S(parts.remove(0)) } else { Val::V(parts) };
+        }
+        Ok(v)
     }
 
-    fn primary(&mut self, sc: &mut Scope) -> Res<Expr> {
+    fn expr_unary(&mut self, sc: &mut Scope) -> Res<Expr> {
+        match self.unary(sc)? {
+            Val::S(e) => Ok(e),
+            Val::V(_) => self.err("expected a number, found a vector"),
+        }
+    }
+
+    /// Arguments of a call (after the `(`).
+    fn args(&mut self, sc: &mut Scope) -> Res<Vec<Val>> {
+        let mut args = Vec::new();
+        if !self.eat(")") {
+            loop {
+                args.push(self.val(sc)?);
+                if self.eat(")") {
+                    break;
+                }
+                self.expect(",")?;
+            }
+        }
+        Ok(args)
+    }
+
+    fn primary(&mut self, sc: &mut Scope) -> Res<Val> {
         match self.next() {
-            Tok::Num(v) => Ok(Expr::Num(v)),
+            Tok::Num(v) => Ok(Val::S(Expr::Num(v))),
             Tok::Sym("(") => {
-                let e = self.expr(sc)?;
+                let v = self.val(sc)?;
                 self.expect(")")?;
-                Ok(e)
+                Ok(v)
             }
             Tok::Ident(n) => {
                 if self.eat("(") {
-                    let (func, arity) = Func::from_name(&n).ok_or_else(|| LangError { line: self.line(), msg: format!("unknown function '{n}'") })?;
-                    let mut args = Vec::new();
-                    if !self.eat(")") {
-                        loop {
-                            args.push(self.expr(sc)?);
-                            if self.eat(")") {
-                                break;
-                            }
-                            self.expect(",")?;
-                        }
+                    let args = self.args(sc)?;
+                    if let Some(k) = self.funcs.iter().position(|f| f.name == n) {
+                        return Ok(self.call(sc, k, args)?.0);
                     }
-                    if args.len() != arity {
-                        return self.err(format!("'{n}' takes {arity} arguments, got {}", args.len()));
+                    if VECTOR_FUNCS.contains(&n.as_str()) {
+                        return self.vector_call(sc, &n, args);
                     }
-                    for (k, a) in args.iter().enumerate() {
-                        let want_bool = func == Func::Select && k == 0;
-                        if is_bool(a) != want_bool {
-                            return self.err(format!("argument {} of '{n}' has the wrong type", k + 1));
-                        }
-                    }
-                    return Ok(Expr::Call(func, args));
+                    return self.builtin_call(sc, &n, args);
                 }
                 match n.as_str() {
-                    "pi" => Ok(Expr::Num(std::f64::consts::PI)),
-                    "tau" => Ok(Expr::Num(std::f64::consts::TAU)),
-                    _ => sc.lookup(&n).map(Expr::Var).ok_or_else(|| LangError { line: self.line(), msg: format!("unknown variable '{n}'") }),
+                    "pi" => Ok(Val::S(Expr::Num(std::f64::consts::PI))),
+                    "tau" => Ok(Val::S(Expr::Num(std::f64::consts::TAU))),
+                    _ => match sc.resolve(&n) {
+                        Some(Bound::Scalar(v)) => Ok(Val::S(Expr::Var(v))),
+                        Some(Bound::Vector(vs)) => Ok(Val::V(vs.into_iter().map(Expr::Var).collect())),
+                        None => self.err(format!("unknown variable '{n}'")),
+                    },
                 }
             }
             t => self.err(format!("unexpected {t:?}")),
+        }
+    }
+
+    /// A built-in scalar function; with vector arguments it works element by element.
+    fn builtin_call(&mut self, sc: &mut Scope, n: &str, args: Vec<Val>) -> Res<Val> {
+        let (func, arity) = Func::from_name(n).ok_or_else(|| LangError { line: self.line(), msg: format!("unknown function '{n}'") })?;
+        if args.len() != arity {
+            return self.err(format!("'{n}' takes {arity} arguments, got {}", args.len()));
+        }
+        let size = args.iter().find_map(|a| if let Val::V(es) = a { Some(es.len()) } else { None });
+        let Some(size) = size else {
+            let args: Vec<Expr> = args.into_iter().map(|a| if let Val::S(e) = a { e } else { unreachable!() }).collect();
+            for (k, a) in args.iter().enumerate() {
+                let want_bool = func == Func::Select && k == 0;
+                if is_bool(a) != want_bool {
+                    return self.err(format!("argument {} of '{n}' has the wrong type", k + 1));
+                }
+            }
+            return Ok(Val::S(Expr::Call(func, args)));
+        };
+        if matches!(func, Func::MapXY | Func::MapSphere) {
+            return self.err(format!("'{n}' takes numbers, not vectors"));
+        }
+        let mut cols: Vec<Result<Vec<Expr>, Expr>> = Vec::new();
+        for (k, a) in args.into_iter().enumerate() {
+            let want_bool = func == Func::Select && k == 0;
+            match a {
+                Val::V(es) if es.len() == size && !want_bool => cols.push(Ok(es)),
+                Val::V(_) if want_bool => return self.err(format!("argument 1 of '{n}' must be a condition")),
+                Val::V(_) => return self.err("vectors of different sizes"),
+                Val::S(e) if is_bool(&e) != want_bool => return self.err(format!("argument {} of '{n}' has the wrong type", k + 1)),
+                Val::S(e) => cols.push(Err(sc.share(e))),
+            }
+        }
+        Ok(Val::V((0..size).map(|i| Expr::Call(func, cols.iter().map(|c| c.as_ref().map_or_else(|s| s.clone(), |v| v[i].clone())).collect())).collect()))
+    }
+
+    /// `vec2`/`vec3`/`vec4` (numbers and vectors joined), `dot`, `length`, `cross`, `normalize`.
+    fn vector_call(&mut self, sc: &mut Scope, n: &str, args: Vec<Val>) -> Res<Val> {
+        let number = |v: &Val| matches!(v, Val::S(e) if !is_bool(e));
+        if args.iter().any(|a| matches!(a, Val::S(e) if is_bool(e))) {
+            return self.err(format!("'{n}' takes numbers or vectors, not conditions"));
+        }
+        let shared = |v: Val, sc: &mut Scope| -> Vec<Expr> {
+            match v {
+                Val::S(e) => vec![sc.share(e)],
+                Val::V(es) => es.into_iter().map(|e| sc.share(e)).collect(),
+            }
+        };
+        let sum = |terms: Vec<Expr>| terms.into_iter().reduce(|a, b| Expr::Bin(BinOp::Add, Box::new(a), Box::new(b))).expect("terms");
+        let mul = |a: Expr, b: Expr| Expr::Bin(BinOp::Mul, Box::new(a), Box::new(b));
+        match n {
+            "vec2" | "vec3" | "vec4" => {
+                let size = (n.as_bytes()[3] - b'0') as usize;
+                let es: Vec<Expr> = args
+                    .into_iter()
+                    .flat_map(|a| match a {
+                        Val::S(e) => vec![e],
+                        Val::V(es) => es,
+                    })
+                    .collect();
+                match es.len() {
+                    1 => {
+                        let e = sc.share(es.into_iter().next().expect("one"));
+                        Ok(Val::V(vec![e; size]))
+                    }
+                    k if k == size => Ok(Val::V(es)),
+                    k => self.err(format!("'{n}' needs {size} numbers (or one), got {k}")),
+                }
+            }
+            "dot" => {
+                let [a, b]: [Val; 2] = args.try_into().map_err(|_| LangError { line: self.line(), msg: "'dot' takes 2 arguments".into() })?;
+                match (a, b) {
+                    (Val::S(a), Val::S(b)) => Ok(Val::S(mul(a, b))),
+                    (Val::V(a), Val::V(b)) if a.len() == b.len() => Ok(Val::S(sum(a.into_iter().zip(b).map(|(x, y)| mul(x, y)).collect()))),
+                    _ => self.err("'dot' needs two vectors of the same size"),
+                }
+            }
+            "length" | "normalize" => {
+                let [a]: [Val; 1] = args.try_into().map_err(|_| LangError { line: self.line(), msg: format!("'{n}' takes 1 argument") })?;
+                if number(&a) {
+                    let Val::S(e) = a else { unreachable!() };
+                    return Ok(Val::S(Expr::Call(if n == "length" { Func::Abs } else { Func::Sign }, vec![e])));
+                }
+                let es = shared(a, sc);
+                let len2 = sum(es.iter().map(|e| mul(e.clone(), e.clone())).collect());
+                if n == "length" {
+                    return Ok(Val::S(Expr::Call(Func::Sqrt, vec![len2])));
+                }
+                let inv = sc.share(Expr::Call(Func::InvSqrt, vec![len2]));
+                Ok(Val::V(es.into_iter().map(|e| mul(e, inv.clone())).collect()))
+            }
+            "cross" => {
+                let [a, b]: [Val; 2] = args.try_into().map_err(|_| LangError { line: self.line(), msg: "'cross' takes 2 arguments".into() })?;
+                if !matches!((&a, &b), (Val::V(x), Val::V(y)) if x.len() == 3 && y.len() == 3) {
+                    return self.err("'cross' needs two vec3");
+                }
+                let (a, b) = (shared(a, sc), shared(b, sc));
+                let c = |i: usize, j: usize| Expr::Bin(BinOp::Sub, Box::new(mul(a[i].clone(), b[j].clone())), Box::new(mul(a[j].clone(), b[i].clone())));
+                Ok(Val::V(vec![c(1, 2), c(2, 0), c(0, 1)]))
+            }
+            _ => self.err(format!("unknown function '{n}'")),
         }
     }
 }
@@ -958,7 +1456,7 @@ pub fn parse_library(src: &str) -> Result<Vec<FormulaDef>, LangError> {
 /// [`parse_library`] with the source text of each formula (its lines from `formula` to the
 /// closing brace, with the comment lines right above it).
 pub fn parse_library_texts(src: &str) -> Result<Vec<(FormulaDef, String)>, LangError> {
-    let mut p = Parser { toks: lex(src)?, pos: 0 };
+    let mut p = Parser::new(lex(src)?);
     let lines: Vec<&str> = src.lines().collect();
     let mut out = Vec::new();
     while *p.peek() != Tok::Eof {
@@ -1024,6 +1522,129 @@ mod tests {
         assert!(parse_library(r#"formula "B" { iter { break } }"#).is_err());
     }
 
+    /// Functions, vectors and enum parameters expand to the same scalar code as their
+    /// hand-written form: bit-identical results through the closures and the native code.
+    #[test]
+    fn functions_vectors_and_enums_match_hand_written_code() {
+        let sugar = r#"
+            formula "Sugar" {
+                param s "Scale" = 2 [-3, 3]
+                param mode "Mode" = 1 enum("Fold", "Box", "Sphere")
+                fn fold(v: vec3, f) {
+                    let a = abs(v + f) - abs(v - f) - v
+                    return a
+                }
+                fn sq(a) = a * a
+                init { let axis = normalize(vec3(1.0, 2.0, s)); }
+                iter {
+                    let p = xyz
+                    if mode == "Box" { p = fold(p, 1.0) } else if mode != "Fold" { p = p * sq(s) }
+                    p.xy = p.yx
+                    p += cross(axis, p) * 0.1
+                    xyz = p * s + cxyz
+                    w = length(p.zy) + max(p, vec3(0.5)).z
+                    dr = dr * abs(s) + 1.0
+                }
+            }"#;
+        let plain = r#"
+            formula "Plain" {
+                param s "Scale" = 2 [-3, 3]
+                param mode "Mode" = 1 [0, 2] int
+                init {
+                    let il = rsqrt(1.0 * 1.0 + 2.0 * 2.0 + s * s)
+                    let ax = 1.0 * il
+                    let ay = 2.0 * il
+                    let az = s * il
+                }
+                iter {
+                    let qx = x
+                    let qy = y
+                    let qz = z
+                    if mode == 1 {
+                        let f = 1.0
+                        let ox = abs(qx + f) - abs(qx - f) - qx
+                        let oy = abs(qy + f) - abs(qy - f) - qy
+                        let oz = abs(qz + f) - abs(qz - f) - qz
+                        qx = ox
+                        qy = oy
+                        qz = oz
+                    } else if mode != 0 {
+                        let t = s * s
+                        qx = qx * t
+                        qy = qy * t
+                        qz = qz * t
+                    }
+                    let t0 = qy
+                    qy = qx
+                    qx = t0
+                    let kx = qx + (ay * qz - az * qy) * 0.1
+                    let ky = qy + (az * qx - ax * qz) * 0.1
+                    let kz = qz + (ax * qy - ay * qx) * 0.1
+                    qx = kx
+                    qy = ky
+                    qz = kz
+                    x = qx * s + cx
+                    y = qy * s + cy
+                    z = qz * s + cz
+                    w = sqrt(qz * qz + qy * qy) + max(qz, 0.5)
+                    dr = dr * abs(s) + 1.0
+                }
+            }"#;
+        let a = &parse_library(sugar).unwrap()[0];
+        let b = &parse_library(plain).unwrap()[0];
+        assert_eq!(a.params[1].kind, ParamKind::Enum);
+        assert_eq!(a.params[1].options, ["Fold", "Box", "Sphere"]);
+        assert_eq!(a.derived, ["axis.x", "axis.y", "axis.z"]);
+        let (ca, cb) = (crate::formula::cpu::CpuFormula::compile(a), crate::formula::cpu::CpuFormula::compile(b));
+        let mut seed = 7u64;
+        let mut rnd = move || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 11) as f64 / (1u64 << 53) as f64 * 4.0 - 2.0
+        };
+        for mode in [0.0, 1.0, 2.0] {
+            let (ka, kb) = (ca.constants(&[1.7, mode]), cb.constants(&[1.7, mode]));
+            for _ in 0..50 {
+                let state: Vec<f64> = (0..STATE_COUNT).map(|_| rnd()).collect();
+                let run = |c: &crate::formula::cpu::CpuFormula, k: &[f64], native: bool| {
+                    let mut r = vec![0.0; c.iter_regs];
+                    r[..STATE_COUNT].copy_from_slice(&state);
+                    r[STATE_COUNT..STATE_COUNT + k.len()].copy_from_slice(k);
+                    if native { c.iter(&mut r) } else { c.iter_closure(&mut r) };
+                    r[..STATE_COUNT].iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+                };
+                let want = run(&cb, &kb, false);
+                assert_eq!(run(&ca, &ka, false), want, "closures, mode {mode}");
+                assert_eq!(run(&ca, &ka, true), want, "native, mode {mode}");
+            }
+        }
+    }
+
+    /// The examples of the manual's formula chapter parse.
+    #[test]
+    fn manual_examples_parse() {
+        let src = r#"
+            formula "Manual" {
+                de linear
+                param scale "Scale" = 2
+                param fold "Fold" = 1
+                param shape "Shape" = 1 enum("Cube", "Ball", "Star")
+                fn boxfold(v: vec3, f) = clamp(v, vec3(-f), vec3(f)) * 2.0 - v
+                fn ballfold(v: vec3) {
+                    let r2 = dot(v, v)
+                    let k = sel(r2 < 0.25, 4.0, sel(r2 < 1.0, 1.0 / r2, 1.0))
+                    return vec4(v * k, k)
+                }
+                iter {
+                    if shape == "Ball" { x = x }
+                    let q = ballfold(boxfold(xyz, fold))
+                    xyz = q.xyz * scale + cxyz
+                    dr = dr * q.w * abs(scale) + 1.0
+                }
+            }"#;
+        let def = parse_library(src).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(def[0].params[2].options.len(), 3);
+    }
+
     #[test]
     fn rejects_errors() {
         for src in [
@@ -1032,6 +1653,22 @@ mod tests {
             r#"formula "A" { iter { if x { } } }"#,
             r#"formula "A" { iter { x = sin(1.0, 2.0); } }"#,
             r#"formula "A" { iter { x = (x < 1.0) + 1.0; } }"#,
+            // Functions: recursion, argument types, state access, misplaced return.
+            r#"formula "A" { fn f(a) = f(a) iter { x = f(x) } }"#,
+            r#"formula "A" { fn f(v: vec3) = v.x iter { x = f(x) } }"#,
+            r#"formula "A" { fn f(a) = a + x iter { x = f(x) } }"#,
+            r#"formula "A" { fn f(a) { if a > 0.0 { return a } return 0.0 } iter { x = f(x) } }"#,
+            r#"formula "A" { fn abs(a) = a iter { x = abs(x) } }"#,
+            // Vectors: sizes, comparisons, parts.
+            r#"formula "A" { iter { let v = vec3(x, y) } }"#,
+            r#"formula "A" { iter { xyz = vec2(x, y) } }"#,
+            r#"formula "A" { iter { if xyz < 1.0 { x = 0.0 } } }"#,
+            r#"formula "A" { iter { x = xyz.w } }"#,
+            r#"formula "A" { iter { let v = xyz; v.xx = vec2(1.0, 2.0) } }"#,
+            r#"formula "A" { iter { x = x.x } }"#,
+            // Enums: unknown option, default out of range.
+            r#"formula "A" { param m "M" = 0 enum("A", "B") iter { if m == "C" { x = 0.0 } } }"#,
+            r#"formula "A" { param m "M" = 2 enum("A", "B") iter { x = m } }"#,
         ] {
             assert!(parse_library(src).is_err(), "{src}");
         }

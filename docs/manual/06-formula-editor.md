@@ -116,6 +116,7 @@ Comments start with `//` and run to the end of the line. Semicolons are allowed 
 | `view X Y Z` / `target X Y Z` | A camera position (and the point it looks at, default the origin) that frames the formula's default shape. Used when the formula is chosen as the only one and by **Reset view**. |
 | `init { … }` | Runs once per render. Its top-level `let` values become constants of `iter`. |
 | `iter { … }` | One iteration. Required. |
+| `fn name(a, v: vec3) { … }` | A function for `init` and `iter` (see "Functions and vectors" below). Define it before the blocks that use it. |
 
 ### Parameters
 
@@ -130,8 +131,15 @@ kind after the range changes the control:
 | `int` | A number field for whole numbers. |
 | `bool` | A checkbox (1 = on, 0 = off). |
 | `angle` | A slider in degrees (default range −180 to 180). The value in the code is in degrees too. |
+| `enum("A", "B", …)` | A list to choose from. The value is the option's number from 0; the default is a number too. In the code, `mode == "B"` compares with an option by name. |
 
 Parameters are read-only in the code.
+
+```text
+param shape "Shape" = 1 enum("Cube", "Ball", "Star")
+…
+if shape == "Ball" { … }
+```
 
 ### State variables
 
@@ -179,6 +187,48 @@ Comparisons give conditions, which can only be used in `if`, in `sel` and with `
 - `mapxy` and `mapsph` read channel `ch` of Mandelbulb3D map number `n`, by position (`u`, `v`
   from 0 to 1) or by direction. They need the maps folder (chapter 8).
 - Constants: `pi`, `tau`.
+
+### Functions and vectors
+
+A formula can define its own functions with `fn`, before the `init` and `iter` blocks:
+
+```text
+fn boxfold(v: vec3, f) = clamp(v, vec3(-f), vec3(f)) * 2.0 - v
+fn ballfold(v: vec3) {
+    let r2 = dot(v, v)
+    let k = sel(r2 < 0.25, 4.0, sel(r2 < 1.0, 1.0 / r2, 1.0))
+    return vec4(v * k, k)
+}
+iter {
+    let q = ballfold(boxfold(xyz, fold))
+    xyz = q.xyz * scale + cxyz
+    dr = dr * q.w * abs(scale) + 1.0
+}
+```
+
+- A function takes numbers and vectors (`name: vec2`, `vec3`, `vec4`; without a type a
+  number) and gives back one value: `= value`, or a block that ends with `return value`.
+- A function sees its arguments, its own variables and the formula's parameters and `init`
+  constants, not the state variables (pass them in) or the variables of the code that calls
+  it. Its arguments are copies: changing one inside does not change the caller's variable.
+  Functions can call functions defined before them, not themselves.
+- Functions are written out at every call, so they cost nothing extra: the code runs as if
+  written by hand.
+
+Vectors hold 2 to 4 numbers:
+
+| Vector code | Meaning |
+|-------------|---------|
+| `vec2(a, b)`, `vec3(a, b, c)`, `vec4(…)` | A vector. Numbers and vectors can be mixed: `vec4(v, 1.0)` with a `vec3 v`. One number fills every part: `vec3(0.5)`. |
+| `xyz`, `xyzw`, `cxyz`, `cxyzw`, `pxyz` | The state variables as vectors (`pxyz` read only): `xyz = p * scale + cxyz`. |
+| `v.x`, `v.yz`, `v.zyx` | Parts of a vector, in any order. They can be assigned too: `v.xy = v.yx`. |
+| `+ - * / %` | Part by part; a number goes with every part: `v * 2.0`. |
+| `abs(v)`, `min(v, w)`, `clamp(v, lo, hi)`, … | The built-in functions work part by part. |
+| `dot(a, b)`, `length(v)`, `normalize(v)`, `cross(a, b)` | Dot product, length, unit vector, cross product (`vec3`). |
+
+`let v = …` with a vector value declares a vector variable; `v = …`, `v += …` assign to all its
+parts at once (the new parts are computed from the old ones before any part changes).
+Comparisons and `&&`, `||` work on numbers only: compare parts, like `v.x < 1.0`.
 
 ### Distance estimate kinds
 

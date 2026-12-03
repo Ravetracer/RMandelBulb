@@ -37,6 +37,46 @@ fn every_formula_compiles_to_valid_wgsl() {
     validate(include_str!("../src/display.wgsl"), "display");
 }
 
+/// A formula written with functions, vectors and an enum parameter: valid WGSL (also in
+/// double-float) and the GPU matches the CPU.
+#[test]
+fn formula_helpers_compile_and_match_the_cpu() {
+    let src = r#"
+        formula "Vector Box Test" {
+            de linear
+            param scale "Scale" = -1.5 [-4, 4]
+            param fold "Fold" = 1 [0, 3]
+            param shape "Shape" = 1 enum("Cube", "Ball")
+            fn boxfold(v: vec3, f) = clamp(v, vec3(-f), vec3(f)) * 2.0 - v
+            fn ballfold(v: vec3) {
+                let r2 = dot(v, v)
+                let k = sel(r2 < 0.25, 4.0, sel(r2 < 1.0, 1.0 / r2, 1.0))
+                return vec4(v * k, k)
+            }
+            iter {
+                let p = boxfold(xyz, fold)
+                if shape == "Ball" {
+                    let q = ballfold(p)
+                    p = q.xyz
+                    dr = dr * q.w
+                }
+                xyz = p * scale + cxyz
+                dr = dr * abs(scale) + 1.0
+            }
+        }"#;
+    rmb_core::formula::add_source(src, "test").expect("formula");
+    let mut scene = Scene::default();
+    scene.fractal.slots = vec![Slot::new("Vector Box Test")];
+    scene.fractal.max_iterations = 12;
+    scene.camera.position = rmb_core::v3(0.0, -7.0, 2.5);
+    scene.camera.look_at(rmb_core::v3(0.0, 0.0, 0.0), rmb_core::v3(0.0, 0.0, 1.0));
+    let mut prog = Program::for_scene(&scene);
+    validate(&rmb_gpu::codegen::march_shader(&prog), "formula helpers");
+    prog.deep = Some([0.1, -0.2, 0.3]);
+    validate(&rmb_gpu::codegen::march_shader(&prog), "formula helpers (deep)");
+    parity(scene);
+}
+
 fn parity(scene: Scene) {
     if let Some((mean, big, len)) = gpu_cpu_difference(scene) {
         assert!(mean < 4.0, "mean difference {mean}");

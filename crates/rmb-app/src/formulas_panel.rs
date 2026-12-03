@@ -638,6 +638,17 @@ impl FormulasPanel {
                             v = v.round();
                             ui.end_row();
                         }
+                        ParamKind::Enum => {
+                            widgets::label(ui, &p.label, &tip);
+                            let mut k = (v.round().max(0.0) as usize).min(p.options.len().saturating_sub(1));
+                            egui::ComboBox::from_id_salt(("enum-param", &p.ident)).selected_text(p.options.get(k).map_or("", String::as_str)).show_ui(ui, |ui| {
+                                for (i, o) in p.options.iter().enumerate() {
+                                    ui.selectable_value(&mut k, i, o);
+                                }
+                            });
+                            v = k as f64;
+                            ui.end_row();
+                        }
                         ParamKind::Angle => {
                             widgets::label(ui, &p.label, &tip);
                             let r = widgets::fine_slider(ui, &mut v, p.min..=p.max, false, "°");

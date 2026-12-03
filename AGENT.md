@@ -169,6 +169,11 @@ cargo clippy -j 8 --workspace --all-targets
   maps slot numbers). GPU: only for those chains `cnt`/`run` in `codegen.rs` (`counts_init`,
   `counts_skip`, `emit_iter_counts`); other shaders are unchanged. The m3p import keeps the
   zero-count slots and maps the formula numbers (params `slot*`) to scene slots.
+- Language helpers (`lang.rs`): `fn`, vectors and `enum` parameters are expanded by the
+  parser into scalar statements (`Val`, `Bound`, `Scope::pre`/`share`, `Parser::call`); the
+  compilers never see them. Function bodies are checked once at the definition and parsed
+  again at every call (`FnDef::body` token position). Vector locals are named `v_x`…, vector
+  `init` constants `v.x`… in `FormulaDef::derived`.
 - Formula library (`formula/mod.rs`): a copy-on-write snapshot (`library()` returns an `Arc`;
   writers go through `change`), so nested lookups never wait for a writer. Every formula keeps
   its source text (`Formula::text`, from `lang::parse_library_texts`); `Program::signature`
