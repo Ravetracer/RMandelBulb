@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use egui::{RichText, Ui};
-use rmb_core::texture::{BlendMode, MAX_LAYERS, Mapping, MaskKind, Space, Target, TextureLayer};
+use rmb_core::texture::{Aging, BlendMode, MAX_LAYERS, Mapping, MaskKind, Space, Target, TextureLayer};
 
 use crate::{icons, theme, widgets};
 
@@ -133,9 +133,21 @@ pub fn layers_editor(ui: &mut Ui, layers: &mut Vec<TextureLayer>, id: &str) {
             _ => {}
         }
         ui.add_enabled_ui(n < MAX_LAYERS, |ui| {
-            if ui.button(format!("{}  Add layer", icons::PLUS)).on_hover_text(format!("Add a texture layer on top (up to {MAX_LAYERS} per material)")).clicked() {
-                layers.push(TextureLayer::default());
-            }
+            ui.horizontal(|ui| {
+                if ui.button(format!("{}  Add layer", icons::PLUS)).on_hover_text(format!("Add a texture layer on top (up to {MAX_LAYERS} per material)")).clicked() {
+                    layers.push(TextureLayer::default());
+                }
+                ui.menu_button(format!("{}  Aging", icons::PLUS), |ui| {
+                    for a in Aging::ALL {
+                        if ui.button(a.label()).on_hover_text(a.description()).clicked() {
+                            layers.push(a.layer());
+                            ui.close();
+                        }
+                    }
+                })
+                .response
+                .on_hover_text("Add an aging layer on top: moss, rust, dust, frost, snow or worn edges settling where they would in nature. Mask level is the amount; animate it to let the fractal age.");
+            });
         });
     }
 }
@@ -187,7 +199,7 @@ fn layer_editor(ui: &mut Ui, l: &mut TextureLayer, id: &str) {
         });
     }
     widgets::grid(ui, &format!("layer-mask-{id}"), |ui| {
-        widgets::label(ui, "Mask", "Where the layer shows. Image: the brightness of an image. Noise: random patches. Color value / Orbit trap: by the fractal's coloring. Height / Facing: along or facing a direction. Crevices: hollows and gaps. Edges: ridges and convex parts.");
+        widgets::label(ui, "Mask", "Where the layer shows. Image: the brightness of an image. Noise: random patches. Color value / Orbit trap: by the fractal's coloring. Height / Facing: along or facing a direction. Crevices: hollows and gaps. Edges: ridges and convex parts. Aging mix: crevices, facing, edges and noise weighed together.");
         egui::ComboBox::from_id_salt(format!("layer-mask-kind-{id}")).selected_text(l.mask_kind.label()).show_ui(ui, |ui| {
             for k in MaskKind::ALL {
                 ui.selectable_value(&mut l.mask_kind, k, k.label());
@@ -285,6 +297,7 @@ fn mask_controls(ui: &mut Ui, l: &mut TextureLayer, d: &TextureLayer) {
         MaskKind::Height => "Height range of the transition, around the origin of the layer's space",
         MaskKind::Crevices => "How far around a point to look for walls (larger: wider hollows count). Costs four distance estimates per hit.",
         MaskKind::Edges => "Size of the ridges that count as edges. Costs four distance estimates per hit.",
+        MaskKind::Mix => "Reach of the crevice and edge parts (how wide hollows and ridges count). Each of the two costs four distance estimates per hit.",
         MaskKind::Facing | MaskKind::Image => "",
     };
     if l.mask_kind != MaskKind::Facing {
@@ -292,10 +305,22 @@ fn mask_controls(ui: &mut Ui, l: &mut TextureLayer, d: &TextureLayer) {
     }
     widgets::slider(ui, "Mask level", "How much of the surface the layer covers (0: nothing, 1: everything). Animate it to let rust grow or heat spread.", &mut l.mask_level, 0.0..=1.0, d.mask_level);
     widgets::slider(ui, "Mask softness", "Width of the mask's edge (0: hard, 1: very soft)", &mut l.mask_softness, 0.0..=1.0, d.mask_softness);
-    if l.mask_kind == MaskKind::Noise {
+    if l.mask_kind == MaskKind::Mix {
+        let parts = [
+            ("Crevices", "Weight of hollows and gaps (negative: avoid them)"),
+            ("Facing", "Weight of parts facing the direction below, up by default (negative: parts facing away)"),
+            ("Edges", "Weight of ridges and convex parts (negative: hollows)"),
+            ("Noise", "Weight of random patches that break the mask up"),
+        ];
+        for (k, (name, tip)) in parts.iter().enumerate() {
+            widgets::slider(ui, name, tip, &mut l.mix[k], -1.0..=1.0, d.mix[k]);
+        }
+        widgets::slider_log(ui, "Noise size", "Size of the noise patches (units of the layer's space)", &mut l.mix_noise_size, 0.001..=10.0, d.mix_noise_size);
+    }
+    if matches!(l.mask_kind, MaskKind::Noise | MaskKind::Mix) {
         widgets::slider(ui, "Noise warp", "Bends the noise into streaks and swirls (0: plain patches). Offset and Drift move the noise.", &mut l.mask_warp, 0.0..=3.0, d.mask_warp);
     }
-    if matches!(l.mask_kind, MaskKind::Height | MaskKind::Facing) {
+    if matches!(l.mask_kind, MaskKind::Height | MaskKind::Facing | MaskKind::Mix) {
         for (k, axis) in ["X", "Y", "Z"].iter().enumerate() {
             widgets::slider(ui, &format!("Direction {axis}"), "Direction of the mask in the layer's space (Z is up): Height grows along it, Facing shows parts that face it", &mut l.mask_dir[k], -1.0..=1.0, d.mask_dir[k]);
         }

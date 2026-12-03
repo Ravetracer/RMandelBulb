@@ -29,7 +29,7 @@ example before and after. Real-time features (live input, VR preview) are out of
         Glow by temperature (black-body color, 600-1500 °C) for heated metal; masks can be
         animated (heat spreading, rust growing). Shares the mask code with the aging layers;
         presets "rusty iron", "hot forge iron", "tarnished copper"
-- [ ] Aging layers: moss, rust, dust, frost or snow settling where they would in nature, as
+- [x] Aging layers: moss, rust, dust, frost or snow settling where they would in nature, as
       material layers driven by ambient occlusion (crevices), slope (up-facing parts),
       curvature (edges wear, hollows collect) and noise; amount, color and roughness per
       layer, animatable (a fractal rusting or icing over time)

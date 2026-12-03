@@ -1211,7 +1211,7 @@ impl<'a> Shader<'a> {
         let cv = self.color_value(&h, V3::ZERO);
         let (base, _, _, e) = self.gradient(mat, cv, t);
         let base = self.model_color(&h, mat, base);
-        let (l, _) = self.apply_layers(mat, &h, V3::ZERO, cv, base, e, [0.0; crate::texture::MAX_LAYERS]);
+        let (l, _) = self.apply_layers(mat, &h, V3::ZERO, cv, base, e, [[0.0; 2]; crate::texture::MAX_LAYERS]);
         let e = if l.emis > 0.0 { l.emis * super::shimmer(&self.scene.material, p) } else { l.emis };
         l.base.map(|c| c * e)
     }
@@ -1258,7 +1258,7 @@ impl<'a> Shader<'a> {
 
     /// Where the texture layers of a hit are evaluated (`n`: world normal, zero if unknown).
     fn layer_coord(&self, h: &Hit, n: V3, cv: f64) -> crate::texture::Coord {
-        let mut c = crate::texture::Coord { obj: h.pos, world: h.pos, n_obj: n, n_world: n, value: cv, trap: h.orbit.trap, probe: [0.0; crate::texture::MAX_LAYERS] };
+        let mut c = crate::texture::Coord { obj: h.pos, world: h.pos, n_obj: n, n_world: n, value: cv, trap: h.orbit.trap, probe: [[0.0; 2]; crate::texture::MAX_LAYERS] };
         if let Some(ob) = (h.orbit.object > 0).then(|| self.prog.objects.get(h.orbit.object as usize - 1)).flatten() {
             c.obj = ob.local(h.pos);
             c.n_obj = crate::compose::rotate(&ob.inv, n);
@@ -1269,8 +1269,8 @@ impl<'a> Shader<'a> {
     /// Raw values of the probe masks (crevices, edges) of material `mat` at hit `h` with world
     /// normal `n` (zero: none): four distance estimates per such layer around the hit, in
     /// world units of the layer's mask size. No random numbers.
-    fn layer_probes(&self, ev: &mut Evaluator, mat: usize, h: &Hit, n: V3) -> [f64; crate::texture::MAX_LAYERS] {
-        let mut out = [0.0; crate::texture::MAX_LAYERS];
+    fn layer_probes(&self, ev: &mut Evaluator, mat: usize, h: &Hit, n: V3) -> [crate::texture::Probe; crate::texture::MAX_LAYERS] {
+        let mut out = [[0.0; 2]; crate::texture::MAX_LAYERS];
         if !self.prog.mask_probes || n == V3::ZERO {
             return out;
         }
@@ -1280,14 +1280,15 @@ impl<'a> Shader<'a> {
         }
         ev.simple_plants = self.prog.plant_simple_shading;
         for (i, p) in self.materials[mat].layers.iter().enumerate() {
-            let kind = p.layer.mask_kind;
-            if !kind.probes() || p.layer.target.bends() {
-                continue;
-            }
             let reach = p.layer.mask_scale.abs().max(1e-9);
-            let pts = crate::texture::probe_points(kind, h.pos, n, reach);
-            let d = pts.map(|q| ev.de(q, reach * 0.025));
-            out[i] = crate::texture::probe_value(kind, d, reach);
+            let needs = p.layer.probe_needs();
+            for (k, kind) in [crate::texture::MaskKind::Crevices, crate::texture::MaskKind::Edges].into_iter().enumerate() {
+                if needs[k] {
+                    let pts = crate::texture::probe_points(kind, h.pos, n, reach);
+                    let d = pts.map(|q| ev.de(q, reach * 0.025));
+                    out[i][k] = crate::texture::probe_value(kind, d, reach);
+                }
+            }
         }
         (ev.water_mode, ev.simple_plants) = (mode, simple);
         out
@@ -1296,7 +1297,7 @@ impl<'a> Shader<'a> {
     /// Applies the texture layers of material `mat`: surface color, emission and the bumped
     /// normal (unchanged when `n` is zero). `probe`: the probe mask values (`layer_probes`).
     #[allow(clippy::too_many_arguments)]
-    fn apply_layers(&self, mat: usize, h: &Hit, n: V3, cv: f64, base: [f64; 3], emis: f64, probe: [f64; crate::texture::MAX_LAYERS]) -> (crate::texture::Applied, V3) {
+    fn apply_layers(&self, mat: usize, h: &Hit, n: V3, cv: f64, base: [f64; 3], emis: f64, probe: [crate::texture::Probe; crate::texture::MAX_LAYERS]) -> (crate::texture::Applied, V3) {
         let layers = &self.materials[mat].layers;
         if layers.is_empty() {
             return (crate::texture::Applied::plain(base, emis), n);

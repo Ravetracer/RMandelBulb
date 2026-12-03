@@ -565,7 +565,7 @@ impl Program {
         for l in used.flatten().filter(|l| l.enabled) {
             p.layers = true;
             p.bump |= l.target.bends();
-            p.mask_probes |= l.mask_kind.probes() && !l.target.bends();
+            p.mask_probes |= l.probe_needs().contains(&true);
         }
         let plants = p.objects.iter().any(|o| o.plants.is_some());
         p.plant_simple_shading = scene.march.plant_simple_shading && plants;

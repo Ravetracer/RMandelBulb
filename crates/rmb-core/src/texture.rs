@@ -158,10 +158,13 @@ pub enum MaskKind {
     Crevices,
     /// Edges: convex parts (curvature over `mask_scale`, distance probes around the point).
     Edges,
+    /// Aging mix: crevices, facing, edges and noise weighed by `mix` (moss in hollows, snow on
+    /// top, worn edges); probes over `mask_scale`, noise patches of `mix_noise_size`.
+    Mix,
 }
 
 impl MaskKind {
-    pub const ALL: [MaskKind; 8] = [MaskKind::Image, MaskKind::Noise, MaskKind::Value, MaskKind::Trap, MaskKind::Height, MaskKind::Facing, MaskKind::Crevices, MaskKind::Edges];
+    pub const ALL: [MaskKind; 9] = [MaskKind::Image, MaskKind::Noise, MaskKind::Value, MaskKind::Trap, MaskKind::Height, MaskKind::Facing, MaskKind::Crevices, MaskKind::Edges, MaskKind::Mix];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -173,6 +176,7 @@ impl MaskKind {
             MaskKind::Facing => "Facing",
             MaskKind::Crevices => "Crevices",
             MaskKind::Edges => "Edges",
+            MaskKind::Mix => "Aging mix",
         }
     }
 
@@ -180,11 +184,14 @@ impl MaskKind {
         self as u32
     }
 
-    /// The mask needs distance probes at the hit (crevices, edges).
+    /// The mask can need distance probes at the hit (crevices, edges, mix).
     pub fn probes(self) -> bool {
-        matches!(self, MaskKind::Crevices | MaskKind::Edges)
+        matches!(self, MaskKind::Crevices | MaskKind::Edges | MaskKind::Mix)
     }
 }
+
+/// Raw probe values of a layer: crevices, edges (see [`probe_value`]).
+pub type Probe = [f64; 2];
 
 impl Target {
     pub const ALL: [Target; 7] = [Target::Color, Target::Material, Target::Bump, Target::Normal, Target::Emission, Target::Specular, Target::Roughness];
@@ -261,10 +268,31 @@ pub struct TextureLayer {
     pub roughness: f64,
     /// Material layers: the layer's color shines by itself with this strength.
     pub glow: f64,
+    /// Aging mix: weights of crevices, facing (`mask_dir`), edges and noise; negative weights
+    /// avoid that part (-1..1 each).
+    pub mix: [f64; 4],
+    /// Aging mix: size of the noise patches.
+    pub mix_noise_size: f64,
     /// Material layers: heat glow in degrees Celsius (0 = off; from about 500 the metal glows
     /// dark red, 1000 orange, 1500 yellow-white): replaces the color by the black-body color
     /// and adds its glow.
     pub temperature: f64,
+}
+
+impl TextureLayer {
+    /// Which distance probes the layer's mask needs: crevices, edges (never for bumps and
+    /// normal maps).
+    pub fn probe_needs(&self) -> [bool; 2] {
+        if self.target.bends() {
+            return [false; 2];
+        }
+        match self.mask_kind {
+            MaskKind::Crevices => [true, false],
+            MaskKind::Edges => [false, true],
+            MaskKind::Mix => [self.mix[0] != 0.0, self.mix[2] != 0.0],
+            _ => [false; 2],
+        }
+    }
 }
 
 impl Default for TextureLayer {
@@ -297,6 +325,73 @@ impl Default for TextureLayer {
             roughness: 0.5,
             glow: 0.0,
             temperature: 0.0,
+            mix: [1.0, 0.0, 0.0, 0.5],
+            mix_noise_size: 0.3,
+        }
+    }
+}
+
+/// Ready-made aging layers: material layers with an aging mix mask.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Aging {
+    Moss,
+    Rust,
+    Dust,
+    Frost,
+    Snow,
+    WornEdges,
+}
+
+impl Aging {
+    pub const ALL: [Aging; 6] = [Aging::Moss, Aging::Rust, Aging::Dust, Aging::Frost, Aging::Snow, Aging::WornEdges];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Aging::Moss => "Moss",
+            Aging::Rust => "Rust",
+            Aging::Dust => "Dust",
+            Aging::Frost => "Frost",
+            Aging::Snow => "Snow",
+            Aging::WornEdges => "Worn edges",
+        }
+    }
+
+    /// Where the layer settles (hover text).
+    pub fn description(self) -> &'static str {
+        match self {
+            Aging::Moss => "Dull green in hollows and on up-facing parts, in patches",
+            Aging::Rust => "Dull brown-orange in crevices and patches, not on the edges",
+            Aging::Dust => "A dull gray-beige film on up-facing parts and in hollows",
+            Aging::Frost => "Icy white crystals on edges and ridges, in patches",
+            Aging::Snow => "White on up-facing parts, a little broken up",
+            Aging::WornEdges => "Bright bare metal where the edges are worn",
+        }
+    }
+
+    /// The layer (a Material layer in world space, Z up; Mask level is the amount).
+    pub fn layer(self) -> TextureLayer {
+        let (color, shine, roughness, mix, level, softness) = match self {
+            Aging::Moss => ([0.2, 0.34, 0.1], 0.0, 1.0, [0.6, 0.6, 0.0, 0.5], 0.45, 0.4),
+            Aging::Rust => ([0.45, 0.17, 0.05], 0.1, 0.9, [0.7, 0.0, -0.3, 0.6], 0.5, 0.3),
+            Aging::Dust => ([0.55, 0.5, 0.42], 0.2, 0.95, [0.3, 1.0, 0.0, 0.2], 0.5, 0.6),
+            Aging::Frost => ([0.85, 0.9, 0.95], 0.6, 0.4, [0.0, 0.0, 0.7, 0.5], 0.45, 0.3),
+            Aging::Snow => ([0.95, 0.96, 0.98], 0.5, 0.7, [0.2, 1.0, 0.0, 0.25], 0.42, 0.15),
+            Aging::WornEdges => ([0.75, 0.75, 0.78], 1.5, 0.15, [0.0, 0.0, 1.0, 0.3], 0.35, 0.3),
+        };
+        TextureLayer {
+            target: Target::Material,
+            space: Space::World,
+            mask_kind: MaskKind::Mix,
+            mask_scale: 0.1,
+            mask_level: level,
+            mask_softness: softness,
+            mask_dir: [0.0, 0.0, 1.0],
+            mix,
+            mix_noise_size: 0.25,
+            color,
+            shine,
+            roughness,
+            ..TextureLayer::default()
         }
     }
 }
@@ -352,7 +447,7 @@ pub struct Coord {
     pub trap: f64,
     /// Raw values of the probe masks (crevices, edges) per prepared layer, from
     /// [`probe_points`] (0 where the layer has none or the normal is unknown).
-    pub probe: [f64; MAX_LAYERS],
+    pub probe: [Probe; MAX_LAYERS],
 }
 
 /// Black-body color (linear, brightest channel 1) and glow strength of a surface at
@@ -433,7 +528,7 @@ fn mask_noise(q: V3, warp: f64) -> f64 {
 
 /// The procedural mask of layer `p` (1 for image masks: those are part of the opacity in
 /// `layer_at`) at `q` with normal `n` (layer space; zero: unknown), with the raw probe value.
-pub fn procedural_mask(p: &Prepared, q: V3, n: V3, value: f64, trap: f64, probe: f64) -> f64 {
+pub fn procedural_mask(p: &Prepared, q: V3, n: V3, value: f64, trap: f64, probe: Probe) -> f64 {
     let l = &p.layer;
     let s = l.mask_scale.abs().max(1e-9);
     let dir = v3(l.mask_dir[0], l.mask_dir[1], l.mask_dir[2]);
@@ -451,7 +546,18 @@ pub fn procedural_mask(p: &Prepared, q: V3, n: V3, value: f64, trap: f64, probe:
             let len = n.length();
             if len > 1e-12 { 0.5 + 0.5 * n.dot(dir) / len } else { 0.5 }
         }
-        MaskKind::Crevices | MaskKind::Edges => probe,
+        MaskKind::Crevices => probe[0],
+        MaskKind::Edges => probe[1],
+        MaskKind::Mix => {
+            // Each part from -1 to 1, weighed; 0.5 where the weighted parts balance.
+            let facing = if n.length() > 1e-12 { n.dot(dir) / n.length() } else { 0.0 };
+            let ns = l.mix_noise_size.abs().max(1e-9);
+            let noise = mask_noise(rotate(&p.rot, q) * (1.0 / ns) + v3(l.offset[0], l.offset[1], l.offset[2]), l.mask_warp);
+            let parts = [probe[0] * 2.0 - 1.0, facing, probe[1] * 2.0 - 1.0, noise * 2.0 - 1.0];
+            let w = l.mix.map(|w| w.clamp(-1.0, 1.0));
+            let total: f64 = w.iter().map(|w| w.abs()).sum();
+            if total < 1e-9 { 0.5 } else { 0.5 + 0.5 * (0..4).map(|k| w[k] * parts[k]).sum::<f64>() / total }
+        }
     };
     let level = l.mask_level.clamp(0.0, 1.0);
     let w = l.mask_softness.clamp(0.0, 1.0) * 0.5;
@@ -818,7 +924,7 @@ mod tests {
 
     #[test]
     fn color_mask_and_emission_layers() {
-        let c = Coord { obj: v3(0.25, 0.25, 0.0), world: v3(0.25, 0.25, 0.0), n_obj: v3(0.0, 0.0, 1.0), n_world: v3(0.0, 0.0, 1.0), value: 0.0, trap: 0.0, probe: [0.0; MAX_LAYERS] };
+        let c = Coord { obj: v3(0.25, 0.25, 0.0), world: v3(0.25, 0.25, 0.0), n_obj: v3(0.0, 0.0, 1.0), n_world: v3(0.0, 0.0, 1.0), value: 0.0, trap: 0.0, probe: [[0.0; 2]; MAX_LAYERS] };
         let base = [0.5, 0.5, 0.5];
         // A red layer at half opacity.
         let red = prepared(TextureLayer { color: [1.0, 0.0, 0.0], opacity: 0.5, mapping: Mapping::PlanarXY, ..Default::default() }, None);
@@ -865,7 +971,7 @@ mod tests {
         let m = Arc::new(Map { number: -1, width: w, height: w, pixels: vec![[255, 128, 230]; 16], alpha: None });
         let l = TextureLayer { image: "n".into(), target: Target::Normal, mapping: Mapping::PlanarXY, strength: 1.0, ..Default::default() };
         let n = v3(0.0, 0.0, 1.0);
-        let c = Coord { obj: v3(0.3, 0.3, 0.0), world: v3(0.3, 0.3, 0.0), n_obj: n, n_world: n, value: 0.0, trap: 0.0, probe: [0.0; MAX_LAYERS] };
+        let c = Coord { obj: v3(0.3, 0.3, 0.0), world: v3(0.3, 0.3, 0.0), n_obj: n, n_world: n, value: 0.0, trap: 0.0, probe: [[0.0; 2]; MAX_LAYERS] };
         let b = bump(&[prepared(l, Some(m))], &c, &|v| v);
         assert!(b.x > 0.5 && b.y.abs() < 0.05 && b.z > 0.3, "{b:?}");
     }
@@ -879,7 +985,7 @@ mod tests {
         let l = TextureLayer { image: "ramp".into(), target: Target::Bump, mapping: Mapping::PlanarXY, strength: 8.0, ..Default::default() };
         let p = prepared(l, Some(m));
         let n = v3(0.0, 0.0, 1.0);
-        let c = Coord { obj: v3(0.5, 0.5, 0.0), world: v3(0.5, 0.5, 0.0), n_obj: n, n_world: n, value: 0.0, trap: 0.0, probe: [0.0; MAX_LAYERS] };
+        let c = Coord { obj: v3(0.5, 0.5, 0.0), world: v3(0.5, 0.5, 0.0), n_obj: n, n_world: n, value: 0.0, trap: 0.0, probe: [[0.0; 2]; MAX_LAYERS] };
         let b = bump(&[p], &c, &|v| v);
         assert!(b.x < -0.1 && b.y.abs() < 1e-9 && b.z > 0.5, "{b:?}");
         assert!((b.length() - 1.0).abs() < 1e-12);
@@ -895,21 +1001,21 @@ mod tests {
         for kind in MaskKind::ALL.into_iter().filter(|&k| k != MaskKind::Image) {
             for soft in [0.0, 0.3, 1.0] {
                 for (q, probe) in [(v3(0.3, -0.7, 0.2), 0.0), (v3(-2.0, 1.0, 0.5), 1.0), (v3(0.1, 0.1, -0.4), 0.5)] {
-                    let none = procedural_mask(&mask_layer(kind, 0.0, soft), q, n, 0.37, 0.2, probe);
-                    let all = procedural_mask(&mask_layer(kind, 1.0, soft), q, n, 0.37, 0.2, probe);
+                    let none = procedural_mask(&mask_layer(kind, 0.0, soft), q, n, 0.37, 0.2, [probe, probe]);
+                    let all = procedural_mask(&mask_layer(kind, 1.0, soft), q, n, 0.37, 0.2, [probe, probe]);
                     assert_eq!((none, all), (0.0, 1.0), "{kind:?} soft {soft}");
                 }
             }
         }
-        assert_eq!(procedural_mask(&mask_layer(MaskKind::Image, 0.0, 0.0), V3::ZERO, n, 0.0, 0.0, 0.0), 1.0);
+        assert_eq!(procedural_mask(&mask_layer(MaskKind::Image, 0.0, 0.0), V3::ZERO, n, 0.0, 0.0, [0.0; 2]), 1.0);
         // Facing: up-facing parts pass at level 0.5, down-facing ones do not.
         let l = mask_layer(MaskKind::Facing, 0.5, 0.0);
-        assert_eq!(procedural_mask(&l, V3::ZERO, n, 0.0, 0.0, 0.0), 1.0);
-        assert_eq!(procedural_mask(&l, V3::ZERO, -n, 0.0, 0.0, 0.0), 0.0);
+        assert_eq!(procedural_mask(&l, V3::ZERO, n, 0.0, 0.0, [0.0; 2]), 1.0);
+        assert_eq!(procedural_mask(&l, V3::ZERO, -n, 0.0, 0.0, [0.0; 2]), 0.0);
         // Invert flips the mask.
         let mut l = mask_layer(MaskKind::Height, 0.5, 0.0);
         l.layer.mask_invert = true;
-        assert_eq!(procedural_mask(&l, v3(0.0, 0.0, 0.3), n, 0.0, 0.0, 0.0), 0.0);
+        assert_eq!(procedural_mask(&l, v3(0.0, 0.0, 0.3), n, 0.0, 0.0, [0.0; 2]), 0.0);
     }
 
     #[test]
@@ -920,7 +1026,7 @@ mod tests {
         let count = 4000;
         for i in 0..count {
             let q = v3((i % 63) as f64 * 0.37, (i / 63) as f64 * 0.41, (i % 7) as f64 * 0.53);
-            on += (procedural_mask(&l, q, V3::ZERO, 0.0, 0.0, 0.0) > 0.5) as usize;
+            on += (procedural_mask(&l, q, V3::ZERO, 0.0, 0.0, [0.0; 2]) > 0.5) as usize;
         }
         let frac = on as f64 / count as f64;
         assert!((0.15..0.45).contains(&frac), "{frac}");
@@ -959,12 +1065,49 @@ mod tests {
     #[test]
     fn material_layer_blends_every_property() {
         let l = TextureLayer { target: Target::Material, color: [1.0, 0.0, 0.0], shine: 0.0, roughness: 0.9, glow: 3.0, opacity: 0.5, ..Default::default() };
-        let c = Coord { obj: V3::ZERO, world: V3::ZERO, n_obj: V3::ZERO, n_world: V3::ZERO, value: 0.0, trap: 0.0, probe: [0.0; MAX_LAYERS] };
+        let c = Coord { obj: V3::ZERO, world: V3::ZERO, n_obj: V3::ZERO, n_world: V3::ZERO, value: 0.0, trap: 0.0, probe: [[0.0; 2]; MAX_LAYERS] };
         let a = apply(&[prepared(l, None)], &c, false, [0.0, 0.0, 1.0], 1.0);
         assert_eq!(a.base, [0.5, 0.0, 0.5]);
         assert!((a.spec - 0.5).abs() < 1e-12);
         assert!((a.emis - 2.0).abs() < 1e-12);
         assert_eq!((a.rough_keep, a.gloss_keep), (0.5, 0.5));
         assert!((a.rough_add - 0.45).abs() < 1e-12 && (a.gloss_add - 0.45).abs() < 1e-12);
+    }
+
+    #[test]
+    fn mix_mask_weighs_its_parts() {
+        let n = v3(0.0, 0.0, 1.0);
+        let mix = |w: [f64; 4]| prepared(TextureLayer { mask_kind: MaskKind::Mix, mix: w, mask_level: 0.5, mask_softness: 0.0, ..Default::default() }, None);
+        let m = |l: &Prepared, n: V3, probe: Probe| procedural_mask(l, V3::ZERO, n, 0.0, 0.0, probe);
+        let facing = mix([0.0, 1.0, 0.0, 0.0]);
+        assert_eq!((m(&facing, n, [0.0, 0.5]), m(&facing, -n, [0.0, 0.5])), (1.0, 0.0));
+        let crevices = mix([1.0, 0.0, 0.0, 0.0]);
+        assert_eq!((m(&crevices, n, [0.9, 0.5]), m(&crevices, n, [0.1, 0.5])), (1.0, 0.0));
+        // Negative edge weight: hollows (edge value below 0.5) pass, ridges do not.
+        let hollows = mix([0.0, 0.0, -1.0, 0.0]);
+        assert_eq!((m(&hollows, n, [0.0, 0.2]), m(&hollows, n, [0.0, 0.8])), (1.0, 0.0));
+        // No weights: balanced, nothing above the middle level.
+        assert_eq!(m(&mix([0.0; 4]), n, [1.0, 1.0]), 0.0);
+    }
+
+    #[test]
+    fn aging_layers_settle_where_they_should() {
+        for a in Aging::ALL {
+            let l = a.layer();
+            assert_eq!((l.target, l.mask_kind), (Target::Material, MaskKind::Mix), "{a:?}");
+            assert!(l.mix.iter().any(|w| *w != 0.0), "{a:?}");
+            assert_eq!(l.probe_needs(), [l.mix[0] != 0.0, l.mix[2] != 0.0]);
+        }
+        // Snow covers an open top face and leaves the underside bare, wherever the noise is.
+        let snow = prepared(Aging::Snow.layer(), None);
+        let n = v3(0.0, 0.0, 1.0);
+        for i in 0..50 {
+            let q = v3(i as f64 * 0.37, i as f64 * 0.11, 0.0);
+            assert_eq!(procedural_mask(&snow, q, n, 0.0, 0.0, [0.0, 0.5]), 1.0);
+            assert_eq!(procedural_mask(&snow, q, -n, 0.0, 0.0, [0.0, 0.5]), 0.0);
+        }
+        // Bumps never probe.
+        let bump = TextureLayer { target: Target::Bump, ..Aging::Rust.layer() };
+        assert_eq!(bump.probe_needs(), [false, false]);
     }
 }

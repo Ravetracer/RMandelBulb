@@ -985,11 +985,14 @@ cargo clippy -j 8 --workspace --all-targets
   the opacity; Crevices and Edges need four distance estimates per hit (`probe_points` /
   `probe_value`, CPU `Shader::layer_probes`, WGSL `layer_probes` with one `de_at` call site in
   a loop), switched on by `Program::mask_probes` (WGSL `MASK_PROBES`). Level 0 and 1 are exact
-  (nothing / everything) on both sides. `texture::bump` bends the normal for bump and normal map
+  (nothing / everything) on both sides. The Aging mix mask (`MaskKind::Mix`) weighs crevices,
+  facing, edges and noise (`mix`); a layer can need both probes (`TextureLayer::probe_needs`,
+  `Probe` = [crevices, edges]; WGSL `Probes`, `layer_probes` loops 4 layers × 2 kinds × 4
+  points). `texture::Aging` holds the aging presets (Material layers in world space). `texture::bump` bends the normal for bump and normal map
   layers (normal maps: tangent frame from one-texel differences of the layer's u/v, per
   triplanar projection). `Map::alpha` keeps an image's alpha channel; `TextureLayer::drift`
   scrolls the offset in animations (phase `m.l{i}.{k}`). GPU: layer parameters in `lut` from
-  `LUT_LAYERS` (4 layers × 10 entries per material, [6].w: use alpha; [7]..[9] mask and material settings, see march.wgsl), layer images in the
+  `LUT_LAYERS` (4 layers × 11 entries per material, [6].w: use alpha; [7]..[10] mask and material settings, see march.wgsl), layer images in the
   `maps` buffer under 0xffffffef − index (`renderer.rs::layer_images`); texels are packed with
   alpha in the top byte (255 without).
 - Compile-time switches keep shaders small: `LAYERS`, `BUMP` and `MODELS` (codegen.rs, from

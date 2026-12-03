@@ -264,7 +264,8 @@ top of the gradient colors, or use them as relief, glow, shine or roughness. A m
 where each layer shows: an image or a procedural mask (noise, height, crevices, edges, …).
 Material layers with masks make mixed materials such as polished iron with rust in the hollows
 or glowing hot patches. **Add layer** adds one on
-top. The list shows the top layer first; the eye icon hides a layer, and the arrows, copy and
+top, **Aging** adds a ready-made aging layer (see *Aging layers* below). The list shows the
+top layer first; the eye icon hides a layer, and the arrows, copy and
 trash icons move, duplicate and delete it.
 
 The **Target** list at the top of a layer chooses what it changes:
@@ -325,14 +326,39 @@ and *Tarnished copper*.
 | **Facing** | on parts facing **Direction X/Y/Z**: up for snow, dust or moss. | – |
 | **Crevices** | in hollows and gaps (how enclosed the surface is). | How far to look for walls |
 | **Edges** | on ridges and convex parts. | Size of the ridges |
+| **Aging mix** | where crevices, facing, edges and noise together say so (see below). | Reach of the crevice and edge parts |
 
 - **Mask level**: how much of the surface the layer covers, from 0 (nothing) to 1 (everything).
 - **Mask softness**: width of the edge, from hard (0) to very soft (1).
 - **Invert mask** swaps the shown and hidden parts.
 
-*Crevices* and *Edges* measure the distance to the surface at four points near each hit, so
-they cost some speed (nothing when no layer uses them). They do not work on Bump and Normal
-layers.
+*Crevices* and *Edges* (also as parts of *Aging mix*) measure the distance to the surface at
+four points near each hit, so they cost some speed (nothing when no layer uses them). They do
+not work on Bump and Normal layers.
+
+**Aging mix** weighs four parts, each from -1 to 1: **Crevices** (hollows and gaps),
+**Facing** (parts facing **Direction X/Y/Z**, up by default), **Edges** (ridges; negative:
+hollows) and **Noise** (random patches of **Noise size**, bent by **Noise warp**). A negative
+weight avoids that part. Where the weighted parts balance, the mask sits in the middle, so
+**Mask level** 0.5 covers about the parts the weights favor, and higher levels spread further.
+
+### Aging layers
+
+**Aging** next to **Add layer** adds a Material layer with an Aging mix mask that settles like
+the real thing:
+
+| Aging layer | Settles … |
+|-------------|-----------|
+| **Moss** | dull green in hollows and on up-facing parts, in patches. |
+| **Rust** | brown-orange in crevices and patches, not on the edges. |
+| **Dust** | as a gray-beige film on up-facing parts and in hollows. |
+| **Frost** | as icy white on edges and ridges, in patches. |
+| **Snow** | white on up-facing parts, a little broken up. |
+| **Worn edges** | as bright bare metal where the edges are worn. |
+
+They work in world space with Z up, so snow and dust stay on top when objects turn. **Mask
+level** is the amount; keyframe it to let the fractal rust, gather moss or ice over. Color,
+Shine, Roughness, the weights and the reach can all be changed afterwards.
 
 *Animation:* **Mask level** can be keyframed, so rust grows or heat spreads over time; a
 falling **Temperature** lets the metal cool down, and **Drift** moves noise masks.

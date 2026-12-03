@@ -12,6 +12,10 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- Aging layers: moss, rust, dust, frost, snow and worn edges settle where they would in nature.
+  **Aging** in the texture layers adds one; its new **Aging mix** mask weighs crevices,
+  up-facing parts, edges and noise. Mask level is the amount and can be animated.
+
 - Mixed materials: a new **Material** target for texture layers blends a whole other material
   over the one below (color, shine, roughness, glow), and **Temperature** turns it into
   glowing hot metal (black-body color, 600-1500 °C). Every texture layer can use a procedural

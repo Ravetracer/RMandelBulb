@@ -493,7 +493,7 @@ fn layer_images(scene: &Scene) -> Vec<String> {
 }
 
 /// The texture layers of the main material and the objects' own ones (appended to `lut` at
-/// `LUT_LAYERS`: per material 4 layers of 10 entries, see march.wgsl).
+/// `LUT_LAYERS`: per material 4 layers of 11 entries, see march.wgsl).
 fn layers_gpu(scene: &Scene, lut: &mut Vec<[f32; 4]>) {
     let images = layer_images(scene);
     let index = |m: &Option<std::sync::Arc<rmb_core::maps::Map>>, name: &str| match m {
@@ -505,8 +505,8 @@ fn layers_gpu(scene: &Scene, lut: &mut Vec<[f32; 4]>) {
     for (m, layers) in lists.take(9).enumerate() {
         let prepared = rmb_core::texture::prepare(layers);
         for i in 0..rmb_core::texture::MAX_LAYERS {
-            let base = LUT_LAYERS + (m * 4 + i) * 10;
-            lut.resize(base + 10, [0.0; 4]);
+            let base = LUT_LAYERS + (m * 4 + i) * 11;
+            lut.resize(base + 11, [0.0; 4]);
             let Some(p) = prepared.get(i) else {
                 lut[base][0] = -1.0;
                 continue;
@@ -526,14 +526,15 @@ fn layers_gpu(scene: &Scene, lut: &mut Vec<[f32; 4]>) {
             let d = rmb_core::v3(l.mask_dir[0], l.mask_dir[1], l.mask_dir[2]);
             let d = if d.length() > 1e-12 { d.normalize() } else { rmb_core::v3(0.0, 0.0, 1.0) };
             lut[base + 8] = [f(l.mask_warp), f(d.x), f(d.y), f(d.z)];
-            lut[base + 9] = [f(l.shine), f(l.roughness), f(l.glow), 0.0];
+            lut[base + 9] = [f(l.shine), f(l.roughness), f(l.glow), f(l.mix_noise_size)];
+            lut[base + 10] = l.mix.map(|w| f(w.clamp(-1.0, 1.0)));
         }
     }
 }
 
 /// LUT entries before the glow bands (march.wgsl `LUT_BANDS`): after the texture layers of 9
 /// materials.
-const LUT_BANDS: usize = LUT_LAYERS + 9 * rmb_core::texture::MAX_LAYERS * 10;
+const LUT_BANDS: usize = LUT_LAYERS + 9 * rmb_core::texture::MAX_LAYERS * 11;
 
 /// The glow bands of the main material and the objects' own ones (appended to `lut` at
 /// `LUT_BANDS`: per material `MAX_BANDS` bands of 2 entries: position, half width, core half
@@ -670,7 +671,7 @@ fn bands_gpu(scene: &Scene, lut: &mut Vec<[f32; 4]>) {
     }
 }
 
-const _: () = assert!(LUT_BANDS == 5608, "march.wgsl LUT_BANDS");
+const _: () = assert!(LUT_BANDS == 5644, "march.wgsl LUT_BANDS");
 
 /// The object buffer and the LUT blocks of their materials (appended to `lut`).
 fn objects_gpu(scene: &Scene, prog: &Program, lut: &mut Vec<[f32; 4]>) -> Vec<ObjGpu> {

@@ -1280,6 +1280,33 @@ fn gpu_matches_cpu_with_mixed_materials() {
 }
 
 #[test]
+fn gpu_matches_cpu_with_aging_layers() {
+    use rmb_core::texture::{Aging, MaskKind, TextureLayer};
+    let mut scene = Scene::default();
+    scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
+    scene.material.reflection = 0.5;
+    // Moss (crevices, facing, noise), worn edges (edge probes), snow, and a mix that needs
+    // both probes.
+    scene.material.layers = vec![
+        Aging::Moss.layer(),
+        Aging::WornEdges.layer(),
+        TextureLayer { mask_level: 0.6, ..Aging::Snow.layer() },
+        TextureLayer { mix: [0.5, -0.3, 0.6, 0.4], mask_warp: 0.5, mask_dir: [1.0, 0.0, 0.5], color: [0.8, 0.1, 0.6], glow: 0.4, ..Aging::Frost.layer() },
+    ];
+    assert!(scene.material.layers.iter().all(|l| l.mask_kind == MaskKind::Mix));
+    let cpu = |s: &Scene| {
+        let mut r = rmb_core::render::cpu::CpuRenderer::new(s.clone(), 48, 32);
+        r.render_pass();
+        r.rgba8()
+    };
+    let mut plain = scene.clone();
+    plain.material.layers.clear();
+    let changed = cpu(&scene).iter().zip(cpu(&plain)).filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8).count();
+    assert!(changed > 500, "the layers change only {changed} channels");
+    parity(scene);
+}
+
+#[test]
 fn gpu_matches_cpu_with_alpha_normal_specular_and_roughness_layers() {
     use rmb_core::compose::{ObjectMaterial, Primitive, SceneObject, Shape, Transform};
     use rmb_core::texture::{Mapping, Target, TextureLayer};

@@ -3289,11 +3289,11 @@ fn light_through(hp: vec3<f32>, l: vec3<f32>) -> f32 {
     return exp(-inside * step / u.transl.y);
 }
 
-// Mirrors Shader::layer_probes: the raw probe mask values (crevices, edges) of the layers of
-// object `obj` at `pos` with world normal `n`, four distance estimates per such layer (one
-// call site).
-fn layer_probes(obj: u32, pos: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
-    var out = vec4<f32>(0.0);
+// Mirrors Shader::layer_probes: the raw probe values (crevices, edges) of the layers of object
+// `obj` at `pos` with world normal `n`, four distance estimates per needed probe (one call
+// site).
+fn layer_probes(obj: u32, pos: vec3<f32>, n: vec3<f32>) -> Probes {
+    var out = Probes(vec4<f32>(0.0), vec4<f32>(0.0));
     let mode = water_mode;
     if (MEDIUM) {
         water_mode = 2u;
@@ -3301,21 +3301,23 @@ fn layer_probes(obj: u32, pos: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
     let simple = simple_plants;
     simple_plants = u.cover[3].x > 0.5;
     let m = layer_space(obj, pos, n).m;
-    for (var i = 0u; i < 16u; i++) {
-        let li = i / 4u;
+    var sum = 0.0;
+    // Per layer: 4 crevice probes, then 4 edge probes.
+    for (var i = 0u; i < 32u; i++) {
+        let li = i / 8u;
+        let edges = ((i / 4u) % 2u) == 1u;
         let k = i % 4u;
         let b = layer_base(m, li);
         if (lut[b].x < 0.0) {
             break;
         }
-        let kind = u32(lut[b + 7u].x);
-        let tgt = u32(lut[b].w);
-        if ((kind != 6u && kind != 7u) || tgt == 1u || tgt == 5u) {
+        let needs = probe_needs(b);
+        if ((edges && !needs.y) || (!edges && !needs.x)) {
             continue;
         }
         let h = max(abs(lut[b + 7u].y), 1.0e-9);
         var q = pos + n * (h * f32(k + 1u) * 0.25);
-        if (kind == 7u) {
+        if (edges) {
             // A tetrahedron of radius h around the point h above the surface.
             let kk = h / sqrt(3.0);
             var o = vec3<f32>(kk, kk, kk);
@@ -3329,14 +3331,17 @@ fn layer_probes(obj: u32, pos: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
             q = pos + n * h + o;
         }
         let d = de_at(q, h * 0.025);
-        if (kind == 7u) {
-            out[li] += d;
+        if (edges) {
+            if (k == 0u) {
+                sum = 0.0;
+            }
+            sum += d;
             if (k == 3u) {
-                out[li] = clamp(0.5 + (out[li] - 4.0 * h) * 0.75 / h, 0.0, 1.0);
+                out.e[li] = clamp(0.5 + (sum - 4.0 * h) * 0.75 / h, 0.0, 1.0);
             }
         } else {
             let t = h * f32(k + 1u) * 0.25;
-            out[li] += clamp((t - d) / t, 0.0, 1.0) * 0.25;
+            out.c[li] += clamp((t - d) / t, 0.0, 1.0) * 0.25;
         }
     }
     simple_plants = simple;
@@ -4311,22 +4316,41 @@ fn gradient(obj: u32, v_in: f32, dist: f32) -> Colors {
 }
 
 // Glow bands (renderer.rs bands_gpu): per material MAX_BANDS bands of 2 entries from LUT_BANDS.
-const LUT_BANDS: u32 = 5608u;
+const LUT_BANDS: u32 = 5644u;
 const MAX_BANDS: u32 = 4u;
 
 // Texture layers (mirrors rmb-core texture.rs). Per material m (0 main, k the k-th object's
-// own) 4 layers of 10 entries in `lut` from LUT_LAYERS: [0] mapping (< 0: no more layers),
+// own) 4 layers of 11 entries in `lut` from LUT_LAYERS: [0] mapping (< 0: no more layers),
 // space, blend, target; [1] scale, opacity, strength, mask contrast; [2] offset, image (-1:
 // solid color); [3] color, mask (-1: none); [4..6] rotation rows, [4].w mask invert, [5].w
 // texels per tile, [6].w the image's alpha multiplies the opacity; [7] mask kind, mask size,
 // mask level, mask softness; [8] noise warp, mask direction (unit); [9] shine, roughness,
-// glow. Targets: 0 color, 1 bump, 2 emission, 3 specular, 4 roughness, 5 normal map,
-// 6 material. Mask kinds: 0 image, 1 noise, 2 color value, 3 orbit trap, 4 height, 5 facing,
-// 6 crevices, 7 edges.
+// glow, mix noise size; [10] mix weights (crevices, facing, edges, noise). Targets: 0 color,
+// 1 bump, 2 emission, 3 specular, 4 roughness, 5 normal map, 6 material. Mask kinds: 0 image,
+// 1 noise, 2 color value, 3 orbit trap, 4 height, 5 facing, 6 crevices, 7 edges, 8 aging mix.
 const LUT_LAYERS: u32 = 5248u;
 
 fn layer_base(m: u32, i: u32) -> u32 {
-    return LUT_LAYERS + (m * 4u + i) * 10u;
+    return LUT_LAYERS + (m * 4u + i) * 11u;
+}
+
+// Raw probe values per layer (crevices, edges), from layer_probes.
+struct Probes {
+    c: vec4<f32>,
+    e: vec4<f32>,
+}
+
+// Mirrors TextureLayer::probe_needs: (crevices, edges).
+fn probe_needs(b: u32) -> vec2<bool> {
+    let tgt = u32(lut[b].w);
+    if (tgt == 1u || tgt == 5u) {
+        return vec2<bool>(false, false);
+    }
+    let kind = u32(lut[b + 7u].x);
+    if (kind == 8u) {
+        return vec2<bool>(lut[b + 10u].x != 0.0, lut[b + 10u].z != 0.0);
+    }
+    return vec2<bool>(kind == 6u, kind == 7u);
 }
 
 // Mirrors texture::mask_noise.
@@ -4342,15 +4366,32 @@ fn mask_noise(q: vec3<f32>, warp: f32) -> f32 {
 
 // Mirrors texture::procedural_mask: the procedural mask of layer `b` (1 for image masks) at
 // `q` with normal `n` (layer space; zero: unknown), with the raw probe value.
-fn procedural_mask(b: u32, q: vec3<f32>, n: vec3<f32>, value: f32, trap: f32, probe: f32) -> f32 {
+fn procedural_mask(b: u32, q: vec3<f32>, n: vec3<f32>, value: f32, trap: f32, probe: vec2<f32>) -> f32 {
     let kind = u32(lut[b + 7u].x);
     if (kind == 0u) {
         return 1.0;
     }
     let s = max(abs(lut[b + 7u].y), 1.0e-9);
     let dir = lut[b + 8u].yzw;
-    var r = probe;
-    if (kind == 1u) {
+    var r = probe.x;
+    if (kind == 7u) {
+        r = probe.y;
+    } else if (kind == 8u) {
+        // Each part from -1 to 1, weighed; 0.5 where the weighted parts balance.
+        var facing = 0.0;
+        if (length(n) > 1.0e-12) {
+            facing = dot(n, dir) / length(n);
+        }
+        let ns = max(abs(lut[b + 9u].w), 1.0e-9);
+        let noise = mask_noise(layer_rot(b, q) / ns + lut[b + 2u].xyz, lut[b + 8u].x);
+        let parts = vec4<f32>(probe.x * 2.0 - 1.0, facing, probe.y * 2.0 - 1.0, noise * 2.0 - 1.0);
+        let w = lut[b + 10u];
+        let total = abs(w.x) + abs(w.y) + abs(w.z) + abs(w.w);
+        r = 0.5;
+        if (total >= 1.0e-9) {
+            r = 0.5 + 0.5 * dot(w, parts) / total;
+        }
+    } else if (kind == 1u) {
         r = mask_noise(layer_rot(b, q) / s + lut[b + 2u].xyz, lut[b + 8u].x);
     } else if (kind == 2u) {
         let v = value / s;
@@ -4583,7 +4624,7 @@ fn layer_space(obj: u32, pos: vec3<f32>, n: vec3<f32>) -> LayerSpace {
 
 // Mirrors Shader::apply_layers (color and emission; the bump is bump_layers): the texture
 // layers of the material of object `obj` at `pos` with world normal `n` (zero: unknown).
-fn apply_layers(obj: u32, pos: vec3<f32>, n: vec3<f32>, cv: f32, trap: f32, base: vec3<f32>, emis: f32, probe: vec4<f32>) -> Layered {
+fn apply_layers(obj: u32, pos: vec3<f32>, n: vec3<f32>, cv: f32, trap: f32, base: vec3<f32>, emis: f32, probe: Probes) -> Layered {
     var r: Layered;
     r.base = base;
     r.emis = emis;
@@ -4607,7 +4648,7 @@ fn apply_layers(obj: u32, pos: vec3<f32>, n: vec3<f32>, cv: f32, trap: f32, base
         let lq = select(ls.q, pos, world);
         let ln = select(ls.nq, n, world);
         var l = layer_at(b, uv_sets(b, lq, ln, cv, trap));
-        l.w *= procedural_mask(b, lq, ln, cv, trap, probe[i]);
+        l.w *= procedural_mask(b, lq, ln, cv, trap, vec2<f32>(probe.c[i], probe.e[i]));
         if (l.w <= 0.0) {
             continue;
         }
@@ -4673,7 +4714,7 @@ fn bump_layers(obj: u32, pos: vec3<f32>, n: vec3<f32>, cv: f32, trap: f32) -> ve
         if (length(ln) < 0.5) {
             continue;
         }
-        let a = layer_at(b, uv_sets(b, lq, ln, cv, trap)).w * procedural_mask(b, lq, ln, cv, trap, 0.0);
+        let a = layer_at(b, uv_sets(b, lq, ln, cv, trap)).w * procedural_mask(b, lq, ln, cv, trap, vec2<f32>(0.0));
         if (a <= 0.0) {
             continue;
         }
@@ -4768,7 +4809,7 @@ fn emission_at(ob: Orbit, pos: vec3<f32>, eps: f32, t: f32) -> vec3<f32> {
         c.base = model_color(ob.obj, pos, c.base);
     }
     if (LAYERS) {
-        let l = apply_layers(ob.obj, pos, vec3<f32>(0.0), cv, ob.trap, c.base, c.emis, vec4<f32>(0.0));
+        let l = apply_layers(ob.obj, pos, vec3<f32>(0.0), cv, ob.trap, c.base, c.emis, Probes(vec4<f32>(0.0), vec4<f32>(0.0)));
         c.base = l.base;
         c.emis = l.emis;
     }
@@ -5663,7 +5704,7 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
         }
         var gloss = clamp(u.gloss.x, 0.0, 1.0);
         if (LAYERS) {
-            var probe = vec4<f32>(0.0);
+            var probe = Probes(vec4<f32>(0.0), vec4<f32>(0.0));
             if (MASK_PROBES) {
                 probe = layer_probes(h.orbit.obj, pos, n);
             }
