@@ -14,6 +14,8 @@ and the release workflow uses it as the release notes.
 
 - Glass with dispersion: a new **Dispersion** setting splits white light into rainbow colors.
   Each refracted path follows one wavelength and bends by that wavelength's refraction index.
+- Thin film: highlights and reflections take the rainbow colors of a soap bubble, oil slick or
+  beetle shell, by viewing angle and a film thickness that varies in flowing swirls.
 
 ## [1.11.0] - 2026-12-03
 

@@ -2277,6 +2277,13 @@ impl<'a> Shader<'a> {
                 let shininess = if mirror.is_some() { sc.lighting.shininess.max(WATER_SHININESS) } else { sc.lighting.shininess };
                 // Weather: wet and snow-covered surfaces, rain rings on the water.
                 let (base, spec_col, spec_rough, emis, n_bump) = self.weather_surface(h.pos, n, n_bump, base, spec_col, spec_rough, emis, mirror.is_some());
+                // Thin film: interference colors on highlights and reflections (not on water).
+                let spec_col = if sc.material.film > 0.0 && mirror.is_none() {
+                    let f = super::film_tint(&sc.material, h.pos, d.dot(n_bump));
+                    [0, 1, 2].map(|k| spec_col[k] * f[k])
+                } else {
+                    spec_col
+                };
                 // Shading point just off the surface; inside rendering puts the surface one
                 // threshold into the solid, so it needs a larger offset.
                 let p = h.pos + n * (h.eps * if ev.inside() { 4.0 } else { 1.5 }) + far_up;

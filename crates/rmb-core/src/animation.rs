@@ -825,7 +825,7 @@ pub struct AnimationPlan {
 
 /// The palette rotations, glow band speeds, texture drifts, the steam drift and the shimmer
 /// speed of a scene by name ("m": the main material, "m.b2": its third band, "m.l1.0": the x
-/// drift of its second layer, "o1", "o1.b0": the first object's, "steam0..2", "shimmer").
+/// drift of its second layer, "o1", "o1.b0": the first object's, "steam0..2", "shimmer", "film").
 fn color_speeds(s: &Scene) -> BTreeMap<String, f64> {
     let mut out = BTreeMap::new();
     let mut add = |name: String, rotation: f64, bands: &[crate::gradient::GlowBand], layers: &[crate::texture::TextureLayer]| {
@@ -848,6 +848,7 @@ fn color_speeds(s: &Scene) -> BTreeMap<String, f64> {
         out.insert(format!("steam{k}"), *v);
     }
     out.insert("shimmer".into(), s.material.shimmer_speed);
+    out.insert("film".into(), s.material.film_speed);
     // Water waves move by their speed.
     for (k, o) in s.objects.iter().enumerate() {
         if let crate::compose::Shape::Primitive(crate::compose::Primitive::Water { speed, .. }) = o.shape {
@@ -925,6 +926,7 @@ fn apply_phases(s: &mut Scene, phase: &BTreeMap<String, f64>) {
         *o -= phase.get(&format!("steam{k}")).copied().unwrap_or(0.0);
     }
     s.material.shimmer_phase += phase.get("shimmer").copied().unwrap_or(0.0);
+    s.material.film_phase += phase.get("film").copied().unwrap_or(0.0);
     for (k, o) in s.objects.iter_mut().enumerate() {
         let m = &mut o.material;
         turn(format!("o{k}"), &mut m.color_offset, &mut m.bands, &mut m.layers);

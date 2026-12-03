@@ -140,6 +140,8 @@ struct Uniforms {
     fog4: [f32; 4],
     gloss: [f32; 4],
     shim: [f32; 4],
+    film: [f32; 4],
+    film2: [f32; 4],
     mt0: [f32; 4],
     mt1: [f32; 4],
     mt2: [f32; 4],
@@ -1003,6 +1005,8 @@ fn uniforms(scene: &Scene, prog: &Program, w: u32, h: u32, fast: bool, tile: Opt
         fog4: [scene.fog.scatter.max(0.0) as f32, scene.fog.scatter_forward as f32, scene.fog.glow_offset_depth as f32, 0.0],
         gloss: [scene.material.gloss.clamp(0.0, 1.0) as f32, fr.step_cap as f32, fr.step_sub as f32, fr.march_step as f32],
         shim: [m.shimmer.max(0.0) as f32, m.shimmer_size as f32, m.shimmer_phase as f32, m.color_map.emission.max(0.0) as f32],
+        film: [m.film.clamp(0.0, 1.0) as f32, m.film_thickness as f32, m.film_variation as f32, m.film_size as f32],
+        film2: [m.film_ior as f32, m.film_phase as f32, 0.0, 0.0],
         // Placement of the main fractal: inverse rotation rows divided by the scale per axis
         // (w of the first: the smallest scale), position (deep zoom: in the reference point).
         mt0: prog.main_transform.map_or([0.0; 4], |t| v4(rmb_core::v3(t.inv[0][0], t.inv[0][1], t.inv[0][2]) * (1.0 / t.size.x), t.scale)),

@@ -80,6 +80,8 @@ struct U {
     fog4: vec4<f32>,       // light scattering: strength (0 = off), forward anisotropy; z: glow offset per unit of distance
     gloss: vec4<f32>,      // x: roughness of reflections and refractions (0 = mirror); y: ray step cap per unit distance (0 = none); z: threshold share taken off each step; w: primary march step factor
     shim: vec4<f32>,       // shimmer amount, size, phase; emission of the color map
+    film: vec4<f32>,       // thin film: amount (0 = off), thickness (nm), its variation, pattern size
+    film2: vec4<f32>,      // thin film: refraction index, pattern phase
     // Placement of the main fractal (MAIN_T): inverse rotation rows over the scale per axis
     // (w of mt0: the smallest scale), position.
     mt0: vec4<f32>,
@@ -2480,6 +2482,43 @@ fn shimmer(p: vec3<f32>) -> f32 {
     let t = f * f * (3.0 - 2.0 * f);
     let n = pat.x + (pat.y - pat.x) * t;
     return max(1.0 + min(u.shim.x, 1.0) * (2.0 * n - 1.0) * 1.5, 0.0);
+}
+
+// Mirrors spectrum::FILM_RGB: mean RGB response of 16 wavelength bins (380-720 nm).
+const FILM_RGB = array<vec3<f32>, 16>(
+    vec3<f32>(0.00132, 0.00072, 0.08931), vec3<f32>(0.13194, 0.0, 1.07415),
+    vec3<f32>(0.39985, 0.0, 4.84476), vec3<f32>(0.20198, 0.0, 5.68134),
+    vec3<f32>(0.0, 0.38406, 3.32583), vec3<f32>(0.0, 1.63509, 0.93094),
+    vec3<f32>(0.0, 3.49515, 0.05368), vec3<f32>(0.0, 4.40828, 0.0),
+    vec3<f32>(0.93483, 3.67978, 0.0), vec3<f32>(3.32405, 2.023, 0.0),
+    vec3<f32>(4.69061, 0.36325, 0.0), vec3<f32>(3.81788, 0.0, 0.0),
+    vec3<f32>(1.84869, 0.0, 0.0), vec3<f32>(0.5441, 0.0, 0.0),
+    vec3<f32>(0.09561, 0.00547, 0.0), vec3<f32>(0.00913, 0.0052, 0.0),
+);
+
+// Mirrors render::film_tint / spectrum::thin_film: factor of the specular color by the thin
+// film's interference at `p`, seen at `cos_i`.
+fn film_tint(p: vec3<f32>, cos_i: f32) -> vec3<f32> {
+    let g = max(u.film.w, 1.0e-9);
+    let k = u.film2.y;
+    let q = vec3<f32>(p.x / g + k * 0.37, p.y / g - k * 0.23, p.z / g + k * 0.61);
+    let nz = (value_noise(q) * 2.0 + value_noise(q * 2.07)) / 3.0;
+    let thick = max(u.film.y + u.film.z * (2.0 * nz - 1.0), 0.0);
+    let n = max(u.film2.x, 1.0001);
+    let r = (n - 1.0) / (n + 1.0);
+    let r2 = r * r;
+    let ci = min(abs(cos_i), 1.0);
+    let cos_t = sqrt(max(1.0 - max(1.0 - ci * ci, 0.0) / (n * n), 0.0));
+    let kk = 12.566370614359172 * n * thick * cos_t;
+    let scale = (1.0 + r2) / (2.0 * r2);
+    var c = vec3<f32>(0.0);
+    for (var i = 0; i < 16; i++) {
+        let lambda = 380.0 + 340.0 * (f32(i) + 0.5) / 16.0;
+        let cp = cos(kk / lambda);
+        let refl = 2.0 * r2 * (1.0 - cp) / (1.0 + r2 * r2 - 2.0 * r2 * cp) * scale;
+        c += FILM_RGB[i] * (refl / 16.0);
+    }
+    return vec3<f32>(1.0) + min(u.film.x, 1.0) * (c - vec3<f32>(1.0));
 }
 
 fn map_xy(n: f32, u_: f32, v_: f32, ch: f32) -> f32 {
@@ -5525,6 +5564,10 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
                 spec_rough = spec_rough + (dull - spec_rough) * snow;
                 cols.emis = cols.emis * (1.0 - snow) + glint * 3.0;
             }
+        }
+        // Thin film: interference colors on highlights and reflections (not on water).
+        if (u.film.x > 0.0 && mirror < 0.0) {
+            cols.spec *= film_tint(pos, dot(d, n_bump));
         }
         let base = cols.base;
         let p = pos + n * (h.eps * select(1.5, 4.0, inside_now())) + far_up;

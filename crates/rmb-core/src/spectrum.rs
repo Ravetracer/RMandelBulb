@@ -53,9 +53,90 @@ pub fn spectral_rgb(lambda: f64) -> [f64; 3] {
     [r.max(0.0) * SPECTRAL_NORM[0], g.max(0.0) * SPECTRAL_NORM[1], b.max(0.0) * SPECTRAL_NORM[2]]
 }
 
+/// Number of wavelength bins of the thin film (`thin_film`).
+pub const FILM_BINS: usize = 16;
+
+/// Mean of `spectral_rgb` over each of `FILM_BINS` equal parts of the sampled range (test
+/// `film_bins_match_the_spectrum`); their mean is white.
+pub const FILM_RGB: [[f64; 3]; FILM_BINS] = [
+    [0.00132, 0.00072, 0.08931],
+    [0.13194, 0.00000, 1.07415],
+    [0.39985, 0.00000, 4.84476],
+    [0.20198, 0.00000, 5.68134],
+    [0.00000, 0.38406, 3.32583],
+    [0.00000, 1.63509, 0.93094],
+    [0.00000, 3.49515, 0.05368],
+    [0.00000, 4.40828, 0.00000],
+    [0.93483, 3.67978, 0.00000],
+    [3.32405, 2.02300, 0.00000],
+    [4.69061, 0.36325, 0.00000],
+    [3.81788, 0.00000, 0.00000],
+    [1.84869, 0.00000, 0.00000],
+    [0.54410, 0.00000, 0.00000],
+    [0.09561, 0.00547, 0.00000],
+    [0.00913, 0.00520, 0.00000],
+];
+
+/// Color of the light a thin film (soap bubble, oil slick) reflects, relative to its mean
+/// reflectance: a layer of `thickness` nm and index `ior` with the same medium on both sides,
+/// seen at `cos_i` (cosine of the angle to the normal). Interference of the two reflected
+/// waves (Airy), summed over `FILM_BINS` wavelengths; white on average, dark for films far
+/// thinner than the wavelength (the black spot of a bubble).
+pub fn thin_film(cos_i: f64, thickness: f64, ior: f64) -> [f64; 3] {
+    let n = ior.max(1.0001);
+    let r = (n - 1.0) / (n + 1.0);
+    let r2 = r * r;
+    let sin_t2 = (1.0 - cos_i * cos_i).max(0.0) / (n * n);
+    let cos_t = (1.0 - sin_t2).max(0.0).sqrt();
+    // Phase difference per 1/λ (λ in nm).
+    let k = 4.0 * std::f64::consts::PI * n * thickness.max(0.0) * cos_t;
+    let scale = (1.0 + r2) / (2.0 * r2);
+    let mut c = [0.0; 3];
+    for (i, w) in FILM_RGB.iter().enumerate() {
+        let lambda = LAMBDA_MIN + LAMBDA_RANGE * (i as f64 + 0.5) / FILM_BINS as f64;
+        let cp = (k / lambda).cos();
+        let refl = 2.0 * r2 * (1.0 - cp) / (1.0 + r2 * r2 - 2.0 * r2 * cp) * scale;
+        for j in 0..3 {
+            c[j] += w[j] * refl / FILM_BINS as f64;
+        }
+    }
+    c
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn film_bins_match_the_spectrum() {
+        let m = 2000;
+        for (i, w) in FILM_RGB.iter().enumerate() {
+            let mut sum = [0.0; 3];
+            for j in 0..m {
+                let c = spectral_rgb(wavelength((i as f64 + (j as f64 + 0.5) / m as f64) / FILM_BINS as f64));
+                for k in 0..3 {
+                    sum[k] += c[k] / m as f64;
+                }
+            }
+            for k in 0..3 {
+                assert!((sum[k] - w[k]).abs() < 2e-4, "bin {i}: {sum:?} vs {w:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn thin_films_show_colors() {
+        // Far thinner than the wavelength: dark. Around 300 nm: colored, not gray.
+        let black = thin_film(1.0, 5.0, 1.33);
+        assert!(black.iter().all(|v| *v < 0.05), "{black:?}");
+        let c = thin_film(1.0, 300.0, 1.33);
+        let (lo, hi) = (c[0].min(c[1]).min(c[2]), c[0].max(c[1]).max(c[2]));
+        assert!(hi - lo > 0.5, "{c:?}");
+        // Thick films average out toward white; the color changes with the angle.
+        let w = (0..200).map(|i| thin_film(1.0, 20_000.0 + i as f64 * 7.0, 1.33)).fold([0.0; 3], |a, c| [a[0] + c[0] / 200.0, a[1] + c[1] / 200.0, a[2] + c[2] / 200.0]);
+        assert!(w.iter().all(|v| (v - 1.0).abs() < 0.15), "{w:?}");
+        assert!(thin_film(0.3, 300.0, 1.33) != c);
+    }
 
     #[test]
     fn spectral_rgb_averages_to_white() {

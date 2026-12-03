@@ -846,6 +846,23 @@ pub fn value_noise(p: [f64; 3]) -> f64 {
     lerp(lerp(x00, x10, u[1]), lerp(x01, x11, u[1]), u[2])
 }
 
+/// Factor of the specular color at world point `p` seen at `cos_i` (Material::film): the
+/// thin film's interference color, its thickness varied by two octaves of value noise over
+/// patches of `film_size` that flow with `film_phase`. Mirrored in march.wgsl (`film_tint`).
+pub fn film_tint(m: &crate::scene::Material, p: V3, cos_i: f64) -> [f64; 3] {
+    if m.film <= 0.0 {
+        return [1.0; 3];
+    }
+    let g = m.film_size.max(1e-9);
+    let k = m.film_phase;
+    let q = [p.x / g + k * 0.37, p.y / g - k * 0.23, p.z / g + k * 0.61];
+    let n = (value_noise(q) * 2.0 + value_noise(q.map(|v| v * 2.07))) / 3.0;
+    let d = m.film_thickness + m.film_variation * (2.0 * n - 1.0);
+    let c = crate::spectrum::thin_film(cos_i.abs().min(1.0), d, m.film_ior);
+    let a = m.film.min(1.0);
+    c.map(|v| 1.0 + a * (v - 1.0))
+}
+
 /// Factor of the emitted light at world point `p` (Material::shimmer): two octaves of value
 /// noise over patches of `shimmer_size`, a new pattern per phase step, cross-faded smoothly.
 pub fn shimmer(m: &crate::scene::Material, p: V3) -> f64 {

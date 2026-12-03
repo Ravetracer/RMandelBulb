@@ -1255,6 +1255,21 @@ pub struct Material {
     /// move it by `steam_drift`.
     pub steam_offset: [f64; 3],
     /// Animation: the pattern drifts by this much per second (world units; z is up).
+    /// Thin film (soap bubble, oil slick, beetle shell): highlights and reflections take the
+    /// colors of light interfering in a thin layer on the surface (0 = off, 1 = full).
+    pub film: f64,
+    /// Thickness of the film in nanometers (dark below ~50, vivid at 200..800, paler above).
+    pub film_thickness: f64,
+    /// How much the thickness changes over the surface (nanometers, by noise).
+    pub film_variation: f64,
+    /// Size of the thickness patches in world units.
+    pub film_size: f64,
+    /// Refraction index of the film (soap 1.33, oil 1.47).
+    pub film_ior: f64,
+    /// Animation: the thickness patches flow by this many pattern steps per second.
+    pub film_speed: f64,
+    /// Where the flowing pattern is (animations advance it by `film_speed`).
+    pub film_phase: f64,
     pub steam_drift: [f64; 3],
     /// Shimmer: the emitted light flickers by up to this share (0 = off) over patches of
     /// `shimmer_size` world units.
@@ -1311,6 +1326,13 @@ impl Default for Material {
             steam_cover: 0.5,
             steam_offset: [0.0; 3],
             steam_drift: [0.0, 0.0, 0.05],
+            film: 0.0,
+            film_thickness: 400.0,
+            film_variation: 250.0,
+            film_size: 0.1,
+            film_ior: 1.33,
+            film_speed: 0.2,
+            film_phase: 0.0,
             shimmer: 0.0,
             shimmer_size: 0.05,
             shimmer_speed: 3.0,

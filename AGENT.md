@@ -834,6 +834,15 @@ cargo clippy -j 8 --workspace --all-targets
   sRGB, clipped, mean white over the range: `SPECTRAL_NORM`); a reflection drops it. No draw
   when the dispersion is 0. Test `gpu_matches_cpu_with_dispersion`.
 
+## Thin film
+
+- `Material::film*` (scene material, all surfaces but water): `render::film_tint` (thickness =
+  `film_thickness` + `film_variation` × two octaves of `value_noise` over `film_size`, moved by
+  `film_phase`, phase key "film") → `spectrum::thin_film` (air/film/air Airy reflectance at
+  `FILM_BINS` wavelengths, weighted by the bin means `FILM_RGB`, divided by the mean
+  reflectance: white on average) multiplies the specular color after the weather. GPU
+  `film_tint`, uniforms `film`, `film2`. No random numbers. Test `gpu_matches_cpu_with_thin_film`.
+
 ## Light through glass
 
 - `Material::glass_shadows` (`Program::glass_shadows`, GPU switch `GLASS_SHADOW`):

@@ -13,7 +13,7 @@ example before and after. Real-time features (live input, VR preview) are out of
       the wavelength's RGB response, so prisms and glass fractals split white light into
       colors. Same random number order on CPU and GPU; off when the dispersion is 0
 - [ ] Iridescent and soft materials:
-  - [ ] Thin film (soap bubble, oil slick, beetle shell): reflectance by film thickness and
+  - [x] Thin film (soap bubble, oil slick, beetle shell): reflectance by film thickness and
         viewing angle (interference of a thin layer), thickness from a pattern or noise
   - [ ] Translucent materials (jade, wax, marble, skin): light entering the surface and
         leaving nearby (subsurface scattering by a few steps inside the distance field,

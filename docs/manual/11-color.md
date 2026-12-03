@@ -151,6 +151,24 @@ With **Reflection** above 0 more settings appear:
 
 ![Clear glass without dispersion (left) and with dispersion 0.15 (right)](images/glass-dispersion.jpg)
 
+### Thin film
+
+A thin layer on the surface, like a soap bubble, an oil slick or a beetle shell, reflects
+light in rainbow colors that change with the viewing angle and with the thickness of the
+layer. **Thin film** puts these colors on the highlights and reflections (not on the diffuse
+color), so it needs some **Specular** or **Reflection** to show. Water surfaces are left out.
+
+| Control | What it does |
+|---------|--------------|
+| **Thin film** | Strength of the interference colors (0 = off, 1 = full). |
+| **Film thickness** | In nanometers. Below ~50 the film reflects almost nothing (the black spot of a bubble), 200–800 gives vivid colors, thicker films get paler. |
+| **Thickness variation** | How much the thickness changes over the surface (nanometers), by noise: swirls of different colors. |
+| **Film pattern size** | Size of the thickness swirls in world units. |
+| **Film index** | Refraction index of the film: soap 1.33, oil 1.47. Higher values give stronger colors. |
+| **Film flow** | Animation: how fast the swirls flow (pattern steps per second). |
+
+![Thin film on clear glass (left) and on a dark mirror surface (right)](images/thin-film.jpg)
+
 ![The "Glass bulb" preset](images/preset-glass-bulb.jpg)
 
 ## Emissive colors

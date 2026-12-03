@@ -836,6 +836,14 @@ fn mapping(ui: &mut Ui, m: &mut rmb_core::scene::Material, d: &rmb_core::scene::
                 widgets::checkbox(ui, "Light through glass", "Shadows of glass let light through, tinted by the surface color and the absorption along the way (straight through: no caustics; costs a little more per shadow ray)", &mut m.glass_shadows);
             }
         }
+        widgets::slider(ui, "Thin film", "Soap bubble, oil slick or beetle shell: highlights and reflections take the rainbow colors of light interfering in a thin layer on the surface, changing with the viewing angle (0 = off). Shows best with specular highlights or reflections", &mut m.film, 0.0..=1.0, d.film);
+        if m.film > 0.0 {
+            widgets::slider(ui, "Film thickness", "Thickness of the film in nanometers: below ~50 dark, 200-800 vivid colors, thicker films get paler", &mut m.film_thickness, 0.0..=2000.0, d.film_thickness);
+            widgets::slider(ui, "Thickness variation", "How much the thickness changes over the surface (nanometers): swirls of different colors", &mut m.film_variation, 0.0..=1000.0, d.film_variation);
+            widgets::slider_log(ui, "Film pattern size", "Size of the thickness swirls in world units", &mut m.film_size, 0.0001..=10.0, d.film_size);
+            widgets::slider(ui, "Film index", "Refraction index of the film (soap 1.33, oil 1.47): higher values give stronger, shifted colors", &mut m.film_ior, 1.05..=2.5, d.film_ior);
+            widgets::slider_log(ui, "Film flow", "Animation: how fast the swirls flow (pattern steps per second)", &mut m.film_speed, 0.0..=10.0, d.film_speed);
+        }
     });
     emissive(ui, m);
     crate::layers::layers_editor(ui, &mut m.layers, "main");

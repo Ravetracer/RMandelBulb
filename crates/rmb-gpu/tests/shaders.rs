@@ -598,6 +598,28 @@ fn gpu_matches_cpu_with_dispersion() {
 }
 
 #[test]
+fn gpu_matches_cpu_with_thin_film() {
+    // Thin film: the specular color (highlights and reflections) by interference.
+    let mut scene = Scene::default();
+    scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
+    scene.material.specular = 2.0;
+    scene.material.reflection = 0.8;
+    scene.material.film = 1.0;
+    scene.material.film_size = 0.05;
+    scene.material.film_phase = 1.3;
+    let cpu = |s: &Scene| {
+        let mut r = rmb_core::render::cpu::CpuRenderer::new(s.clone(), 48, 32);
+        r.render_pass();
+        r.rgba8()
+    };
+    let mut plain = scene.clone();
+    plain.material.film = 0.0;
+    let changed = cpu(&scene).iter().zip(cpu(&plain)).filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8).count();
+    assert!(changed > 100, "the film changes only {changed} channels");
+    parity(scene);
+}
+
+#[test]
 fn gpu_matches_cpu_with_light_through_glass() {
     // Shadows of a glass bulb on a plane, tinted by the glass color and its absorption.
     let mut scene = Scene::default();
