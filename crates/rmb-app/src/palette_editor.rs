@@ -315,7 +315,7 @@ fn generator(ui: &mut Ui, gradient: &mut Vec<ColorStop>, st: &mut State) {
             widgets::checkbox(ui, "Seamless", "The gradient ends with its first color, so repeated gradients have no seam", &mut g.cyclic);
             widgets::slider(ui, "Emissive share", "Share of the colors (the brightest first) that glow by themselves", &mut g.emissive_share, 0.0..=1.0, d.emissive_share);
             if g.emissive_share > 0.0 {
-                widgets::slider(ui, "Emission", "Emission strength of the glowing colors (settings under Mapping › Emissive colors)", &mut g.emission, 0.0..=20.0, d.emission);
+                widgets::slider(ui, "Emission", "Emission strength of the glowing colors (settings under Emissive colors)", &mut g.emission, 0.0..=20.0, d.emission);
             }
         });
         ui.horizontal(|ui| {
@@ -408,7 +408,7 @@ fn stops(ui: &mut Ui, gradient: &mut Vec<ColorStop>, st: &mut State, glass: bool
                 }
                 let e = ui
                     .add(egui::DragValue::new(&mut s.emission).range(0.0..=100.0).speed(0.02).max_decimals(2).prefix(format!("{} ", ph::SPARKLE)))
-                    .on_hover_text("Emission: this color shines by itself, lights its surroundings and glows (0 = off; settings under Mapping › Emissive colors)");
+                    .on_hover_text("Emission: this color shines by itself, lights its surroundings and glows (0 = off; settings under Emissive colors)");
                 let e = widgets::reset_on_double_click(e, &mut s.emission, 0.0);
                 if s.emission > 0.0 {
                     e.highlight();

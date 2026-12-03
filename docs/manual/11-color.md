@@ -2,10 +2,44 @@
 
 The **Color** tab (the palette icon) decides how the surface looks: the gradient of colors, glow
 bands, how the gradient is laid onto the fractal, shine, reflections and glass, glowing colors,
-texture layers and a color map. Objects of the scene composition have the same settings in their
+texture layers and a color map. The **Material editor** shows the look on a preview sphere and
+offers ready-made looks. Objects of the scene composition have the same settings in their
 own material (chapter "Scene composition").
 
 ![The Color tab](images/inspector-color.png)
+
+## Material editor
+
+**Material editor…** at the top of the Color tab (also under **Edit**) opens a window for the
+look of the surface: the gradient with its glow bands, the Surface settings, the emissive
+colors and the texture layers, the same controls as on the tab. A preview on the left shows
+the material on a sphere standing on a checker floor, lit from the front and from behind (so
+translucency shows). The sphere takes the gradient from bottom to top; it renders in the
+background and refines while the window stays open.
+
+The window edits a copy of the material: looks and changes show only in the preview, so it
+renders quickly without waiting for the main view. **Apply** gives the scene's material the
+look (undo with Ctrl+Z); **Revert** drops the changes and starts again from the scene's
+material. A line under the buttons tells whether the scene already has the look. Closing the
+window without Apply keeps the scene's material.
+
+The **mapping** (how the gradient lies on the fractal: Color by, Scale, Offset, …) and the
+color map are not part of a look: they stay as set on the tab.
+
+- **Built-in looks**: one click loads a look into the editor: *Gold*, *Chrome*, *Copper*,
+  *Brushed steel*, *Obsidian*, *Jade*, *Wax*, *Marble*, *Clear glass*, *Diamond*, *Ruby glass*,
+  *Soap bubble*, *Beetle shell*, *Oil slick*, *Rust*, *Hot iron*. A look replaces the gradient,
+  the glow bands, the texture layers and the Surface and Emissive settings.
+- **My materials**: type a name and **Save** to keep the current look; a saved look of the
+  same name is replaced. Click a saved look to load it, the trash icon deletes it. Saved looks
+  live in `materials.json` in the settings folder.
+
+![The material editor](images/material-editor.png)
+
+![The built-in looks on the preview sphere](images/material-looks.jpg)
+
+Translucency depth, film pattern size and similar settings are in world units: the preview
+sphere has a radius of 1. On a much larger or smaller fractal, scale them along.
 
 ## Gradient
 
@@ -110,9 +144,8 @@ on/off check box, a **color**, an **emission** (✦; 0 = a plain color stripe), 
 | **Depth shift** / **Depth reference** | Moves the gradient with the distance from the camera, beyond the reference distance. |
 | **Detail shift** | Adds this times the logarithm of the surface threshold to iteration values: keeps colors steady while zooming (Mandelbulb3D). |
 | **Repeat** | Repeats the gradient; off: clamps at its ends. |
-| **Color amount** | 0: everything in the first gradient color. |
-| **Specular** | Shininess of the material, for all lights (0–3, default 1). |
-| **Reflection** | Mirror reflections and glass (0 = off). Reflections are weighted by the highlight colors of the gradient. Costs another ray per bounce. |
+
+The section's reset icon resets only these settings; the gradient and the look stay.
 
 ### Color modes
 
@@ -131,6 +164,18 @@ The position modes have a **Center X/Y/Z** (**Use view center** puts it on the s
 the middle of the view) and, for the plane, a **Direction X/Y/Z** (**From camera** uses the
 viewing direction). **Scale** then means gradient lengths per world unit. With a glow band,
 small scales give one front of light that sweeps through the fractal when animated.
+
+## Surface
+
+| Setting | What it does |
+|---------|--------------|
+| **Color amount** | 0: everything in the first gradient color. |
+| **Specular** | Shininess of the material, for all lights (0–3, default 1). |
+| **Reflection** | Mirror reflections and glass (0 = off). Reflections are weighted by the highlight colors of the gradient. Costs another ray per bounce. |
+
+These settings, like the emissive ones, apply to every surface of the scene; objects of the
+scene composition have their own colors but share them. The reset icon resets the Surface
+settings only.
 
 ### Reflections and glass
 

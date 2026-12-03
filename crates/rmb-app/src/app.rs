@@ -50,6 +50,7 @@ pub struct App {
     inspector: Inspector,
     export: Export,
     mesh: crate::mesh_dialog::MeshDialog,
+    materials: crate::material_editor::MaterialEditor,
     net: crate::net_window::NetWindow,
     queue: crate::queue_window::QueueWindow,
     render: crate::render_view::RenderView,
@@ -99,6 +100,7 @@ impl App {
             inspector: Inspector::default(),
             export: Export::new(prefs.export_samples, prefs.animation_samples),
             mesh: crate::mesh_dialog::MeshDialog::new(),
+            materials: crate::material_editor::MaterialEditor::new(),
             net: crate::net_window::NetWindow::new(prefs.export_samples, prefs.animation_samples),
             queue: crate::queue_window::QueueWindow::new(),
             render: crate::render_view::RenderView::new(prefs.export_samples),
@@ -443,6 +445,11 @@ impl App {
                 }
                 if ui.add(egui::Button::new("Paste scene").shortcut_text("Ctrl+V")).on_hover_text("An RMandelbulb3D scene or Mandelbulb3D text parameters (Mandelbulb3Dv18{…})").clicked() {
                     action = Some(Action::Paste);
+                }
+                ui.separator();
+                if ui.button("Material editor…").on_hover_text("Edit the look of the surface on a preview sphere; built-in and saved looks").clicked() {
+                    self.materials.open = true;
+                    ui.close();
                 }
                 ui.separator();
                 if ui.button("Preferences…").clicked() {
@@ -968,6 +975,13 @@ impl eframe::App for App {
         self.view.export_box = self.mesh.shown_box();
         if let Some(msg) = self.mesh.show(&ctx, &self.doc.scene, self.view.gpu_context()) {
             if msg.starts_with("Mesh export failed") {
+                self.notify_err(msg);
+            } else {
+                self.notify(msg);
+            }
+        }
+        if let Some(msg) = self.materials.show(&ctx, &mut self.doc.scene, self.view.gpu_context()) {
+            if msg.contains("failed") {
                 self.notify_err(msg);
             } else {
                 self.notify(msg);

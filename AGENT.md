@@ -856,6 +856,22 @@ cargo clippy -j 8 --workspace --all-targets
   inside / outside with the normal estimate. Test `gpu_matches_cpu_with_translucency`.
   Measured 2026-12-03: +~10 % per pass with one back light (640 × 360).
 
+## Material editor
+
+- `rmb-core/src/material_look.rs`: `MaterialLook` (name + JSON values of `look_keys()` =
+  `COLOR_KEYS` + `SURFACE_KEYS` + `EMISSIVE_KEYS`; `apply` sets missing keys to the defaults
+  and leaves the mapping, color map and pattern positions alone), `PRESET_NAMES` / `preset`,
+  `reset_keys`, `preview_scene` (sphere object with the gradient by height, checker plane,
+  main fractal shrunk under the floor, key + back light). A new look setting on `Material`
+  needs its key in one of the lists. `cargo run --release -p rmb-gpu --example material_sheet
+  -- out.png [samples]` renders all presets (manual image `material-looks.jpg`).
+- App `material_editor.rs`: window opened by `request_open` (egui temp flag) or the Edit menu;
+  it edits a draft `Material` (copied from the scene when the window opens), Apply writes the
+  draft's look into the scene, so the main view does not re-render on every edit;
+  one worker thread with an unbaked `GpuRenderer` renders the newest preview job
+  progressively (CPU fallback); saved looks in `config_dir()/materials.json`. The controls are
+  the inspector's (`surface_section`, `emissive`, gradient and bands editors, layers).
+
 ## Light through glass
 
 - `Material::glass_shadows` (`Program::glass_shadows`, GPU switch `GLASS_SHADOW`):

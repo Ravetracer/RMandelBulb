@@ -18,7 +18,7 @@ example before and after. Real-time features (live input, VR preview) are out of
   - [x] Translucent materials (jade, wax, marble, skin): light entering the surface and
         leaving nearby (subsurface scattering by a few steps inside the distance field,
         or a cheap wrap/thickness approximation from the distance estimate)
-  - [ ] Material editor: one window for every material setting (color, gloss, glass,
+  - [x] Material editor: one window for every material setting (color, gloss, glass,
         emission, film, translucency, texture layers) with a live preview sphere, a library
         of saved materials and presets (gold, chrome, jade, glass, rust, …)
   - [ ] Mixed materials: a material made of other materials (e.g. polished metal, rust and

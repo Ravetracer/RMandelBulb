@@ -609,6 +609,15 @@ fn projection(ui: &mut Ui, scene: &mut Scene) {
 
 fn color(ui: &mut Ui, scene: &mut Scene) {
     let d = rmb_core::scene::Material::default();
+    ui.add_space(4.0);
+    if ui
+        .add_sized([ui.available_width(), 24.0], egui::Button::new(format!("{}  Material editor…", egui_phosphor::regular::SPHERE)))
+        .on_hover_text("Edit the look of the surface (colors, highlights, reflections, glass, translucency, thin film, glow) on a preview sphere; apply built-in looks like gold or jade, or save your own")
+        .clicked()
+    {
+        crate::material_editor::request_open(ui.ctx());
+    }
+    ui.add_space(4.0);
     let m = &mut scene.material;
     if widgets::section(ui, "Gradient", false).open {
         gradient_editor(ui, &mut m.gradient, m.transmission);
@@ -617,9 +626,12 @@ fn color(ui: &mut Ui, scene: &mut Scene) {
 
     let sec = widgets::section(ui, "Mapping", true);
     if sec.reset {
-        let g = std::mem::take(&mut m.gradient);
-        let bands = std::mem::take(&mut m.bands);
-        *m = rmb_core::scene::Material { gradient: g, bands, ..d.clone() };
+        // Only the mapping: the look and the color map stay.
+        let look = rmb_core::material_look::MaterialLook::of("", m);
+        let color_map = std::mem::take(&mut m.color_map);
+        *m = d.clone();
+        look.apply(m);
+        m.color_map = color_map;
     }
     if sec.open {
         match mapping(ui, m, &d) {
@@ -635,6 +647,22 @@ fn color(ui: &mut Ui, scene: &mut Scene) {
             }
             None => {}
         }
+    }
+    let m = &mut scene.material;
+    surface_section(ui, m);
+    emissive(ui, m);
+    crate::layers::layers_editor(ui, &mut m.layers, "main");
+    color_map(ui, m);
+}
+
+/// The Surface section: highlights, reflections, glass, translucency and thin film.
+pub fn surface_section(ui: &mut Ui, m: &mut rmb_core::scene::Material) {
+    let sec = widgets::section(ui, "Surface", true);
+    if sec.reset {
+        rmb_core::material_look::reset_keys(m, rmb_core::material_look::SURFACE_KEYS.into_iter());
+    }
+    if sec.open {
+        surface(ui, m, &rmb_core::scene::Material::default());
     }
 }
 
@@ -711,7 +739,7 @@ pub fn bands_editor(ui: &mut Ui, gradient: &[ColorStop], bands: &mut Vec<rmb_cor
             ui.checkbox(&mut b.enabled, "").on_hover_text("Draw this band");
             widgets::color_button(ui, &mut b.color).on_hover_text("Color of the band");
             widgets::reset_on_double_click(ui.add(egui::DragValue::new(&mut b.emission).range(0.0..=100.0).speed(0.02).max_decimals(2).prefix(format!("{} ", egui_phosphor::regular::SPARKLE)))
-                .on_hover_text("Emission: the band shines by itself, lights its surroundings and glows (0 = a plain color stripe; settings under Mapping › Emissive colors)"), &mut b.emission, db.emission);
+                .on_hover_text("Emission: the band shines by itself, lights its surroundings and glows (0 = a plain color stripe; settings under Emissive colors)"), &mut b.emission, db.emission);
             ui.spacing_mut().slider_width = (ui.spacing().slider_width - 60.0).max(50.0);
             widgets::reset_on_double_click(widgets::fine_slider(ui, &mut b.pos, 0.0..=1.0, false, "").on_hover_text("Position of the band on the gradient (Shift / Ctrl: finer)"), &mut b.pos, db.pos);
             if widgets::icon_button(ui, icons::X, "Remove this band").clicked() {
@@ -821,6 +849,12 @@ fn mapping(ui: &mut Ui, m: &mut rmb_core::scene::Material, d: &rmb_core::scene::
         }
         widgets::slider(ui, "Detail shift", "Adds this times the log of the surface threshold to iteration values: keeps colors steady while zooming (Mandelbulb3D)", &mut m.detail_shift, -2.0..=2.0, d.detail_shift);
         widgets::checkbox(ui, "Repeat", "Repeat the gradient (else clamp at its ends)", &mut m.repeat);
+    });
+    request
+}
+
+fn surface(ui: &mut Ui, m: &mut rmb_core::scene::Material, d: &rmb_core::scene::Material) {
+    widgets::grid(ui, "surface", |ui| {
         widgets::slider(ui, "Color amount", "0: everything in the first gradient color", &mut m.saturation, 0.0..=1.0, d.saturation);
         widgets::slider(ui, "Specular", "Shininess of the material (all lights)", &mut m.specular, 0.0..=3.0, d.specular);
         widgets::slider(ui, "Reflection", "Mirror reflections and glass: the light amount of each reflected or refracted ray; reflections are weighted by the highlight color of the gradient (0 = off; costs another ray per bounce)", &mut m.reflection, 0.0..=2.0, d.reflection);
@@ -850,14 +884,10 @@ fn mapping(ui: &mut Ui, m: &mut rmb_core::scene::Material, d: &rmb_core::scene::
             widgets::slider_log(ui, "Film flow", "Animation: how fast the swirls flow (pattern steps per second)", &mut m.film_speed, 0.0..=10.0, d.film_speed);
         }
     });
-    emissive(ui, m);
-    crate::layers::layers_editor(ui, &mut m.layers, "main");
-    color_map(ui, m);
-    request
 }
 
 /// Settings of the emissive gradient colors.
-fn emissive(ui: &mut Ui, m: &mut rmb_core::scene::Material) {
+pub fn emissive(ui: &mut Ui, m: &mut rmb_core::scene::Material) {
     let d = rmb_core::scene::Material::default();
     let sec = widgets::section(ui, "Emissive colors", true);
     if sec.reset {

@@ -16,6 +16,7 @@ pub mod gradient;
 pub mod io;
 pub mod landscape;
 pub mod maps;
+pub mod material_look;
 pub mod mesh;
 pub mod mesh_export;
 pub mod mesh_simplify;

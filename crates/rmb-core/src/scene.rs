@@ -1254,7 +1254,6 @@ pub struct Material {
     /// Shift of the noise pattern (world units: the pattern moves by minus this); animations
     /// move it by `steam_drift`.
     pub steam_offset: [f64; 3],
-    /// Animation: the pattern drifts by this much per second (world units; z is up).
     /// Translucency (jade, wax, marble, skin): light shines through thin parts and softly
     /// lights them from behind: strength (0 = off, at most 4). Thickness from distance probes
     /// toward each light.
@@ -1278,6 +1277,7 @@ pub struct Material {
     pub film_speed: f64,
     /// Where the flowing pattern is (animations advance it by `film_speed`).
     pub film_phase: f64,
+    /// Animation: the steam pattern drifts by this much per second (world units; z is up).
     pub steam_drift: [f64; 3],
     /// Shimmer: the emitted light flickers by up to this share (0 = off) over patches of
     /// `shimmer_size` world units.

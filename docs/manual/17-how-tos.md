@@ -95,7 +95,7 @@ Fractals of colored glass refract and reflect what lies behind them. Example sce
 1. Pick a fractal with an open, airy shape, e.g. the Mandelbulb with **Power** 6.
 2. On the **Color** tab, give every gradient color a transparency (the value next to each
    color when **Glass** is on; 0.92 in the picture).
-3. Under **Mapping**: **Reflection** 1.0, **Bounces** 4, **Glass** on, **Refraction index**
+3. Under **Surface**: **Reflection** 1.0, **Bounces** 4, **Glass** on, **Refraction index**
    1.5, **Absorption** 0.4. Absorption tints thick parts with the surface color.
 4. A bright horizon behind the fractal (Effects › Background) makes the refraction visible.
 

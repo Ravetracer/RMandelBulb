@@ -14,10 +14,18 @@ and the release workflow uses it as the release notes.
 
 - Glass with dispersion: a new **Dispersion** setting splits white light into rainbow colors.
   Each refracted path follows one wavelength and bends by that wavelength's refraction index.
+- Section headers in the panels are easier to see: a full-width bar with a bold, larger title;
+  a click anywhere on it opens or closes the section.
 - Translucency (jade, wax, marble, skin): light from behind shines through thin parts, by the
   thickness of material toward each light.
 - Thin film: highlights and reflections take the rainbow colors of a soap bubble, oil slick or
   beetle shell, by viewing angle and a film thickness that varies in flowing swirls.
+- Material editor (Color tab or Edit menu): the look of the surface on a preview sphere that
+  renders in the background; edits stay in the editor until **Apply**. 16 built-in looks
+  (gold, chrome, jade, wax, marble, glass, diamond, soap bubble, rust, hot iron, …) and a
+  library of saved looks. The Color tab has a new **Surface** section (highlights,
+  reflections, glass, translucency, thin film); the Mapping section's reset now resets only
+  the mapping.
 
 ## [1.11.0] - 2026-12-03
 

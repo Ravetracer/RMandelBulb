@@ -20,6 +20,7 @@ mod icons;
 mod inspector;
 mod layers;
 mod manual;
+mod material_editor;
 mod palette_editor;
 mod plants_editor;
 mod prefs;
