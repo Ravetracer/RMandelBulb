@@ -21,6 +21,14 @@ example before and after. Real-time features (live input, VR preview) are out of
   - [ ] Material editor: one window for every material setting (color, gloss, glass,
         emission, film, translucency, texture layers) with a live preview sphere, a library
         of saved materials and presets (gold, chrome, jade, glass, rust, …)
+  - [ ] Mixed materials: a material made of other materials (e.g. polished metal, rust and
+        glowing hot iron blending into each other), stacked as layers, each with a mask:
+        noise (with warp and edge softness), gradient position / orbit trap / iterations,
+        height or direction in world space, ambient occlusion, curvature, slope, a texture.
+        Every property blends (color, gloss, reflection, emission), not only the color.
+        Glow by temperature (black-body color, 600-1500 °C) for heated metal; masks can be
+        animated (heat spreading, rust growing). Shares the mask code with the aging layers;
+        presets "rusty iron", "hot forge iron", "tarnished copper"
 - [ ] Aging layers: moss, rust, dust, frost or snow settling where they would in nature, as
       material layers driven by ambient occlusion (crevices), slope (up-facing parts),
       curvature (edges wear, hollows collect) and noise; amount, color and roughness per
