@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 //! Editor of the sky (background mode Sky): presets, the sun's place, the atmosphere, the sun
-//! disk, stars and the light the sun gives, with a panorama strip of the horizon.
+//! disk, stars and the light the sun gives, the night sky (`night_editor`), with a panorama
+//! strip of the horizon.
 
 use egui::{Color32, ColorImage, RichText, TextureHandle, TextureOptions, Ui, vec2};
 
@@ -81,6 +82,7 @@ pub fn show(ui: &mut Ui, sky: &mut Sky) {
             widgets::checkbox(ui, "Only the sky", "Only the sky lights the scene: the sun, the sky's light and lightning. Your other lights are left out of renders (not deleted)", &mut sky.sky_only);
         }
     });
+    crate::night_editor::sky(ui, sky);
 }
 
 /// The clouds' settings (part of the sky editor).

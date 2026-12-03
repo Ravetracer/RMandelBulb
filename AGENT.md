@@ -40,9 +40,9 @@ Open work and wished features: `TODO.md`.
 
 | Path | Content |
 |------|---------|
-| `crates/rmb-core` | `mesh_export.rs` (mesh export: grid, surface nets, PLY/OBJ/STL), `compose.rs` (scene composition: objects, primitives, boolean ops, transforms; mirrored in march.wgsl), `mesh.rs` (3D model import and distance grid bake), `texture.rs` (texture layers), `palette.rs` (palette generator and edits), `flare.rs` (lens flares: model, presets, screen-space layer added before post processing), `flock.rs` (flocks and swarms: boid simulation, poses, shapes), `animation.rs` (keyframes, camera path, timing, cameraman smoothing, flight → keyframes), `video.rs` (PNG sequences, movies through ffmpeg; `video/spherical.rs` VR metadata), `scene.rs` (model), `formula/` (language `lang.rs`, `cpu.rs` closure compiler, `jit.rs` Cranelift JIT of it, `wgsl.rs` emitter, `lib/*.mbf` built-ins, `m3f/` MB3D machine-code translator, `lib/mb3d.mbf` its generated output), `fractal.rs` (hybrid `Program`, CPU evaluator), `render/` (`cpu.rs` reference renderer, `mod.rs` frame setup and post processing), `io/` (`.rmb` JSON, `m3p.rs` MB3D import, PNG with scene) |
+| `crates/rmb-core` | `mesh_export.rs` (mesh export: grid, surface nets, PLY/OBJ/STL), `compose.rs` (scene composition: objects, primitives, boolean ops, transforms; mirrored in march.wgsl), `mesh.rs` (3D model import and distance grid bake), `texture.rs` (texture layers), `palette.rs` (palette generator and edits), `flare.rs` (lens flares: model, presets, screen-space layer added before post processing), `flock.rs` (flocks and swarms: boid simulation, poses, shapes), `night.rs` (moon, Milky Way, aurora, window lights), `animation.rs` (keyframes, camera path, timing, cameraman smoothing, flight → keyframes), `video.rs` (PNG sequences, movies through ffmpeg; `video/spherical.rs` VR metadata), `scene.rs` (model), `formula/` (language `lang.rs`, `cpu.rs` closure compiler, `jit.rs` Cranelift JIT of it, `wgsl.rs` emitter, `lib/*.mbf` built-ins, `m3f/` MB3D machine-code translator, `lib/mb3d.mbf` its generated output), `fractal.rs` (hybrid `Program`, CPU evaluator), `render/` (`cpu.rs` reference renderer, `mod.rs` frame setup and post processing), `io/` (`.rmb` JSON, `m3p.rs` MB3D import, PNG with scene) |
 | `crates/rmb-gpu` | `march.wgsl` (kernel, mirrors `render/cpu.rs`), `codegen.rs` (hybrid `iterate` function), `display.wgsl` (post), `renderer.rs` (progressive bands, async shader compile) |
-| `crates/rmb-app` | egui app: `flocks_editor.rs` (Effects › Flocks and swarms), `app.rs`, `viewport.rs` (preview and navigation), `formulas_panel.rs` (scene list, object editors), `inspector.rs`, `layers.rs` (texture layer editor), `palette_editor.rs` (gradient editor: stops on the strip, generator, tools, saved palettes in `palettes.json`), `export.rs` (image and animation export), `render_view.rs` (test render window: `render_progressive`, keeps the raw image and develops it again when the post processing changes), `timeline.rs` (animation panel: keyframes, recording, playback), `gizmos.rs` (light gizmos; object gizmos: move, rotate rings, scale/stretch handles), `doc.rs` (undo), `prefs.rs`, `theme.rs` (from RWildFire) |
+| `crates/rmb-app` | egui app: `flocks_editor.rs` (Effects › Flocks and swarms), `night_editor.rs` (sky › Night sky, Effects › Window lights), `app.rs`, `viewport.rs` (preview and navigation), `formulas_panel.rs` (scene list, object editors), `inspector.rs`, `layers.rs` (texture layer editor), `palette_editor.rs` (gradient editor: stops on the strip, generator, tools, saved palettes in `palettes.json`), `export.rs` (image and animation export), `render_view.rs` (test render window: `render_progressive`, keeps the raw image and develops it again when the post processing changes), `timeline.rs` (animation panel: keyframes, recording, playback), `gizmos.rs` (light gizmos; object gizmos: move, rotate rings, scale/stretch handles), `doc.rs` (undo), `prefs.rs`, `theme.rs` (from RWildFire) |
 | `crates/rmb-cli` | Command line (`net.rs`: network render commands) |
 | `crates/rmb-net` | Network rendering: `proto.rs` (messages, specs, hashes), `discovery.rs` (UDP announcements), `assets.rs` (files of a job, client cache), `client.rs`, `server.rs`; test `tests/loopback.rs` |
 
@@ -783,6 +783,35 @@ cargo clippy -j 8 --workspace --all-targets
   larger share of the medium (above the water) and the rain (`WeatherFrame::lens_drops`,
   uniform `weather[9].w`), with their time, trails and focus; same random numbers.
 - Test `gpu_matches_cpu_with_weather`; `sky_sheet --rows weather`; `sky_demo --rain|--snow`.
+
+## Night
+
+- `rmb-core/src/night.rs`: `Sky::moon` / `milky_way` / `aurora` → `NightFrame` (part of
+  `SkyFrame`, built in `SkyFrame::new`); GPU uniform `night` (19 vec4, `renderer::night_gpu`,
+  layout in march.wgsl `U`). Sky values are linear light: night levels (`MOON_AIR`,
+  `MOON_LIGHT`, `MILKY`, `AURORA`) were tuned on rendered (sRGB-encoded) images, not raw.
+- Moon: `moon_dir` follows the sun by its phase (`solar_enu` at day + phase × 365.25, hour −
+  phase × 24) or is placed by hand; disk = sphere normal lit from `moon_lit` (between the
+  viewer's side and behind, turned toward the sun), Lommel-Seeliger-like, maria from `fbm`
+  in the moon's frame; it covers the stars. `sky::atmosphere_moon` adds the moonlit air
+  (same phase functions, `moon_air`); stars dim by the sun's air (×20) and less by the
+  moon's (×4). `sync_sun` gives light 1 to the moon when its light is the stronger.
+- Milky Way: Gaussian band around `milky_pole`, core along `milky_a`, `fbm` mottle and dust
+  lanes stretched along the band; boosts the 140-cell star share and adds a faint
+  `FAINT_STAR_CELLS` layer (`sky::star` / `sky_star` with salt and brightness).
+- Aurora (`Program::aurora`, switch `AURORA`): `AURORA_STEPS` samples through a slab at
+  heights 1..1 + height above a flat plane; ridged value noise stretched along the curtains,
+  rays independent of height, sharp lower edge; dither per direction (`hash3` of d × 20000).
+  Phase `sky.aurora` → `Aurora::time`. Not in `sky_env` (sources only, like stars).
+- Window lights (`Scene::windows`, `Program::windows`, switch `WINDOWS`; none in deep
+  zooms): `window_light` in the surface shading after the weather, added to the colored
+  emission (`model_emis`); not on water (mirror), plants or flocks (`Orbit::plant` / `pc`),
+  other objects only with `objects`. Cells on the face's dominant x or y axis and z; lit by
+  `hash3` < share (dusk lowers the share, so windows switch on in a fixed order); far cells
+  (pixel ≥ cell) fade to the mean light. Phase `windows` → `WindowLights::time`.
+- Uniforms are baked into the shader as constants: divide by `max(…)` of a setting, or the
+  shader fails to compile when it is 0. Test `gpu_matches_cpu_at_night`; example
+  `night_demo` writes the manual's scenes.
 
 ## Landscape
 

@@ -10,6 +10,7 @@ mod doc;
 mod explorer;
 mod export;
 mod flocks_editor;
+mod night_editor;
 mod mesh_dialog;
 mod net_window;
 mod queue_window;

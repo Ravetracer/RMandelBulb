@@ -38,7 +38,7 @@ example before and after. Real-time features (live input, VR preview) are out of
       simulated per frame on the CPU, rendered as small shapes or models with wing/fin
       animation; a path or a target to follow; deterministic from a seed so network renders
       and re-renders match
-- [ ] Night scenes: window lights on surfaces (emissive pattern by cells of the surface,
+- [x] Night scenes: window lights on surfaces (emissive pattern by cells of the surface,
       share lit, warm/cold colors, flicker in animations), aurora (curtains in the sky by
       noise along the magnetic field lines, color by height), moon (phase, glow, its light
       as light 1 at night), richer star field (milky way band)

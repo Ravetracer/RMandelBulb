@@ -880,6 +880,13 @@ fn color_speeds(s: &Scene) -> BTreeMap<String, f64> {
     if s.sky.weather.active() {
         out.insert("sky.weather".into(), 1.0);
     }
+    // The aurora's and the window lights' clocks.
+    if s.sky.aurora.amount > 0.0 {
+        out.insert("sky.aurora".into(), 1.0);
+    }
+    if s.windows.enabled && (s.windows.flicker > 0.0 || s.windows.switching > 0.0) {
+        out.insert("windows".into(), 1.0);
+    }
     // Plants on the main fractal sway.
     if s.plant_cover.active() {
         out.insert("plants".into(), s.plant_cover.sway_speed);
@@ -953,6 +960,8 @@ fn apply_phases(s: &mut Scene, phase: &BTreeMap<String, f64>) {
     s.sky.clouds.time += phase.get("sky.clouds").copied().unwrap_or(0.0);
     s.sky.storm.time += phase.get("sky.storm").copied().unwrap_or(0.0);
     s.sky.weather.time += phase.get("sky.weather").copied().unwrap_or(0.0);
+    s.sky.aurora.time += phase.get("sky.aurora").copied().unwrap_or(0.0);
+    s.windows.time += phase.get("windows").copied().unwrap_or(0.0);
 }
 
 impl AnimationPlan {

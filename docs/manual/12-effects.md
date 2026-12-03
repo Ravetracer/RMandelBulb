@@ -196,6 +196,44 @@ kind's size, speed and color.
     Weather is sized in world units like the clouds. For a larger scene, raise **Particle
     size**, **Fall speed** and **Reach** together, and the mist's heights.
 
+### Night sky
+
+The sky's settings end with the night: the **Moon**, the **Milky Way** and the **Aurora**.
+They show where the sky is dark, after sunset or with the sun placed below the horizon.
+
+![The bulb at night: lit windows, the aurora, the Milky Way and the stars](images/night-sky.jpg)
+
+**Moon**
+
+| Setting | What it does |
+|---------|--------------|
+| **Phase** | 0 new moon, 0.25 first quarter, 0.5 full moon, 0.75 last quarter. The lit side faces the sun. |
+| **Follows the sun** | With the sun placed by the time of day the moon crosses the sky behind it by its phase: a full moon rises at sunset, a crescent stays near the sun. Off (or with a manual sun): **Moon direction** and **Moon height** place it. |
+| **Moon size** | Angular diameter in degrees (the real moon: 0.52; larger looks better in wide views). |
+| **Moon brightness**, **Moon color** | Brightness and color of the disk, the moonlit air and the moonlight. Low over the horizon the air turns it orange. |
+| **Moon detail** | How strongly the dark patches show. |
+| **Halo** | Glow of moonlight in the air around the disk. |
+| **Moonlight**, **Moonlight strength** | At night light 1 follows the moon once its light is stronger than the sun's (with **Sun lights the scene**). The moonlit air also lights the scene through the ambient light. |
+
+**Milky Way**: its brightness (0 = none) shows a glowing band with dark dust lanes and more,
+fainter stars along it. **Band direction** and **Band tilt** place the band (tilt 0 sends it
+through the zenith, 90 along the horizon), **Core** moves its bright warm core along it;
+**Band width**, **Dust lanes**, **Band stars** and **Band color** set its look.
+
+**Aurora**: its brightness (0 = none) shows curtains of light high above the ground, folded
+and streaked with rays along the magnetic field lines, green at the lower edge and red to
+purple above. **Aurora direction** is measured from north (the sun settings' **North**).
+**Aurora distance** says how far away its middle is in heights of the lower edge: far
+curtains hang low over the horizon, 0 puts them overhead. **Aurora spread**, **Curtain
+height** and **Fold size** set its extent and shape, **Lower color** and **Upper color** its
+colors. Animations move the curtains (**Aurora speed**); **Aurora seed** gives others and
+**Aurora time** picks the moment for a still.
+
+!!! tip
+    For a night scene pick a time after dusk (or a manual sun below -18°), switch on the moon
+    for some light and keep **Environment light** on: the moonlit air then lights the scene
+    softly from all sides.
+
 ### Background image
 
 **Image…** puts a panorama image (latitude/longitude) behind the scene. The × removes it. A file
@@ -280,6 +318,32 @@ be). Highlights, gloss and texture layers come from the main fractal's material.
 !!! tip
     Fish need a water object in the scene to stay below; without one they swim through the
     air like the others fly.
+
+## Window lights
+
+**Window lights** turn the surfaces into a city at night: a grid of floors and rooms covers
+the steep faces, and some of its windows are lit, warm or cold, brighter or dimmer. Flat tops
+get none, nor do water, plants and flocks. Far away, where the windows are smaller than a
+pixel, they blend into an even glow.
+
+![The windows light up one by one at dusk](images/window-lights.jpg)
+
+| Setting | What it does |
+|---------|--------------|
+| **Window size**, **Floor height** | Width of a window's cell (world units) and the height of a floor over that width. **Size to view** sets the size from the distance to the surface in the middle of the view. |
+| **Glass** | Share of the cell taken by the glass. |
+| **Lit** | Share of the windows that are lit. |
+| **Brightness**, **Variation** | Brightness of the lit windows and how much darker single ones may be. |
+| **Warm**, **Warm color**, **Cold color** | Share of the windows with warm lamp light; the others have cold light. |
+| **Flicker** | Share of the lit windows that flicker bluish like a television (in animations). |
+| **Switching** | How often a window switches on or off, per minute (in animations; 0 = never). |
+| **Seed**, **Time** | Another seed lights other windows; the time picks the moment of the flickering and switching for a still. |
+| **At dusk** | With the sky: the windows light up one by one as the sun goes down, from 4° above to 8° below the horizon. Off: always lit. |
+| **On objects** | Also on the other objects (landscapes, shapes, models), not only the main fractal. |
+
+!!! note
+    The windows follow the world's axes: their rows stay level, their columns run along x
+    or y. They are left out of deep zooms.
 
 ## Fog and glow
 

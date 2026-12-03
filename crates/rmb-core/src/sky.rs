@@ -95,6 +95,10 @@ pub struct Sky {
     pub storm: crate::storm::Storm,
     /// Weather: rain, snow, hail, mist, wet surfaces, snow cover.
     pub weather: crate::weather::Weather,
+    /// Night: the moon, the Milky Way, the aurora.
+    pub moon: crate::night::Moon,
+    pub milky_way: crate::night::MilkyWay,
+    pub aurora: crate::night::Aurora,
 }
 
 impl Default for Sky {
@@ -129,6 +133,9 @@ impl Default for Sky {
             clouds: Default::default(),
             storm: Default::default(),
             weather: Default::default(),
+            moon: Default::default(),
+            milky_way: Default::default(),
+            aurora: Default::default(),
         };
         s.apply_preset("Earth clear");
         s
@@ -197,7 +204,7 @@ pub fn air_mass(sin_el: f64) -> f64 {
 }
 
 /// Brightness scale of the sky (radiance of the sun's light before the atmosphere).
-const SUN_SCALE: f64 = 10.0;
+pub const SUN_SCALE: f64 = 10.0;
 /// Share of the sun's air mass in front of the scattering air (it scatters at some height,
 /// so the sky is reddened less than the sun's light at the ground), and its largest value
 /// (the low sun still lights the air above through a shorter path than the ground's).
@@ -236,6 +243,8 @@ pub struct SkyFrame {
     /// Stars: share of grid cells with a star, brightness.
     pub stars: f64,
     pub star_brightness: f64,
+    /// The moon, the Milky Way and the aurora.
+    pub night: crate::night::NightFrame,
 }
 
 impl SkyFrame {
@@ -254,6 +263,8 @@ impl SkyFrame {
         let through = |m: f64| [0, 1, 2].map(|k| sky.sun_color[k] as f64 * scale * (-(beta_r[k] + MIE_EXT * beta_m[k]) * m - oz[k]).exp() * fade);
         let (sun_light, sun_air) = (through(m_sun), through((m_sun * SUN_PATH_SHARE).min(SUN_PATH_MAX)));
         let half = (sky.sun_size.max(0.01) * 0.5).to_radians();
+        let ext = [0, 1, 2].map(|k| beta_r[k] + MIE_EXT * beta_m[k]);
+        let night = crate::night::NightFrame::new(sky, sun, scale, 1.0 - smoothstep(-8.0, 2.0, el), ext);
         SkyFrame {
             sun,
             beta_r,
@@ -266,6 +277,7 @@ impl SkyFrame {
             ground: sky.ground_color.map(|c| c as f64),
             stars: sky.stars.clamp(0.0, 1.0),
             star_brightness: sky.star_brightness.max(0.0) * sky.brightness.max(0.0),
+            night,
         }
     }
 
@@ -281,24 +293,33 @@ fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
 }
 
 /// Scattered light toward the eye along the direction `d` above the horizon (`d.z ≥ 0`), and
-/// the transmittance of that path.
+/// the transmittance of that path. The moon lights the air too.
 fn atmosphere(f: &SkyFrame, d: V3) -> ([f64; 3], [f64; 3]) {
+    let (light, trans, _) = atmosphere_moon(f, d);
+    (light, trans)
+}
+
+/// [`atmosphere`] and the moon's part of the light.
+fn atmosphere_moon(f: &SkyFrame, d: V3) -> ([f64; 3], [f64; 3], [f64; 3]) {
     let m = air_mass(d.z);
     let mu = d.dot(f.sun).clamp(-1.0, 1.0);
-    let rayleigh = 3.0 / (16.0 * std::f64::consts::PI) * (1.0 + mu * mu);
+    let mu_moon = d.dot(f.night.moon_dir).clamp(-1.0, 1.0);
+    let rayleigh = |mu: f64| 3.0 / (16.0 * std::f64::consts::PI) * (1.0 + mu * mu);
     let mut light = [0.0; 3];
     let mut trans = [0.0; 3];
+    let mut moon = [0.0; 3];
     for k in 0..3 {
         let g = f.mie_g[k];
-        let mie = (1.0 - g * g) / (4.0 * std::f64::consts::PI * (1.0 + g * g - 2.0 * g * mu).max(1e-9).powf(1.5));
+        let mie = |mu: f64| (1.0 - g * g) / (4.0 * std::f64::consts::PI * (1.0 + g * g - 2.0 * g * mu).max(1e-9).powf(1.5));
         let ext = f.beta_r[k] + MIE_EXT * f.beta_m[k];
         let t = (-ext * m).exp();
-        let scattered = if ext > 1e-12 { (f.beta_r[k] * rayleigh + f.beta_m[k] * mie) / ext } else { 0.0 };
+        let scattered = |mu: f64| if ext > 1e-12 { (f.beta_r[k] * rayleigh(mu) + f.beta_m[k] * mie(mu)) / ext } else { 0.0 };
         let fill = if ext > 1e-12 { f.beta_r[k] / ext * MULTI / (4.0 * std::f64::consts::PI) } else { 0.0 };
-        light[k] = f.sun_air[k] * (scattered + fill) * (1.0 - t);
+        moon[k] = f.night.moon_air[k] * (scattered(mu_moon) + fill) * (1.0 - t);
+        light[k] = f.sun_air[k] * (scattered(mu) + fill) * (1.0 - t) + moon[k];
         trans[k] = t;
     }
-    (light, trans)
+    (light, trans, moon)
 }
 
 /// Sky radiance in direction `d` (unit; world, z up): atmosphere, sun disk, ground below the
@@ -323,7 +344,7 @@ fn radiance_ex(f: &SkyFrame, d: V3, sources: bool) -> [f64; 3] {
         let w = (d.z * GROUND_FADE).exp();
         return [0, 1, 2].map(|k| haze[k] * w + f.ground[k] * f.sun_light[k] * lit * (1.0 - w));
     }
-    let (mut c, t) = atmosphere(f, d);
+    let (mut c, t, moonlit) = atmosphere_moon(f, d);
     if !sources {
         return c;
     }
@@ -337,27 +358,49 @@ fn radiance_ex(f: &SkyFrame, d: V3, sources: bool) -> [f64; 3] {
             c[k] += f.sun_disk[k] * t[k] * limb * edge;
         }
     }
-    // Stars where the sky is dark.
-    if f.stars > 0.0 && f.star_brightness > 0.0 {
-        let lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-        let night = (1.0 - lum * 20.0).clamp(0.0, 1.0);
-        if night > 0.0 {
-            let s = star(f, d).map(|v| v * night * f.star_brightness);
-            for k in 0..3 {
-                c[k] += s[k] * t[k];
-            }
+    // How dark the sky is: stars and the Milky Way show there (the moonlit air pales them
+    // less than daylight).
+    let lum = |c: [f64; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let lm = lum(moonlit);
+    let night = ((1.0 - (lum(c) - lm) * 20.0) * (1.0 - lm * 4.0)).clamp(0.0, 1.0);
+    let nf = &f.night;
+    // The moon covers what lies behind it.
+    if let Some(disk) = crate::night::moon_disk(nf, d) {
+        for k in 0..3 {
+            c[k] += disk[k] * t[k];
         }
+        return c;
+    }
+    let halo = crate::night::moon_glow(nf, d);
+    // The Milky Way: its glow, and more stars along it.
+    let (milky, band) = if night > 0.0 { crate::night::milky(nf, d) } else { ([0.0; 3], 0.0) };
+    // Stars where the sky is dark.
+    if f.stars > 0.0 && f.star_brightness > 0.0 && night > 0.0 {
+        let boost = 1.0 + 3.0 * band * nf.milky_stars;
+        let mut s = star(d, STAR_CELLS, f.stars * 0.25 * boost, 0, 1.0);
+        if band > 0.05 {
+            let faint = star(d, crate::night::FAINT_STAR_CELLS, f.stars * 0.35 * band * nf.milky_stars, 11, 0.4);
+            s = [0, 1, 2].map(|k| s[k] + faint[k]);
+        }
+        for k in 0..3 {
+            c[k] += s[k] * night * f.star_brightness * t[k];
+        }
+    }
+    let aurora = crate::night::aurora(nf, d);
+    for k in 0..3 {
+        c[k] += (milky[k] * night + aurora[k]) * t[k] + halo[k];
     }
     c
 }
 
-/// A star in the grid cell of `d`, if any (mirrors march.wgsl `sky_star`).
-fn star(f: &SkyFrame, d: V3) -> [f64; 3] {
-    let p = d * STAR_CELLS;
+/// A star in the grid cell of `d` (`cells` per unit of direction; `share` of the cells have
+/// one; `salt` picks another field) (mirrors march.wgsl `sky_star`).
+fn star(d: V3, cells: f64, share: f64, salt: i32, bright: f64) -> [f64; 3] {
+    let p = d * cells;
     let (cx, cy, cz) = (p.x.floor(), p.y.floor(), p.z.floor());
-    let (ix, iy, iz) = (cx as i32, cy as i32, cz as i32);
+    let (ix, iy, iz) = (cx as i32, cy as i32, (cz as i32).wrapping_add(salt.wrapping_mul(104_729)));
     let h = |m: i32| crate::render::hash3(ix.wrapping_add(m.wrapping_mul(7919)), iy, iz) as f64;
-    if h(0) >= f.stars * 0.25 {
+    if h(0) >= share {
         return [0.0; 3];
     }
     // The star in the middle part of its cell, on the sphere's surface direction.
@@ -367,7 +410,7 @@ fn star(f: &SkyFrame, d: V3) -> [f64; 3] {
     if dist >= r {
         return [0.0; 3];
     }
-    let b = (1.0 - dist / r).powi(2) * 8.0 * h(5).powi(3);
+    let b = (1.0 - dist / r).powi(2) * 8.0 * h(5).powi(3) * bright;
     // From bluish to orange.
     let tint = h(6);
     [b * (0.8 + 0.3 * tint), b * 0.9, b * (1.15 - 0.4 * tint)]
@@ -405,7 +448,16 @@ pub fn sync_sun(scene: &mut crate::Scene) -> bool {
     let peak = light.iter().fold(0.0f64, |a, b| a.max(*b));
     let color = if peak > 1e-9 { light.map(|v| (v / peak) as f32) } else { scene.sky.sun_color };
     let intensity = peak * scene.sky.sun_light_strength.max(0.0) * 2.5;
-    let (az, el) = (f.sun.y.atan2(f.sun.x).to_degrees(), f.sun.z.clamp(-1.0, 1.0).asin().to_degrees());
+    // At night the moon takes over light 1 once its light is the stronger.
+    let moon = &scene.sky.moon;
+    let moon_peak = f.night.moon_light.iter().fold(0.0f64, |a, b| a.max(*b));
+    let moon_intensity = moon_peak * moon.light_strength.max(0.0) * scene.sky.sun_light_strength.max(0.0) * 2.5;
+    let (dir, color, intensity) = if f.night.moon && moon.light && moon_intensity > intensity {
+        (f.night.moon_dir, f.night.moon_light.map(|v| (v / moon_peak) as f32), moon_intensity)
+    } else {
+        (f.sun, color, intensity)
+    };
+    let (az, el) = (dir.y.atan2(dir.x).to_degrees(), dir.z.clamp(-1.0, 1.0).asin().to_degrees());
     // Without any light the sky adds light 1 (the sun must light the scene).
     let added = scene.lighting.lights.is_empty();
     if added {

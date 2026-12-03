@@ -178,6 +178,8 @@ struct Uniforms {
     lmap: [[f32; 4]; 16],
     /// Boolean groups: operation and blend distance, two per entry.
     grp: [[f32; 4]; 4],
+    /// Moon, Milky Way, aurora and window lights (`night_gpu`).
+    night: [[f32; 4]; 19],
 }
 
 /// Splits an f64 into the high and low f32 of a double-float.
@@ -202,6 +204,44 @@ fn sky_gpu(f: &rmb_core::sky::SkyFrame) -> [[f32; 4]; 8] {
         v(f.ground, 0.0),
         v(f.sun_air, 0.0),
     ]
+}
+
+/// The night sky and the window lights for march.wgsl `night_*` and `window_light` (layout
+/// in the `night` field of `U`).
+fn night_gpu(scene: &Scene, f: &rmb_core::sky::SkyFrame) -> [[f32; 4]; 19] {
+    let n = &f.night;
+    let v = |a: [f64; 3], w: f64| [a[0] as f32, a[1] as f32, a[2] as f32, w as f32];
+    let on = |b: bool| if b { 1.0 } else { 0.0 };
+    let mut out = [
+        // Without a moon its cosine stays above every dot product.
+        v(n.moon_dir.to_array(), if n.moon { n.moon_cos } else { 2.0 }),
+        v(n.moon_disk, n.moon_sin),
+        v(n.moon_lit.to_array(), n.moon_halo),
+        v(n.moon_air, n.moon_detail),
+        v(n.moon_right.to_array(), on(n.moon)),
+        v(n.moon_up.to_array(), n.milky),
+        v(n.milky_pole.to_array(), n.milky_width),
+        v(n.milky_a.to_array(), n.milky_dust),
+        v(n.milky_b.to_array(), n.milky_stars),
+        v(n.milky_color, n.aurora),
+        [n.aurora_n[0] as f32, n.aurora_n[1] as f32, n.aurora_e[0] as f32, n.aurora_e[1] as f32],
+        [n.aurora_distance as f32, n.aurora_spread as f32, n.aurora_height as f32, n.aurora_scale as f32],
+        v(n.aurora_low, n.aurora_time),
+        v(n.aurora_high, 0.0),
+        [0.0; 4],
+        [0.0; 4],
+        [0.0; 4],
+        [0.0; 4],
+        [0.0; 4],
+    ];
+    if let Some(w) = rmb_core::night::WindowFrame::for_scene(scene) {
+        out[14] = [w.size as f32, w.aspect as f32, w.window as f32, w.share as f32];
+        out[15] = v(w.warm_color, w.warm);
+        out[16] = v(w.cold_color, w.brightness);
+        out[17] = [w.variation as f32, w.flicker as f32, w.switching as f32, w.time as f32];
+        out[18] = [w.seed as f32, on(w.objects) as f32, 0.0, 0.0];
+    }
+    out
 }
 
 /// The clouds for march.wgsl `cloud_*` (layout in the `cloud` field of `U`; zero without
@@ -1092,6 +1132,7 @@ fn uniforms(scene: &Scene, prog: &Program, w: u32, h: u32, fast: bool, tile: Opt
             c
         },
         atmo: sky_gpu(&rmb_core::sky::SkyFrame::new(&scene.sky)),
+        night: night_gpu(scene, &rmb_core::sky::SkyFrame::new(&scene.sky)),
         cloud: clouds_gpu(scene),
         storm: storm_gpu(scene),
         env: env_gpu(scene, prog),
@@ -1164,8 +1205,9 @@ fn render_program(scene: &Scene, mut prog: Program, deep: bool) -> (Option<Scene
         prog.deep = Some(prog.main_transform.map_or(r, |t| t.local(rmb_core::V3::ZERO)).to_array());
         // Plants on the main fractal are not drawn in deep zooms (f32 roots).
         prog.covers.retain(|c| c.host != 0);
-        // Nor flocks (world positions in f32).
+        // Nor flocks (world positions in f32), nor window lights.
         prog.flocks = None;
+        prog.windows = false;
         shifted = Some(s);
     }
     let s = shifted.as_ref().unwrap_or(scene);

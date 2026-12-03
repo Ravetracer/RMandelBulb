@@ -54,6 +54,8 @@ pub fn march_shader_baked(prog: &Program, baked: &[Option<f64>]) -> String {
     let _ = writeln!(s, "const CLOUDS: bool = {};", prog.clouds);
     let _ = writeln!(s, "const LIGHTNING: bool = {};", prog.lightning);
     let _ = writeln!(s, "const WEATHER: bool = {};", prog.weather);
+    let _ = writeln!(s, "const AURORA: bool = {};", prog.aurora);
+    let _ = writeln!(s, "const WINDOWS: bool = {};", prog.windows);
     let _ = writeln!(
         s,
         "const SPRAY: bool = {};\nconst SPRAY_OBJ: u32 = {}u;",

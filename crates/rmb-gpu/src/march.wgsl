@@ -152,6 +152,16 @@ struct U {
     lmap: array<vec4<f32>, 16>,
     // Boolean groups (Program::groups): operation and blend distance, two groups per entry.
     grp: array<vec4<f32>, 4>,
+    // Night (night::NightFrame, renderer.rs night_gpu): [0] moon direction, w: cosine of its
+    // radius; [1] disk color, w: sine of its radius; [2] direction toward its lit part, w:
+    // halo; [3] its light on the air, w: dark patches; [4] its right axis, w: on; [5] its up
+    // axis, w: Milky Way amount; [6] its pole, w: half width; [7] axis toward its core, w:
+    // dust; [8] the other axis, w: faint stars; [9] its color, w: aurora amount; [10] aurora
+    // axis toward its middle (xy) and across (zw); [11] distance, spread, height, fold size;
+    // [12] lower color, w: time; [13] upper color. Window lights (switch WINDOWS): [14] size,
+    // aspect, glass share, lit share; [15] warm color, w: warm share; [16] cold color, w:
+    // brightness; [17] variation, flicker, switches per second, time; [18] seed, objects.
+    night: array<vec4<f32>, 19>,
 }
 
 @group(0) @binding(0) var<uniform> u: U;
@@ -3640,34 +3650,45 @@ fn sky_air_mass(sin_el: f32) -> f32 {
     return 1.0 / (s + 0.50572 * pow(deg + 6.07995, -1.6364));
 }
 
-// Mirrors sky::atmosphere: light scattered toward the eye along `d` (d.z >= 0) and the
-// transmittance of that path.
-fn sky_atmosphere(d: vec3<f32>, trans: ptr<function, vec3<f32>>) -> vec3<f32> {
+// Mirrors sky::atmosphere_moon: light scattered toward the eye along `d` (d.z >= 0), the
+// transmittance of that path and the moon's part of the light.
+fn sky_atmosphere(d: vec3<f32>, trans: ptr<function, vec3<f32>>, moonlit: ptr<function, vec3<f32>>) -> vec3<f32> {
     let m = sky_air_mass(d.z);
-    let mu = clamp(dot(d, u.atmo[0].xyz), -1.0, 1.0);
-    let rayleigh = 3.0 / (16.0 * SKY_PI) * (1.0 + mu * mu);
     let br = u.atmo[1].xyz;
     let bm = u.atmo[2].xyz;
     let g = u.atmo[3].xyz;
-    let mie = (1.0 - g * g) / (4.0 * SKY_PI * pow(max(1.0 + g * g - 2.0 * g * mu, vec3<f32>(1e-9)), vec3<f32>(1.5)));
     let ext = br + 1.1 * bm;
     let t = exp(-ext * m);
     let has = ext > vec3<f32>(1e-12);
     let safe = select(vec3<f32>(1.0), ext, has);
-    let scattered = select(vec3<f32>(0.0), (br * rayleigh + bm * mie) / safe, has);
     let fill = select(vec3<f32>(0.0), br / safe * 0.15 / (4.0 * SKY_PI), has);
+    let mu = clamp(dot(d, u.atmo[0].xyz), -1.0, 1.0);
+    let sun = sky_scattered(mu, br, bm, g, safe, has);
     *trans = t;
-    return u.atmo[7].xyz * (scattered + fill) * (1.0 - t);
+    var moon = vec3<f32>(0.0);
+    if (u.night[4].w > 0.5) {
+        let mu_m = clamp(dot(d, u.night[0].xyz), -1.0, 1.0);
+        moon = u.night[3].xyz * (sky_scattered(mu_m, br, bm, g, safe, has) + fill) * (1.0 - t);
+    }
+    *moonlit = moon;
+    return u.atmo[7].xyz * (sun + fill) * (1.0 - t) + moon;
 }
 
-// Mirrors sky::star: a star in the grid cell of `d`, if any.
-fn sky_star(d: vec3<f32>) -> vec3<f32> {
-    let p = d * 140.0;
+fn sky_scattered(mu: f32, br: vec3<f32>, bm: vec3<f32>, g: vec3<f32>, safe: vec3<f32>, has: vec3<bool>) -> vec3<f32> {
+    let rayleigh = 3.0 / (16.0 * SKY_PI) * (1.0 + mu * mu);
+    let mie = (1.0 - g * g) / (4.0 * SKY_PI * pow(max(1.0 + g * g - 2.0 * g * mu, vec3<f32>(1e-9)), vec3<f32>(1.5)));
+    return select(vec3<f32>(0.0), (br * rayleigh + bm * mie) / safe, has);
+}
+
+// Mirrors sky::star: a star in the grid cell of `d` (`cells` per unit of direction, `share` of
+// the cells have one, `salt` picks another field).
+fn sky_star(d: vec3<f32>, cells: f32, share: f32, salt: i32, bright: f32) -> vec3<f32> {
+    let p = d * cells;
     let c = floor(p);
     let ix = i32(c.x);
     let iy = i32(c.y);
-    let iz = i32(c.z);
-    if (hash3(ix, iy, iz) >= u.atmo[1].w * 0.25) {
+    let iz = i32(c.z) + salt * 104729;
+    if (hash3(ix, iy, iz) >= share) {
         return vec3<f32>(0.0);
     }
     let s = c + vec3<f32>(0.2) + 0.6 * vec3<f32>(hash3(ix + 7919, iy, iz), hash3(ix + 2 * 7919, iy, iz), hash3(ix + 3 * 7919, iy, iz));
@@ -3677,25 +3698,26 @@ fn sky_star(d: vec3<f32>) -> vec3<f32> {
         return vec3<f32>(0.0);
     }
     let h5 = hash3(ix + 5 * 7919, iy, iz);
-    let b = (1.0 - dist / r) * (1.0 - dist / r) * 8.0 * h5 * h5 * h5;
+    let b = (1.0 - dist / r) * (1.0 - dist / r) * 8.0 * h5 * h5 * h5 * bright;
     let tint = hash3(ix + 6 * 7919, iy, iz);
     return vec3<f32>(b * (0.8 + 0.3 * tint), b * 0.9, b * (1.15 - 0.4 * tint));
 }
 
 // Mirrors sky::radiance (sources) and sky::air (no sun disk, no stars): atmosphere, sun disk,
-// ground below the horizon, stars.
+// ground below the horizon, moon, stars, Milky Way, aurora.
 fn sky_radiance(d: vec3<f32>, sources: bool) -> vec3<f32> {
     let sun = u.atmo[0].xyz;
     var t = vec3<f32>(0.0);
+    var moonlit = vec3<f32>(0.0);
     if (d.z < 0.0) {
         var h = vec3<f32>(d.x, d.y, 0.0);
         h = select(vec3<f32>(1.0, 0.0, 0.0), normalize(h), length(h) > 1e-9);
-        let haze = sky_atmosphere(h, &t);
+        let haze = sky_atmosphere(h, &t, &moonlit);
         let lit = (max(sun.z, 0.0) / SKY_PI + 0.05) * 0.3;
         let w = exp(d.z * 8.0);
         return haze * w + u.atmo[6].xyz * u.atmo[4].xyz * lit * (1.0 - w);
     }
-    var c = sky_atmosphere(d, &t);
+    var c = sky_atmosphere(d, &t, &moonlit);
     if (!sources) {
         return c;
     }
@@ -3707,14 +3729,212 @@ fn sky_radiance(d: vec3<f32>, sources: bool) -> vec3<f32> {
         let limb = 1.0 - 0.6 * (1.0 - sqrt(1.0 - r));
         c += u.atmo[5].xyz * t * limb * edge;
     }
-    if (u.atmo[1].w > 0.0 && u.atmo[2].w > 0.0) {
-        let lum = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
-        let night = clamp(1.0 - lum * 20.0, 0.0, 1.0);
-        if (night > 0.0) {
-            c += sky_star(d) * night * u.atmo[2].w * t;
-        }
+    let lw = vec3<f32>(0.2126, 0.7152, 0.0722);
+    let lm = dot(moonlit, lw);
+    let night = clamp((1.0 - (dot(c, lw) - lm) * 20.0) * (1.0 - lm * 4.0), 0.0, 1.0);
+    if (u.night[4].w > 0.5 && dot(d, u.night[0].xyz) > u.night[0].w) {
+        return c + night_moon(d) * t;
     }
-    return c;
+    let halo = night_glow(d);
+    var milky = vec4<f32>(0.0);
+    if (night > 0.0) {
+        milky = night_milky(d);
+    }
+    if (u.atmo[1].w > 0.0 && u.atmo[2].w > 0.0 && night > 0.0) {
+        let boost = 1.0 + 3.0 * milky.w * u.night[8].w;
+        var st = sky_star(d, 140.0, u.atmo[1].w * 0.25 * boost, 0, 1.0);
+        if (milky.w > 0.05) {
+            st += sky_star(d, NIGHT_FAINT_CELLS, u.atmo[1].w * 0.35 * milky.w * u.night[8].w, 11, 0.4);
+        }
+        c += st * night * u.atmo[2].w * t;
+    }
+    var aurora = vec3<f32>(0.0);
+    if (AURORA) {
+        aurora = night_aurora(d);
+    }
+    return c + (milky.xyz * night + aurora) * t + halo;
+}
+
+// ---- Night (mirror night.rs) ----
+
+const NIGHT_FAINT_CELLS: f32 = 330.0;
+const NIGHT_EARTHSHINE: f32 = 0.025;
+const NIGHT_MILKY: f32 = 0.04;
+const NIGHT_AURORA: f32 = 0.8;
+const NIGHT_AURORA_STEPS: u32 = 32u;
+
+// Mirrors night::fbm.
+fn night_fbm(p: vec3<f32>, octaves: u32) -> f32 {
+    var s = 0.0;
+    var w = 1.0;
+    var sum = 0.0;
+    var q = p;
+    for (var i = 0u; i < octaves; i++) {
+        s += value_noise(q) * w;
+        sum += w;
+        w *= 0.5;
+        q *= 2.03;
+    }
+    return s / sum;
+}
+
+// Mirrors night::moon_disk (inside the disk).
+fn night_moon(d: vec3<f32>) -> vec3<f32> {
+    let md = u.night[0].xyz;
+    let mu = dot(d, md);
+    let o = (d - md * mu) / max(u.night[1].w, 1e-6);
+    let r2 = min(dot(o, o), 1.0);
+    let n = o - md * sqrt(1.0 - r2);
+    let ndl = dot(n, u.night[2].xyz);
+    let light = smoothstep(-0.04, 0.06, ndl) * (0.6 + 0.4 * sqrt(max(ndl, 0.0))) + NIGHT_EARTHSHINE;
+    let q = vec3<f32>(dot(n, u.night[4].xyz), dot(n, u.night[5].xyz), -dot(n, md));
+    let maria = smoothstep(0.45, 0.62, night_fbm(q * 2.2 + vec3<f32>(3.1, 1.7, 5.3), 3u));
+    let craters = night_fbm(q * 9.0, 2u);
+    let albedo = 1.0 - u.night[3].w * (0.42 * maria + 0.25 * (craters - 0.5));
+    let edge = smoothstep(1.0, 0.94, sqrt(r2));
+    return u.night[1].xyz * light * albedo * edge;
+}
+
+// Mirrors night::moon_glow.
+fn night_glow(d: vec3<f32>) -> vec3<f32> {
+    let halo = u.night[2].w;
+    if (halo <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let x = sqrt(max(1.0 - dot(d, u.night[0].xyz), 0.0)) / sqrt(max(1.0 - u.night[0].w, 1e-12));
+    let h = halo * (0.06 * exp(-max(x - 1.0, 0.0) / 2.0) + 0.02 / (1.0 + 0.01 * x * x));
+    return u.night[1].xyz * h;
+}
+
+// Mirrors night::milky: the glow (xyz) and the band (w).
+fn night_milky(d: vec3<f32>) -> vec4<f32> {
+    let amount = u.night[5].w;
+    if (amount <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    let width = max(u.night[6].w, 0.01);
+    let lat = asin(clamp(dot(d, u.night[6].xyz), -1.0, 1.0));
+    let band = exp(-(lat / width) * (lat / width));
+    if (band < 1e-3) {
+        return vec4<f32>(0.0);
+    }
+    let a = u.night[7].xyz;
+    let b = u.night[8].xyz;
+    let dust = u.night[7].w;
+    let lon = atan2(dot(d, b), dot(d, a));
+    let core = exp(-(lon / 0.7) * (lon / 0.7)) * exp(-(lat / (width * 1.4)) * (lat / (width * 1.4)));
+    let mottle = night_fbm(d * 7.0, 4u);
+    let q = vec3<f32>(dot(d, a) * 8.0, dot(d, b) * 8.0, lat / width * 2.5);
+    let lw = lat / (width * 0.45);
+    let lanes = smoothstep(0.42, 0.7, night_fbm(q + vec3<f32>(5.2, 1.3, 7.7), 3u)) * exp(-lw * lw);
+    let glow = (band * (0.3 + 1.2 * mottle) + 1.5 * core) * (1.0 - dust * lanes);
+    let tint = vec3<f32>(0.82 + 0.18 * core, 0.86 + 0.02 * core, 1.0 - 0.3 * core);
+    return vec4<f32>(glow * tint * u.night[9].xyz * amount * NIGHT_MILKY, band * (1.0 - dust * 0.6 * lanes));
+}
+
+// Mirrors night::aurora.
+fn night_aurora(d: vec3<f32>) -> vec3<f32> {
+    let amount = u.night[9].w;
+    if (amount <= 0.0 || d.z <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let an = u.night[10].xy;
+    let ae = u.night[10].zw;
+    let dist = u.night[11].x;
+    let spread = max(u.night[11].y, 0.05);
+    let height = max(u.night[11].z, 0.05);
+    let s = 1.0 / max(u.night[11].w, 0.05);
+    let tm = u.night[12].w;
+    let horizon = smoothstep(0.0, 0.06, d.z);
+    let t0 = 1.0 / d.z;
+    let t1 = (1.0 + height) / d.z;
+    let reach = dist + 3.0 * spread;
+    if (t0 * length(d.xy) > reach * 1.5) {
+        return vec3<f32>(0.0);
+    }
+    let dt = (t1 - t0) / f32(NIGHT_AURORA_STEPS);
+    let j = hash3(i32(floor(d.x * 20000.0)), i32(floor(d.y * 20000.0)), i32(floor(d.z * 20000.0)));
+    var c = vec3<f32>(0.0);
+    for (var i = 0u; i < NIGHT_AURORA_STEPS; i++) {
+        let t = t0 + dt * (f32(i) + j);
+        let xy = d.xy * t;
+        let along = dot(xy, ae);
+        let across = dot(xy, an) - dist;
+        let mask = exp(-(across / spread) * (across / spread) - (along / (3.0 * spread)) * (along / (3.0 * spread)));
+        if (mask < 1e-3) {
+            continue;
+        }
+        let z = (d.z * t - 1.0) / height;
+        let bend = value_noise(vec3<f32>(along * 0.35 * s, tm * 0.03, 7.1)) * 3.0;
+        let v = value_noise(vec3<f32>(along * 0.25 * s, (across + bend) * 1.6 * s, tm * 0.05));
+        let rv = 1.0 - abs(2.0 * v - 1.0);
+        let ridge = rv * rv * rv * rv * rv;
+        let r = value_noise(vec3<f32>(along * 18.0 * s, across * 4.0 * s, tm * 0.3));
+        let rays = 0.2 + 0.8 * r * r;
+        let profile = smoothstep(0.0, 0.08, z) * exp(-2.5 * z);
+        let w = ridge * rays * mask * profile * dt;
+        let high = smoothstep(0.15, 0.85, z);
+        c += w * mix(u.night[12].xyz, u.night[13].xyz, high);
+    }
+    return c * amount * NIGHT_AURORA * horizon;
+}
+
+// Mirrors night::window_light: lit windows at `p` with the geometric normal `n`; `eps` is
+// the size of a pixel there.
+fn window_light(p: vec3<f32>, n: vec3<f32>, eps: f32) -> vec3<f32> {
+    let steep = smoothstep(0.8, 0.5, abs(n.z));
+    if (steep <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let size = max(u.night[14].x, 1e-9);
+    let aspect = max(u.night[14].y, 0.1);
+    let window = u.night[14].z;
+    let share = u.night[14].w;
+    let warm = u.night[15].w;
+    let bright = u.night[16].w;
+    let variation = u.night[17].x;
+    let seed = i32(u.night[18].x);
+    var uu: f32;
+    var face: i32;
+    if (abs(n.x) >= abs(n.y)) {
+        uu = p.y * select(-1.0, 1.0, n.x >= 0.0);
+        face = select(1, 0, n.x >= 0.0);
+    } else {
+        uu = -p.x * select(-1.0, 1.0, n.y >= 0.0);
+        face = select(3, 2, n.y >= 0.0);
+    }
+    let cu = uu / size;
+    let cv = p.z / (size * aspect);
+    let fl = vec2<f32>(floor(cu), floor(cv));
+    let fu = cu - fl.x;
+    let fv = cv - fl.y;
+    let iu = i32(fl.x);
+    let iv = i32(fl.y) + seed * 31;
+    var epoch = 0;
+    if (u.night[17].z > 0.0) {
+        epoch = i32(floor(u.night[17].w * u.night[17].z + hash3(iu + 7919, iv, face)));
+    }
+    let on = hash3(iu + epoch * 104729, iv, face + 8);
+    let fw = min(eps * 1.5 / size, 1.0);
+    let far = smoothstep(0.12, 0.45, fw);
+    let mean_col = warm * u.night[15].xyz + (1.0 - warm) * u.night[16].xyz;
+    let far_light = mean_col * share * window * window * bright * (1.0 - 0.5 * variation);
+    var near = vec3<f32>(0.0);
+    if (far < 1.0 && on < share) {
+        let half = window * 0.5;
+        let a = smoothstep(half + fw, half - fw, abs(fu - 0.5)) * smoothstep(half + fw / aspect, half - fw / aspect, abs(fv - 0.5));
+        let bar = smoothstep(0.02, 0.02 + 2.0 * fw, abs(fu - 0.5));
+        var b = bright * (1.0 - variation * hash3(iu + 2 * 7919, iv, face)) * a * (0.35 + 0.65 * bar);
+        var col = select(u.night[16].xyz, u.night[15].xyz, hash3(iu + 3 * 7919, iv, face) < warm);
+        if (hash3(iu + 4 * 7919, iv, face) < u.night[17].y) {
+            let tv = value_noise(vec3<f32>(u.night[17].w * 6.0 + hash3(iu + 5 * 7919, iv, face) * 100.0, f32(iu) * 0.1, f32(i32(fl.y)) * 0.1));
+            b *= 0.5 + 0.8 * tv;
+            col = vec3<f32>(0.55, 0.7, 1.0);
+        }
+        b *= 0.8 + 0.4 * fv;
+        near = col * b;
+    }
+    return (near * (1.0 - far) + far_light * far) * steep;
 }
 
 // ---- Clouds (mirror clouds.rs; only used with CLOUDS) ----
@@ -5989,6 +6209,10 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
                 spec_rough = spec_rough + (dull - spec_rough) * snow;
                 cols.emis = cols.emis * (1.0 - snow) + glint * 3.0;
             }
+        }
+        // Lit windows (night scenes; mirrors Shader::trace): not on water, plants or flocks.
+        if (WINDOWS && mirror < 0.0 && h.orbit.pc == 0.0 && (h.orbit.obj == 0u || u.night[18].y > 0.5)) {
+            model_emis += window_light(pos, n, h.eps);
         }
         // Thin film: interference colors on highlights and reflections (not on water).
         if (u.film.x > 0.0 && mirror < 0.0) {

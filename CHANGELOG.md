@@ -16,6 +16,10 @@ and the release workflow uses it as the release notes.
   all surfaces and stay above the water (fish below it). They roam a box, fly to a target or
   follow a path, bank in turns, flap and glide. The flight is the same on every computer, so
   network renders match. **Effects › Flocks and swarms**.
+- Night scenes: a moon with phases, a halo and moonlight on the scene, the Milky Way with
+  dust lanes and a denser star field, and an aurora with curtains and rays that move in
+  animations (sky settings, **Night sky**). **Effects › Window lights** fills the steep faces
+  with lit windows that switch on one by one at dusk and flicker in animations.
 
 ## [1.12.0] - 2026-12-03
 

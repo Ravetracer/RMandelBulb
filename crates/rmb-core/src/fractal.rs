@@ -129,6 +129,9 @@ pub struct Program {
     pub lightning: bool,
     /// Weather (GPU switch `WEATHER`).
     pub weather: bool,
+    /// The aurora (GPU switch `AURORA`) and window lights (`WINDOWS`).
+    pub aurora: bool,
+    pub windows: bool,
     /// Shadows let light through glass (`Material::glass_shadows`; the GPU shader includes
     /// that code only then).
     pub glass_shadows: bool,
@@ -437,6 +440,8 @@ impl Program {
             clouds: false,
             lightning: false,
             weather: false,
+            aurora: false,
+            windows: false,
             glass_shadows: false,
             translucent: false,
             light_maps: false,
@@ -578,6 +583,8 @@ impl Program {
         p.clouds = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.clouds.enabled;
         p.lightning = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.storm.enabled;
         p.weather = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.weather.active();
+        p.aurora = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.aurora.amount > 0.0;
+        p.windows = scene.windows.enabled;
         p
     }
 
@@ -666,6 +673,8 @@ impl Program {
         s.push_str(if self.clouds { "|clouds" } else { "" });
         s.push_str(if self.lightning { "|lightning" } else { "" });
         s.push_str(if self.weather { "|weather" } else { "" });
+        s.push_str(if self.aurora { "|aurora" } else { "" });
+        s.push_str(if self.windows { "|windows" } else { "" });
         s.push_str(if self.glass_shadows { "|gsh" } else { "" });
         s.push_str(if self.translucent { "|tl" } else { "" });
         s.push_str(if self.light_maps { "|lmaps" } else { "" });

@@ -1894,6 +1894,28 @@ fn gpu_matches_cpu_with_the_sky() {
 }
 
 #[test]
+fn gpu_matches_cpu_at_night() {
+    use rmb_core::sky::SunPlacement;
+    let p = |x: f64, y: f64, z: f64| rmb_core::v3(x, y, z);
+    let mut scene = Scene::default();
+    scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
+    scene.background.mode = rmb_core::scene::BackgroundMode::Sky;
+    scene.camera.position = p(3.0, -3.0, 0.4);
+    scene.camera.look_at(p(0.0, 0.0, 0.5), p(0.0, 0.0, 1.0));
+    let sky = &mut scene.sky;
+    (sky.placement, sky.azimuth, sky.elevation, sky.stars, sky.star_brightness) = (SunPlacement::Manual, -60.0, -25.0, 1.0, 5.0);
+    sky.moon = rmb_core::night::Moon { enabled: true, follow_sun: false, azimuth: 160.0, elevation: 14.0, size: 8.0, phase: 0.35, ..Default::default() };
+    (sky.milky_way.amount, sky.milky_way.pole_azimuth, sky.milky_way.pole_elevation) = (3.0, 45.0, 10.0);
+    (sky.aurora.amount, sky.aurora.direction, sky.aurora.distance, sky.aurora.time) = (2.0, 45.0, 2.0, 3.0);
+    scene.windows = rmb_core::night::WindowLights { enabled: true, size: 0.08, flicker: 0.3, time: 2.0, ..Default::default() };
+    let mut s = scene.clone();
+    rmb_core::sky::sync_sun(&mut s);
+    // The moon lights the scene.
+    assert!(s.lighting.lights[0].elevation > 10.0);
+    parity(s);
+}
+
+#[test]
 fn gpu_matches_cpu_with_clouds() {
     use rmb_core::compose::{Primitive, SceneObject, Shape, Transform};
     let p = |x: f64, y: f64, z: f64| rmb_core::v3(x, y, z);

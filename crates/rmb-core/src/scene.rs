@@ -47,6 +47,9 @@ pub struct Scene {
     /// Flocks and swarms (birds, bats, insects, fish).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub flocks: Vec<crate::flock::Flock>,
+    /// Lit windows on the surfaces (night scenes).
+    #[serde(skip_serializing_if = "crate::night::WindowLights::is_default")]
+    pub windows: crate::night::WindowLights,
     /// Keyframe animation (keyframe scenes have none).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub animation: Option<crate::animation::Animation>,
@@ -84,6 +87,7 @@ impl Default for Scene {
             sky: Default::default(),
             plant_cover: Default::default(),
             flocks: Vec::new(),
+            windows: Default::default(),
             animation: None,
             motion_end: None,
             formulas: Default::default(),

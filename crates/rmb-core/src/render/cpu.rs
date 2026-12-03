@@ -30,6 +30,8 @@ pub struct Shader<'a> {
     pub weather: Option<crate::weather::WeatherFrame>,
     /// The light of the water spray (`render::spray_light`).
     pub spray_light: super::SprayLight,
+    /// Lit windows on the surfaces (`night`; none in deep zooms).
+    pub windows: Option<crate::night::WindowFrame>,
     /// The 16 × 8 copy of the background image for ambient light.
     pub bg_ambient: Option<std::sync::Arc<crate::maps::Map>>,
     /// Color map with its rotation matrix and average color (display values).
@@ -679,6 +681,7 @@ impl<'a> Shader<'a> {
             env: crate::sky_env::for_scene(scene),
             weather: None,
             spray_light: super::SprayLight::default(),
+            windows: crate::night::WindowFrame::for_scene(scene).filter(|_| prog.windows && prog.deep.is_none()),
             bg_ambient: super::background_maps(scene).map(|(_, s, _)| s),
             color_map: crate::maps::get_any(&scene.material.color_map.image).map(|m| {
                 let avg = m.average();
@@ -2347,6 +2350,14 @@ impl<'a> Shader<'a> {
                 let shininess = if mirror.is_some() { sc.lighting.shininess.max(WATER_SHININESS) } else { sc.lighting.shininess };
                 // Weather: wet and snow-covered surfaces, rain rings on the water.
                 let (base, spec_col, spec_rough, emis, n_bump) = self.weather_surface(h.pos, n, n_bump, base, spec_col, spec_rough, emis, mirror.is_some());
+                // Lit windows (night scenes): not on water, plants or flocks.
+                let model_emis = match &self.windows {
+                    Some(wf) if mirror.is_none() && h.orbit.plant == 0.0 && (main || wf.objects) => {
+                        let w = crate::night::window_light(wf, h.pos, n, h.eps);
+                        [0, 1, 2].map(|k| model_emis[k] + w[k])
+                    }
+                    _ => model_emis,
+                };
                 // Thin film: interference colors on highlights and reflections (not on water).
                 let spec_col = if sc.material.film > 0.0 && mirror.is_none() {
                     let f = super::film_tint(&sc.material, h.pos, d.dot(n_bump));
