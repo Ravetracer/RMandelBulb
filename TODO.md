@@ -1,5 +1,46 @@
 # TODO
 
+## New looks and a living world (owner's wish 2026-12-03)
+
+The laptop GPU (RTX A2000) already struggles with fractal + sky + clouds + water + land, and
+plants make frames very slow: every item here needs a cost that stays near zero when it is
+off (compile switches, as for clouds and water) and should be measured with the bench
+example before and after. Real-time features (live input, VR preview) are out of scope.
+
+- [ ] Glass with rainbow dispersion: the index of refraction varies with the wavelength
+      (Cauchy or Abbe number per material); a glass path picks one wavelength per sample
+      (hero wavelength, or three for RGB), refracts with its index and weights the result by
+      the wavelength's RGB response, so prisms and glass fractals split white light into
+      colors. Same random number order on CPU and GPU; off when the dispersion is 0
+- [ ] Iridescent and soft materials:
+  - [ ] Thin film (soap bubble, oil slick, beetle shell): reflectance by film thickness and
+        viewing angle (interference of a thin layer), thickness from a pattern or noise
+  - [ ] Translucent materials (jade, wax, marble, skin): light entering the surface and
+        leaving nearby (subsurface scattering by a few steps inside the distance field,
+        or a cheap wrap/thickness approximation from the distance estimate)
+  - [ ] Material editor: one window for every material setting (color, gloss, glass,
+        emission, film, translucency, texture layers) with a live preview sphere, a library
+        of saved materials and presets (gold, chrome, jade, glass, rust, …)
+- [ ] Aging layers: moss, rust, dust, frost or snow settling where they would in nature, as
+      material layers driven by ambient occlusion (crevices), slope (up-facing parts),
+      curvature (edges wear, hollows collect) and noise; amount, color and roughness per
+      layer, animatable (a fractal rusting or icing over time)
+- [ ] Flocks and swarms: birds, bats, insects in the air, fish schools under the water.
+      Boids (separation, alignment, cohesion, avoiding the fractal by its distance estimate)
+      simulated per frame on the CPU, rendered as small shapes or models with wing/fin
+      animation; a path or a target to follow; deterministic from a seed so network renders
+      and re-renders match
+- [ ] Night scenes: window lights on surfaces (emissive pattern by cells of the surface,
+      share lit, warm/cold colors, flicker in animations), aurora (curtains in the sky by
+      noise along the magnetic field lines, color by height), moon (phase, glow, its light
+      as light 1 at night), richer star field (milky way band)
+- [ ] Planet mode: a landscape or fractal wrapped around a sphere with the sky's curvature,
+      seen whole from orbit (atmosphere rim, clouds as a shell) and flown down to the surface
+      in one camera move; level of detail by distance so the far view stays cheap
+- [ ] Breeding: pick two (or more) scenes as parents; children mix formulas, parameters,
+      colors, materials and lighting (crossover per setting group plus a little mutation);
+      the Explore lane shows a generation, the chosen children become the next parents
+
 ## Mandelbulb3D import fidelity
 
 - [x] Shading in display space like MB3D (no linear workflow, no tone mapping)
