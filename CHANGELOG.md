@@ -12,6 +12,10 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- Ray marching › **Simple plants in shadows**: occlusion and shadow rays see the plants in
+  their simple far form, about 10 % faster with forests (the tree crowns get a little
+  lighter inside). Off by default.
+
 ## [1.10.0] - 2026-12-02
 
 - Scene composition: boolean groups (**+ › Group**), like Mandelbulber's object tree. A

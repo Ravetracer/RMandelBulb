@@ -156,7 +156,7 @@ struct Uniforms {
     dof2: [f32; 4],
     wmed: [[f32; 4]; 14],
     /// Sway phases of the baked plants (`Program::covers`, four per entry).
-    cover: [[f32; 4]; 3],
+    cover: [[f32; 4]; 4],
     /// The sky (`sky_gpu`).
     atmo: [[f32; 4]; 8],
     /// The clouds (`clouds_gpu`).
@@ -1005,7 +1005,7 @@ fn uniforms(scene: &Scene, prog: &Program, w: u32, h: u32, fast: bool, tile: Opt
         dof2: [scene.dof.blades.min(9) as f32, scene.dof.blade_rotation.to_radians() as f32, 0.0, 0.0],
         wmed: medium_gpu(prog, &fr.lights),
         cover: {
-            let mut c = [[0.0f32; 4]; 3];
+            let mut c = [[0.0f32; 4]; 4];
             for (i, hc) in prog.covers.iter().enumerate().take(10) {
                 c[i / 4][i % 4] = hc.phase as f32;
             }
@@ -1013,6 +1013,7 @@ fn uniforms(scene: &Scene, prog: &Program, w: u32, h: u32, fast: bool, tile: Opt
             c[2][3] = (scene.march.plant_detail.max(0.0) * fr.pixel_angle) as f32;
             // Far plants (mirrors cpu::plant_far): far pixels × pixel angle.
             c[2][2] = (scene.march.plant_far.max(0.0) * fr.pixel_angle) as f32;
+            c[3][0] = if prog.plant_simple_shading { 1.0 } else { 0.0 };
             c
         },
         atmo: sky_gpu(&rmb_core::sky::SkyFrame::new(&scene.sky)),

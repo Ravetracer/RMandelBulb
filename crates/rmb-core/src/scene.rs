@@ -533,6 +533,9 @@ pub struct March {
     /// see-through form (much faster; 0 = always the full plant).
     #[serde(default = "plant_far_default")]
     pub plant_far: f64,
+    /// Occlusion and shadow rays see every plant in its simple far form (faster; the
+    /// plants' self-shadowing gets a little lighter).
+    pub plant_simple_shading: bool,
     /// Smoothed normals (Mandelbulb3D): the estimate is averaged over this many steps to each
     /// side along the surface; also measures the roughness (0 = off, 1..8).
     pub smooth_normals: u32,
@@ -546,7 +549,7 @@ fn plant_far_default() -> f64 {
 
 impl Default for March {
     fn default() -> Self {
-        March { detail: 1.0, step: 0.8, max_steps: 400, max_distance: 40.0, refine_steps: 4, near: 0.0, step_limit: 0.0, step_sub: false, plant_detail: 0.0, plant_far: plant_far_default(), smooth_normals: 0, precision: Precision::Auto }
+        March { detail: 1.0, step: 0.8, max_steps: 400, max_distance: 40.0, refine_steps: 4, near: 0.0, step_limit: 0.0, step_sub: false, plant_detail: 0.0, plant_far: plant_far_default(), plant_simple_shading: false, smooth_normals: 0, precision: Precision::Auto }
     }
 }
 

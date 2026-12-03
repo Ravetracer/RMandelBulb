@@ -155,6 +155,9 @@ pub struct Program {
     /// The scene has seabed or landscape plants and far plants are on: every sample draws one
     /// random number for their see-through (`plants::set_sample_u`, GPU `FAR_PLANTS`).
     pub far_plants: bool,
+    /// Occlusion and shadow rays take every plant's far volume (`March::plant_simple_shading`,
+    /// `Evaluator::simple_plants`; GPU uniform `cover[3].x`).
+    pub plant_simple_shading: bool,
 }
 
 /// `Primitive::index` of the water surface.
@@ -434,6 +437,7 @@ impl Program {
             plant_lod: None,
             plant_far: None,
             far_plants: false,
+            plant_simple_shading: false,
         }
     }
 
@@ -557,7 +561,9 @@ impl Program {
             p.layers = true;
             p.bump |= l.target.bends();
         }
-        p.far_plants = scene.march.plant_far > 0.0 && p.objects.iter().any(|o| o.plants.is_some());
+        let plants = p.objects.iter().any(|o| o.plants.is_some());
+        p.plant_simple_shading = scene.march.plant_simple_shading && plants;
+        p.far_plants = (scene.march.plant_far > 0.0 || p.plant_simple_shading) && plants;
         p.clouds = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.clouds.enabled;
         p.lightning = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.storm.enabled;
         p.weather = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.weather.active();
@@ -720,7 +726,7 @@ impl Program {
                 ObjectShape::Primitive(..) | ObjectShape::Model(_) => (Vec::new(), Vec::new()),
             })
             .collect();
-        Evaluator { prog: self, regs: regs(self), regs2: self.part2.as_deref().map(regs).unwrap_or_default(), regs_obj, stack: Vec::new(), flip: false, water_mode: WATER_SOLID, normal_pass: false }
+        Evaluator { prog: self, regs: regs(self), regs2: self.part2.as_deref().map(regs).unwrap_or_default(), regs_obj, stack: Vec::new(), flip: false, water_mode: WATER_SOLID, normal_pass: false, simple_plants: false }
     }
 }
 
@@ -746,6 +752,9 @@ pub struct Evaluator<'a> {
     /// the distance bound's switch to the open sea there (a kink along the distance) does not
     /// tilt the normals into a ring around everything in the water. The height is the same.
     pub normal_pass: bool,
+    /// Plants take their far volume whatever their size (occlusion and shadow rays with
+    /// `Program::plant_simple_shading`).
+    pub simple_plants: bool,
 }
 
 /// See [`Evaluator::water_mode`].
@@ -1225,7 +1234,8 @@ impl Evaluator<'_> {
                 }
                 ObjectShape::Primitive(kind, a) => {
                     let mut d = crate::compose::primitive_distance(*kind, *a, q);
-                    if let Some(h) = ob.plants.as_ref().and_then(|f| f.nearest(a, q, f.phase, d, prog.plant_min_size(p, ob.scale), prog.plant_far_size(p, ob.scale))) {
+                    let far = if self.simple_plants { f64::INFINITY } else { prog.plant_far_size(p, ob.scale) };
+                    if let Some(h) = ob.plants.as_ref().and_then(|f| f.nearest(a, q, f.phase, d, prog.plant_min_size(p, ob.scale), far)) {
                         d = h.d;
                     }
                     (d * ob.scale, Orbit { dr: 1.0, escaped: true, ..Orbit::default() })

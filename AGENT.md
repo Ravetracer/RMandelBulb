@@ -755,6 +755,10 @@ cargo clippy -j 8 --workspace --all-targets
   `plants::set_sample_u`, GPU `plant_u`, switch `FAR_PLANTS`). Coverage-iso and gradient
   bounds were tried first: the bound was below a pixel inside every box (cubes), coverage
   levels hugged the trunk (pillars).
+- Simple plants in shadows (`March::plant_simple_shading` → `Program::plant_simple_shading`,
+  which also turns on `far_plants`): `Shader::soft_shadow` / `ambient_occlusion` set
+  `Evaluator::simple_plants` (GPU private `simple_plants` from uniform `cover[3].x`), and the
+  plant search then gets an infinite far size, so every plant takes its far volume.
 - Root cache (`plants::RootCache`, `PlantField::attach_root_caches` in `Program::for_scene`
   after the sea level): per landscape species `ROOT_CACHE_CELLS`² cells around the camera
   (moves after a quarter), ground height or `NO_ROOT`, baked on a thread (`root_bakes`,

@@ -65,6 +65,20 @@ fn main() {
                 s.lighting.ao_mode = AoMode::Off;
                 s.lighting.lights.clear();
             })),
+            ("no AO, no shadows", Box::new(|s| {
+                s.lighting.ao_mode = AoMode::Off;
+                s.lighting.lights.iter_mut().for_each(|l| l.shadows = false);
+            })),
+            ("no object plants", Box::new(|s| s.objects.iter_mut().for_each(|o| o.plants.clear()))),
+            ("no object plants, no AO", Box::new(|s| {
+                s.objects.iter_mut().for_each(|o| o.plants.clear());
+                s.lighting.ao_mode = AoMode::Off;
+            })),
+            ("no object plants, no shadows", Box::new(|s| {
+                s.objects.iter_mut().for_each(|o| o.plants.clear());
+                s.lighting.lights.iter_mut().for_each(|l| l.shadows = false);
+            })),
+            ("simple plants in shadows", Box::new(|s| s.march.plant_simple_shading = true)),
             ("no refine", Box::new(|s| s.march.refine_steps = 0)),
             ("no normal smoothing", Box::new(|s| s.march.smooth_normals = 0)),
             ("no caustics", Box::new(|s| medium(s, |m| m.caustics = 0.0))),
@@ -120,7 +134,7 @@ fn main() {
             if *label == "full" {
                 base = pass;
             }
-            println!("  {label:<18} {:>8.1} ms/pass  {:>5.0}%   (compile {compile:.1} s)", pass * 1000.0, pass / base * 100.0);
+            println!("  {label:<28} {:>8.1} ms/pass  {:>5.0}%   (compile {compile:.1} s)", pass * 1000.0, pass / base * 100.0);
         }
     }
 }

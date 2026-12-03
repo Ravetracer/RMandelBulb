@@ -1859,5 +1859,9 @@ fn gpu_matches_cpu_with_landscape() {
     validate(&rmb_gpu::codegen::march_shader(&prog), "landscape plants");
     scene.camera.position = p(1.2, -1.2, -1.0);
     scene.camera.look_at(p(0.0, 0.0, -1.5), p(0.0, 0.0, 1.0));
+    render(scene.clone());
+    // Occlusion and shadows through the plants' far volumes.
+    scene.march.plant_simple_shading = true;
+    assert!(Program::for_scene(&scene).plant_simple_shading);
     render(scene);
 }

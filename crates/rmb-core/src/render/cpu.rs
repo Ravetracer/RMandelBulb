@@ -1405,12 +1405,13 @@ impl<'a> Shader<'a> {
     #[allow(clippy::too_many_arguments)]
     fn soft_shadow(&self, ev: &mut Evaluator, p: V3, l: V3, eps: f64, softness: f64, max_t: f64, dist: f64) -> [f64; 3] {
         // Light passes through the water medium (its loss is `water_light`).
-        let mode = ev.water_mode;
+        let (mode, simple) = (ev.water_mode, ev.simple_plants);
         if self.medium.is_some() {
             ev.water_mode = crate::fractal::WATER_IGNORED;
         }
+        ev.simple_plants = self.prog.plant_simple_shading;
         let r = self.soft_shadow_in(ev, p, l, eps, softness, max_t, dist);
-        ev.water_mode = mode;
+        (ev.water_mode, ev.simple_plants) = (mode, simple);
         r
     }
 
@@ -1483,12 +1484,13 @@ impl<'a> Shader<'a> {
     /// emission of whatever the ray hits within the emission reach adds to the light).
     fn ambient_occlusion(&self, ev: &mut Evaluator, p: V3, n: V3, t: f64, rng: &mut Rng) -> (f64, [f64; 3]) {
         // The water medium occludes nothing.
-        let mode = ev.water_mode;
+        let (mode, simple) = (ev.water_mode, ev.simple_plants);
         if self.medium.is_some() {
             ev.water_mode = crate::fractal::WATER_IGNORED;
         }
+        ev.simple_plants = self.prog.plant_simple_shading;
         let r = self.ambient_occlusion_in(ev, p, n, t, rng);
-        ev.water_mode = mode;
+        (ev.water_mode, ev.simple_plants) = (mode, simple);
         r
     }
 

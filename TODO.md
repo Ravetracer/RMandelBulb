@@ -95,9 +95,15 @@
   - [x] Faster near-surface search: the grid error bound halved (√3/2 voxels) and the exact
         zone tied to the hit threshold (4 h, 0.25-1.02 voxels); 200k-triangle knot 621 → 216 ms
         per pass, 960 × 540 render 28 → 15 s, same image
-  - [ ] Possible: still ~6x slower than the grid alone on dense meshes (the exact search sees
-        every triangle within the distance); per-cell candidate lists or a finer sparse grid
-        near the surface
+  - [x] ~~Per-cell candidate lists~~ (measured 2026-12-03, dropped): 200k-triangle knot,
+        640 × 360, 247 ms per pass, 39.5 ms with the grid alone (the exact search is 84 %).
+        Triangle lists per grid cell (sound by the farthest-corner bound) hold 43-58 triangles
+        (dense meshes have 2-7 triangles per voxel²), no faster than the tree. Lists of
+        subtrees per cell (search starts below the root): 216-244 ms (≤ 12 %) for up to 56 MB
+        per model at resolution 256. Searching only up to the exact zone (the zone as a lower
+        bound beyond it): 234 ms (5 %) and the image changes. The cost is the triangle tests
+        right at the surface (hits, refinement, normals, first AO and shadow steps), not the
+        walk down the tree
 - [x] Texture layers instead of colors, or as masks over the colors with layer blend modes
       (color, bump and glow layers; triplanar, planar, spherical, cylindrical, orbit mapping)
   - [x] Image alpha as opacity, normal map layers (tangent frame from the mapping's u/v
@@ -191,11 +197,14 @@
         off by default: 0.25 px gives 1.3x on wide views but thin twigs vanish visibly).
         Presets kept: the segment count is not the cost (BVH walks are logarithmic); AO and
         shadow rays are ~45 % each of a plant scene's time.
-  - [ ] Possible: cheaper plants in AO and soft shadows (coarser stand-in shapes for
-        secondary rays)
+  - [x] Cheaper plants in AO and soft shadows: Ray marching › "Simple plants in shadows"
+        (`March::plant_simple_shading`, off by default): occlusion and shadow rays take every
+        plant's far volume. Split measured 2026-12-03 (forest example, 640 × 360, baked):
+        full 1568 ms per pass, no AO 1271, no shadows 1345, neither 976, no plants 55 (the
+        primary rays through the plants are ~60 % of the pass). The option: 1487 → 1332 ms
+        (same-run A/B medians, 10 %), mean difference 2.2 / 255 (crowns slightly lighter).
         Tried 2026-11-29: far forms for plants beyond 2 plant heights from the ray's start —
-        no measurable gain (shadow/AO rays spend their plant time near their start). Next
-        idea: measure the split first (AO off / shadows off / no plants)
+        no measurable gain (shadow/AO rays spend their plant time near their start)
 
 ## World: sky, weather, landscape (owner's wish 2026-11-27)
 

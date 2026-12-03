@@ -110,7 +110,8 @@ struct U {
     wmed: array<vec4<f32>, 14>,
     // Sway phases of the baked plants (Program::covers), four per entry; [2].w: level of
     // detail of plants (March::plant_detail × pixel angle; 0 in mesh exports).
-    cover: array<vec4<f32>, 3>,
+    // [3].x: occlusion and shadow rays see the plants' far volumes (Program::plant_simple_shading).
+    cover: array<vec4<f32>, 4>,
     // The sky (sky::SkyFrame, background mode 3): [0] sun direction, w: cosine of its
     // radius; [1] Rayleigh optical depth, w: star share; [2] Mie optical depth, w: star
     // brightness; [3] Mie direction per channel; [4] the sun's light at the air; [5] its
@@ -1340,7 +1341,12 @@ fn plant_lod(p: vec3<f32>, sc: f32) -> f32 {
 }
 
 // Mirrors Program::plant_far_size: plants shorter than this take their far volume.
+// Mirrors Evaluator::simple_plants: set by soft_shadow and ambient_occlusion.
+var<private> simple_plants: bool = false;
 fn plant_far(p: vec3<f32>, sc: f32) -> f32 {
+    if (simple_plants) {
+        return 3.0e38;
+    }
     return u.cover[2].z * length(p - u.cam_pos.xyz) / sc;
 }
 
@@ -3113,7 +3119,10 @@ fn soft_shadow(p: vec3<f32>, l: vec3<f32>, eps: f32, softness: f32, max_t: f32, 
     if (MEDIUM) {
         water_mode = 2u;
     }
+    let simple = simple_plants;
+    simple_plants = u.cover[3].x > 0.5;
     let r = soft_shadow_in(p, l, eps, softness, max_t, dist);
+    simple_plants = simple;
     water_mode = mode;
     return r;
 }
@@ -3213,7 +3222,10 @@ fn ambient_occlusion(p: vec3<f32>, n: vec3<f32>, t: f32) -> vec4<f32> {
     if (MEDIUM) {
         water_mode = 2u;
     }
+    let simple = simple_plants;
+    simple_plants = u.cover[3].x > 0.5;
     let r = ambient_occlusion_in(p, n, t);
+    simple_plants = simple;
     water_mode = mode;
     return r;
 }
