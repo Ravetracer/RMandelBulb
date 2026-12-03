@@ -5,6 +5,7 @@
 
 use crate::compose::{ObjectMaterial, Pattern, Primitive, SceneObject, Shape, Transform};
 use crate::scene::{ColorStop, Material, Scene};
+use crate::texture::{MaskKind, Target, TextureLayer};
 use crate::v3;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -119,7 +120,7 @@ fn opaque(colors: &[(f64, [f32; 3])], specular: [f32; 3]) -> Vec<ColorStop> {
 }
 
 /// Names of the built-in looks, in menu order.
-pub const PRESET_NAMES: [&str; 16] = [
+pub const PRESET_NAMES: [&str; 19] = [
     "Gold",
     "Chrome",
     "Copper",
@@ -136,7 +137,15 @@ pub const PRESET_NAMES: [&str; 16] = [
     "Oil slick",
     "Rust",
     "Hot iron",
+    "Rusty iron",
+    "Hot forge iron",
+    "Tarnished copper",
 ];
+
+/// A material layer (texture layer with the Material target) under a procedural mask.
+fn material_layer(kind: MaskKind, size: f64, level: f64, softness: f64, color: [f32; 3], shine: f64, roughness: f64) -> TextureLayer {
+    TextureLayer { target: Target::Material, mask_kind: kind, mask_scale: size, mask_level: level, mask_softness: softness, color, shine, roughness, ..TextureLayer::default() }
+}
 
 /// A built-in look by name.
 pub fn preset(name: &str) -> Option<MaterialLook> {
@@ -280,6 +289,45 @@ pub fn preset(name: &str) -> Option<MaterialLook> {
             m.emission_glow = 0.3;
             m.emission_glow_size = 0.01;
             m.shimmer = 0.3;
+        }
+        "Rusty iron" => {
+            // Polished iron with patches of rust and darker rust in the hollows.
+            m.gradient = opaque(&[(0.0, [0.22, 0.22, 0.23]), (1.0, [0.38, 0.38, 0.4])], white);
+            m.specular = 1.4;
+            m.reflection = 0.6;
+            m.gloss = 0.12;
+            let mut patches = material_layer(MaskKind::Noise, 0.35, 0.45, 0.25, [0.5, 0.2, 0.06], 0.08, 0.9);
+            patches.mask_warp = 0.6;
+            let hollows = material_layer(MaskKind::Crevices, 0.15, 0.4, 0.4, [0.28, 0.09, 0.03], 0.0, 1.0);
+            m.layers = vec![patches, hollows];
+        }
+        "Hot forge iron" => {
+            // Dark scaled iron with glowing veins: two temperatures blend into each other.
+            m.gradient = opaque(&[(0.0, [0.07, 0.07, 0.075]), (1.0, [0.16, 0.15, 0.15])], [0.5; 3]);
+            m.specular = 0.6;
+            m.reflection = 0.2;
+            m.gloss = 0.4;
+            m.emission_light = 1.0;
+            let mut warm = material_layer(MaskKind::Noise, 0.4, 0.5, 0.6, white, 0.2, 0.8);
+            warm.mask_warp = 0.8;
+            warm.temperature = 1000.0;
+            let mut hot = material_layer(MaskKind::Noise, 0.2, 0.2, 0.5, white, 0.2, 0.8);
+            hot.mask_warp = 0.5;
+            hot.offset = [3.1, 7.4, 1.9];
+            hot.temperature = 1400.0;
+            m.layers = vec![warm, hot];
+        }
+        "Tarnished copper" => {
+            // Copper with dark tarnish and verdigris in the hollows.
+            let tint = [1.0, 0.62, 0.45];
+            m.gradient = opaque(&[(0.0, [0.45, 0.2, 0.1]), (0.5, [0.72, 0.38, 0.22]), (1.0, [0.9, 0.55, 0.38])], tint);
+            m.specular = 1.4;
+            m.reflection = 0.7;
+            m.gloss = 0.2;
+            let mut tarnish = material_layer(MaskKind::Noise, 0.3, 0.4, 0.4, [0.28, 0.13, 0.07], 0.4, 0.5);
+            tarnish.mask_warp = 0.4;
+            let verdigris = material_layer(MaskKind::Crevices, 0.2, 0.55, 0.5, [0.27, 0.56, 0.46], 0.05, 0.85);
+            m.layers = vec![tarnish, verdigris];
         }
         _ => return None,
     }

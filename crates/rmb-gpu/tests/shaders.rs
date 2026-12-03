@@ -1235,6 +1235,51 @@ fn gpu_matches_cpu_with_texture_layers() {
 }
 
 #[test]
+fn gpu_matches_cpu_with_mixed_materials() {
+    use rmb_core::compose::{ObjectMaterial, Primitive, SceneObject, Shape, Transform};
+    use rmb_core::texture::{BlendMode, MaskKind, Target, TextureLayer};
+    let mut scene = Scene::default();
+    scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
+    scene.material.reflection = 0.6;
+    scene.material.gloss = 0.05;
+    let mat = |kind: MaskKind| TextureLayer { target: Target::Material, mask_kind: kind, ..Default::default() };
+    scene.material.layers = vec![
+        // Dull rust patches (warped noise) that blur the reflections.
+        TextureLayer { color: [0.5, 0.2, 0.06], shine: 0.1, roughness: 0.9, mask_scale: 0.3, mask_level: 0.45, mask_warp: 0.6, ..mat(MaskKind::Noise) },
+        // Darker color in the hollows.
+        TextureLayer { color: [0.1, 0.05, 0.3], blend: BlendMode::Multiply, mask_kind: MaskKind::Crevices, mask_scale: 0.15, mask_level: 0.5, mask_softness: 0.5, ..Default::default() },
+        // Hot ridges.
+        TextureLayer { temperature: 1100.0, mask_scale: 0.1, mask_level: 0.4, mask_softness: 0.6, ..mat(MaskKind::Edges) },
+        // Relief only in the upper half.
+        TextureLayer { target: Target::Bump, strength: 3.0, scale: 3.0, mask_kind: MaskKind::Height, mask_scale: 1.0, mask_level: 0.5, mask_softness: 0.0, ..Default::default() },
+    ];
+    scene.objects = vec![SceneObject {
+        name: "Ground".into(),
+        shape: Shape::Primitive(Primitive::Plane),
+        transform: Transform { position: rmb_core::v3(0.0, 0.0, -1.1), rotation: [0.0, 0.0, 30.0], ..Default::default() },
+        material: ObjectMaterial {
+            layers: vec![
+                TextureLayer { color: [0.2, 0.6, 0.9], glow: 0.5, mask_scale: 0.4, mask_level: 0.3, mask_softness: 0.3, ..mat(MaskKind::Value) },
+                TextureLayer { color: [0.9, 0.9, 0.2], mask_kind: MaskKind::Facing, mask_dir: [1.0, 0.0, 1.0], mask_level: 0.6, mask_invert: true, ..Default::default() },
+            ],
+            ..Default::default()
+        },
+        ..Default::default()
+    }];
+    let cpu = |s: &Scene| {
+        let mut r = rmb_core::render::cpu::CpuRenderer::new(s.clone(), 48, 32);
+        r.render_pass();
+        r.rgba8()
+    };
+    let mut plain = scene.clone();
+    plain.material.layers.clear();
+    plain.objects[0].material.layers.clear();
+    let changed = cpu(&scene).iter().zip(cpu(&plain)).filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8).count();
+    assert!(changed > 500, "the layers change only {changed} channels");
+    parity(scene);
+}
+
+#[test]
 fn gpu_matches_cpu_with_alpha_normal_specular_and_roughness_layers() {
     use rmb_core::compose::{ObjectMaterial, Primitive, SceneObject, Shape, Transform};
     use rmb_core::texture::{Mapping, Target, TextureLayer};

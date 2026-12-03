@@ -34,6 +34,7 @@ pub fn march_shader_baked(prog: &Program, baked: &[Option<f64>]) -> String {
     let _ = writeln!(s, "const REFLECT: bool = {};", prog.reflections);
     let _ = writeln!(s, "const MAIN_T: bool = {};", prog.main_transform.is_some());
     let _ = writeln!(s, "const LAYERS: bool = {};", prog.layers);
+    let _ = writeln!(s, "const MASK_PROBES: bool = {};", prog.mask_probes);
     let _ = writeln!(s, "const BUMP: bool = {};", prog.bump);
     let _ = writeln!(s, "const GLASS_SHADOW: bool = {};", prog.glass_shadows);
     let _ = writeln!(s, "const TRANSLUCENT: bool = {};", prog.translucent);

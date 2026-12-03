@@ -976,13 +976,20 @@ cargo clippy -j 8 --workspace --all-targets
   read by `model_de` / `model_nearest` / `model_rgb` in march.wgsl exactly like
   `Volume::distance` / `nearest` / `color`. `cargo run --release -p rmb-core --example model_info
   -- model.glb` prints materials and bake statistics.
-- `texture.rs` holds the layers (mapping, blend modes; targets color, bump, normal map,
-  emission, specular, roughness). `texture::apply` returns `Applied` (color, emission, highlight
-  factor, roughness as keep/add), `texture::bump` bends the normal for bump and normal map
+- `texture.rs` holds the layers (mapping, blend modes; targets color, material, bump, normal
+  map, emission, specular, roughness). `texture::apply` returns `Applied` (color, emission,
+  highlight factor, roughness and reflection gloss as keep/add; the trace passes the gloss to
+  `bounce` through `Surface::gloss` / `Traced::gloss`). Material layers blend color, shine,
+  roughness and glow at once; `temperature` > 0 replaces color and glow by `blackbody` in
+  `prepare`. Procedural masks (`MaskKind`, `procedural_mask`, mirrored in march.wgsl) multiply
+  the opacity; Crevices and Edges need four distance estimates per hit (`probe_points` /
+  `probe_value`, CPU `Shader::layer_probes`, WGSL `layer_probes` with one `de_at` call site in
+  a loop), switched on by `Program::mask_probes` (WGSL `MASK_PROBES`). Level 0 and 1 are exact
+  (nothing / everything) on both sides. `texture::bump` bends the normal for bump and normal map
   layers (normal maps: tangent frame from one-texel differences of the layer's u/v, per
   triplanar projection). `Map::alpha` keeps an image's alpha channel; `TextureLayer::drift`
   scrolls the offset in animations (phase `m.l{i}.{k}`). GPU: layer parameters in `lut` from
-  `LUT_LAYERS` (4 layers × 7 entries per material, [6].w: use alpha), layer images in the
+  `LUT_LAYERS` (4 layers × 10 entries per material, [6].w: use alpha; [7]..[9] mask and material settings, see march.wgsl), layer images in the
   `maps` buffer under 0xffffffef − index (`renderer.rs::layer_images`); texels are packed with
   alpha in the top byte (255 without).
 - Compile-time switches keep shaders small: `LAYERS`, `BUMP` and `MODELS` (codegen.rs, from

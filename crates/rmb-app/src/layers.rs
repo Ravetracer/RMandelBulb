@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use egui::{RichText, Ui};
-use rmb_core::texture::{BlendMode, MAX_LAYERS, Mapping, Space, Target, TextureLayer};
+use rmb_core::texture::{BlendMode, MAX_LAYERS, Mapping, MaskKind, Space, Target, TextureLayer};
 
 use crate::{icons, theme, widgets};
 
@@ -68,10 +68,16 @@ fn title(l: &TextureLayer) -> String {
     let file = |s: &str| std::path::Path::new(s.trim()).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
     let what = if !l.image.trim().is_empty() {
         file(&l.image)
-    } else if !l.mask.trim().is_empty() {
+    } else if l.target == Target::Material && l.temperature > 0.0 {
+        format!("{:.0} °C", l.temperature)
+    } else if !l.mask.trim().is_empty() && l.mask_kind == MaskKind::Image {
         format!("color through {}", file(&l.mask))
     } else {
         "solid color".into()
+    };
+    let what = match l.mask_kind {
+        MaskKind::Image => what,
+        k => format!("{what} on {}", k.label().to_lowercase()),
     };
     match l.target {
         Target::Color => format!("{what} · {}", l.blend.label()),
@@ -83,7 +89,7 @@ fn title(l: &TextureLayer) -> String {
 pub fn layers_editor(ui: &mut Ui, layers: &mut Vec<TextureLayer>, id: &str) {
     if widgets::section(ui, "Texture layers", false).open {
         if layers.is_empty() {
-            ui.label(RichText::new("Images (or a color through a mask) on top of the gradient colors, as bumps, or as glow.").size(theme::fs(11.5)).color(theme::TEXT_MUTED));
+            ui.label(RichText::new("Images, colors or whole materials (rust, heat glow) on top of the gradient colors, as bumps, or as glow, each under a mask.").size(theme::fs(11.5)).color(theme::TEXT_MUTED));
         }
         let n = layers.len();
         let mut action: Option<(usize, i32)> = None;
@@ -137,18 +143,25 @@ pub fn layers_editor(ui: &mut Ui, layers: &mut Vec<TextureLayer>, id: &str) {
 fn layer_editor(ui: &mut Ui, l: &mut TextureLayer, id: &str) {
     let d = TextureLayer::default();
     let before = l.target;
-    widgets::segmented(
-        ui,
-        &mut l.target,
-        &[
-            (Target::Color, "Color", "Paints the surface color"),
-            (Target::Bump, "Bump", "The brightness of the image is a height: bends the surface for the lighting"),
-            (Target::Normal, "Normal", "A normal map (tangent space: red right, green up, blue out, like the normal maps of 3D models) bends the surface for the lighting"),
-            (Target::Emission, "Glow", "Bright parts shine by themselves (adds to the gradient's emission; settings under Emissive colors)"),
-            (Target::Specular, "Shine", "The brightness scales the highlights: white keeps them, black removes them"),
-            (Target::Roughness, "Rough", "The brightness is the roughness: bright parts get dull highlights and softer light"),
-        ],
-    );
+    const TARGETS: [(Target, &str, &str); 7] = [
+        (Target::Color, "Color", "Paints the surface color"),
+        (Target::Material, "Material", "A whole other material on top: color, shine, roughness and glow (or heat glow) blend in where the mask lets the layer through (rust on metal, glowing hot spots)"),
+        (Target::Bump, "Bump", "The brightness of the image is a height: bends the surface for the lighting"),
+        (Target::Normal, "Normal", "A normal map (tangent space: red right, green up, blue out, like the normal maps of 3D models) bends the surface for the lighting"),
+        (Target::Emission, "Glow", "Bright parts shine by themselves (adds to the gradient's emission; settings under Emissive colors)"),
+        (Target::Specular, "Shine", "The brightness scales the highlights: white keeps them, black removes them"),
+        (Target::Roughness, "Rough", "The brightness is the roughness: bright parts get dull highlights and softer light"),
+    ];
+    widgets::grid(ui, &format!("layer-target-{id}"), |ui| {
+        widgets::label(ui, "Target", "What the layer changes. Hover over an entry for details.");
+        let current = TARGETS.iter().find(|t| t.0 == l.target).map_or("", |t| t.1);
+        egui::ComboBox::from_id_salt(format!("layer-target-combo-{id}")).selected_text(current).show_ui(ui, |ui| {
+            for (t, name, tip) in TARGETS {
+                ui.selectable_value(&mut l.target, t, name).on_hover_text(tip);
+            }
+        });
+        ui.end_row();
+    });
     // Normal maps are drawn at strength 1, bumps need more.
     if l.target != before {
         if l.target == Target::Normal {
@@ -158,20 +171,44 @@ fn layer_editor(ui: &mut Ui, l: &mut TextureLayer, id: &str) {
         }
     }
     image_row(ui, &mut l.image, "Image", "The image of this layer (empty: a solid color)");
-    if l.image.trim().is_empty() && l.target == Target::Color {
+    let heat = l.target == Target::Material && l.temperature > 0.0;
+    if l.image.trim().is_empty() && matches!(l.target, Target::Color | Target::Material) && !heat {
         ui.horizontal(|ui| {
             widgets::color_button(ui, &mut l.color).on_hover_text("The solid color of this layer");
             ui.label(RichText::new("Solid color").color(theme::TEXT_MUTED));
         });
     }
-    image_row(ui, &mut l.mask, "Mask", "An image whose brightness is the opacity of this layer (white: shown, black: hidden)");
+    if l.target == Target::Material {
+        widgets::grid(ui, &format!("layer-mat-{id}"), |ui| {
+            widgets::slider(ui, "Shine", "Factor of the highlights and reflections where this layer shows (0: dull like rust, 1: as the material below). Reflections need the material's Reflection above 0.", &mut l.shine, 0.0..=2.0, d.shine);
+            widgets::slider(ui, "Roughness", "Roughness of the highlights and blur of the reflections where this layer shows (0: mirror, 1: matte)", &mut l.roughness, 0.0..=1.0, d.roughness);
+            widgets::slider_log(ui, "Glow", "The layer's color shines by itself with this strength (0: off)", &mut l.glow, 0.0..=20.0, d.glow);
+            widgets::slider(ui, "Temperature °C", "Heat glow: replaces the color by the color of metal at this temperature and adds its glow (0: off; about 600 dark red, 1000 orange, 1500 yellow-white). Animate it to let the metal cool down.", &mut l.temperature, 0.0..=1500.0, d.temperature);
+        });
+    }
+    widgets::grid(ui, &format!("layer-mask-{id}"), |ui| {
+        widgets::label(ui, "Mask", "Where the layer shows. Image: the brightness of an image. Noise: random patches. Color value / Orbit trap: by the fractal's coloring. Height / Facing: along or facing a direction. Crevices: hollows and gaps. Edges: ridges and convex parts.");
+        egui::ComboBox::from_id_salt(format!("layer-mask-kind-{id}")).selected_text(l.mask_kind.label()).show_ui(ui, |ui| {
+            for k in MaskKind::ALL {
+                ui.selectable_value(&mut l.mask_kind, k, k.label());
+            }
+        });
+        ui.end_row();
+    });
+    if l.mask_kind == MaskKind::Image {
+        image_row(ui, &mut l.mask, "Mask", "An image whose brightness is the opacity of this layer (white: shown, black: hidden)");
+    }
     widgets::grid(ui, &format!("layer-{id}"), |ui| {
         if !l.image.trim().is_empty() {
             widgets::checkbox(ui, "Image alpha", "Transparent parts of the image (PNG alpha channel) let the layers below show through", &mut l.use_alpha);
         }
-        if !l.mask.trim().is_empty() {
-            widgets::checkbox(ui, "Invert mask", "Black shows the layer, white hides it", &mut l.mask_invert);
-            widgets::slider_log(ui, "Mask contrast", "Sharpens (above 1) or softens (below 1) the mask edges", &mut l.mask_contrast, 0.1..=20.0, d.mask_contrast);
+        if l.mask_kind == MaskKind::Image {
+            if !l.mask.trim().is_empty() {
+                widgets::checkbox(ui, "Invert mask", "Black shows the layer, white hides it", &mut l.mask_invert);
+                widgets::slider_log(ui, "Mask contrast", "Sharpens (above 1) or softens (below 1) the mask edges", &mut l.mask_contrast, 0.1..=20.0, d.mask_contrast);
+            }
+        } else {
+            mask_controls(ui, l, &d);
         }
         widgets::label(ui, "Mapping", "How the image is put on the surface. Triplanar: three projections blended by the surface direction, no seams (best for fractals). Orbit: by the fractal's color value and orbit trap.");
         egui::ComboBox::from_id_salt(format!("layer-map-{id}")).selected_text(l.mapping.label()).show_ui(ui, |ui| {
@@ -225,13 +262,43 @@ fn layer_editor(ui: &mut Ui, l: &mut TextureLayer, id: &str) {
             Target::Normal => {
                 widgets::slider_log(ui, "Strength", "How far the normals bend the surface (1: as drawn)", &mut l.strength, 0.01..=10.0, 1.0);
             }
-            Target::Color | Target::Specular | Target::Roughness => {}
+            Target::Color | Target::Material | Target::Specular | Target::Roughness => {}
         }
     });
+    if l.target.bends() && l.mask_kind.probes() {
+        ui.label(RichText::new("Crevice and edge masks do not work on bumps and normal maps.").size(theme::fs(11.0)).color(theme::WARN));
+    }
     if l.target.bends() && l.mapping == Mapping::Orbit {
         ui.label(RichText::new("Bumps and normal maps need a projection (not Orbit).").size(theme::fs(11.0)).color(theme::WARN));
     }
     if l.target == Target::Normal && l.image.trim().is_empty() {
         ui.label(RichText::new("A normal map needs an image.").size(theme::fs(11.0)).color(theme::WARN));
     }
+}
+
+/// Settings of the procedural masks (all but Image).
+fn mask_controls(ui: &mut Ui, l: &mut TextureLayer, d: &TextureLayer) {
+    let size_tip = match l.mask_kind {
+        MaskKind::Noise => "Size of the noise patches (units of the layer's space)",
+        MaskKind::Value => "Color value range of one band (the mask repeats)",
+        MaskKind::Trap => "Distance to the orbit trap where the mask reaches full value",
+        MaskKind::Height => "Height range of the transition, around the origin of the layer's space",
+        MaskKind::Crevices => "How far around a point to look for walls (larger: wider hollows count). Costs four distance estimates per hit.",
+        MaskKind::Edges => "Size of the ridges that count as edges. Costs four distance estimates per hit.",
+        MaskKind::Facing | MaskKind::Image => "",
+    };
+    if l.mask_kind != MaskKind::Facing {
+        widgets::slider_log(ui, "Mask size", size_tip, &mut l.mask_scale, 0.001..=10.0, d.mask_scale);
+    }
+    widgets::slider(ui, "Mask level", "How much of the surface the layer covers (0: nothing, 1: everything). Animate it to let rust grow or heat spread.", &mut l.mask_level, 0.0..=1.0, d.mask_level);
+    widgets::slider(ui, "Mask softness", "Width of the mask's edge (0: hard, 1: very soft)", &mut l.mask_softness, 0.0..=1.0, d.mask_softness);
+    if l.mask_kind == MaskKind::Noise {
+        widgets::slider(ui, "Noise warp", "Bends the noise into streaks and swirls (0: plain patches). Offset and Drift move the noise.", &mut l.mask_warp, 0.0..=3.0, d.mask_warp);
+    }
+    if matches!(l.mask_kind, MaskKind::Height | MaskKind::Facing) {
+        for (k, axis) in ["X", "Y", "Z"].iter().enumerate() {
+            widgets::slider(ui, &format!("Direction {axis}"), "Direction of the mask in the layer's space (Z is up): Height grows along it, Facing shows parts that face it", &mut l.mask_dir[k], -1.0..=1.0, d.mask_dir[k]);
+        }
+    }
+    widgets::checkbox(ui, "Invert mask", "Swaps the shown and hidden parts", &mut l.mask_invert);
 }

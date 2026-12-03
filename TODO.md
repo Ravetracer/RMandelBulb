@@ -21,7 +21,7 @@ example before and after. Real-time features (live input, VR preview) are out of
   - [x] Material editor: one window for every material setting (color, gloss, glass,
         emission, film, translucency, texture layers) with a live preview sphere, a library
         of saved materials and presets (gold, chrome, jade, glass, rust, …)
-  - [ ] Mixed materials: a material made of other materials (e.g. polished metal, rust and
+  - [x] Mixed materials: a material made of other materials (e.g. polished metal, rust and
         glowing hot iron blending into each other), stacked as layers, each with a mask:
         noise (with warp and edge softness), gradient position / orbit trap / iterations,
         height or direction in world space, ambient occlusion, curvature, slope, a texture.

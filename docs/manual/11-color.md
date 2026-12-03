@@ -28,7 +28,8 @@ color map are not part of a look: they stay as set on the tab.
 
 - **Built-in looks**: one click loads a look into the editor: *Gold*, *Chrome*, *Copper*,
   *Brushed steel*, *Obsidian*, *Jade*, *Wax*, *Marble*, *Clear glass*, *Diamond*, *Ruby glass*,
-  *Soap bubble*, *Beetle shell*, *Oil slick*, *Rust*, *Hot iron*. A look replaces the gradient,
+  *Soap bubble*, *Beetle shell*, *Oil slick*, *Rust*, *Hot iron*, *Rusty iron*, *Hot forge
+  iron*, *Tarnished copper*. A look replaces the gradient,
   the glow bands, the texture layers and the Surface and Emissive settings.
 - **My materials**: type a name and **Save** to keep the current look; a saved look of the
   same name is replaced. Click a saved look to load it, the trash icon deletes it. Saved looks
@@ -258,16 +259,20 @@ Give one of them an emission and this section offers:
 
 ## Texture layers
 
-Up to four texture layers per material put images (or a solid color through a mask) on top of
-the gradient colors, or use them as relief, glow, shine or roughness. **Add layer** adds one on
+Up to four texture layers per material put images, solid colors or whole other materials on
+top of the gradient colors, or use them as relief, glow, shine or roughness. A mask decides
+where each layer shows: an image or a procedural mask (noise, height, crevices, edges, …).
+Material layers with masks make mixed materials such as polished iron with rust in the hollows
+or glowing hot patches. **Add layer** adds one on
 top. The list shows the top layer first; the eye icon hides a layer, and the arrows, copy and
 trash icons move, duplicate and delete it.
 
-The row at the top of a layer chooses its **target**:
+The **Target** list at the top of a layer chooses what it changes:
 
 | Target | Effect |
 |--------|--------|
 | **Color** | Paints the surface color, with a **Blend** mode. |
+| **Material** | A whole other material: color, shine, roughness and glow blend in together (see below). |
 | **Bump** | The image brightness is a height that bends the surface for the lighting. |
 | **Normal** | A tangent-space normal map bends the surface (needs an image). |
 | **Glow** | Bright parts shine by themselves (settings under Emissive colors). |
@@ -276,11 +281,12 @@ The row at the top of a layer chooses its **target**:
 
 Each layer has:
 
-- **Image…**: the layer's image (empty: a solid color, for Color layers). **Mask…**: an image
-  whose brightness is the opacity. Both take a file, a name in the map folders or a
-  Mandelbulb3D map number.
+- **Image…**: the layer's image (empty: a solid color, for Color and Material layers). It takes
+  a file, a name in the map folders or a Mandelbulb3D map number.
+- **Mask**: where the layer shows (see *Masks* below). With *Image*, **Mask…** picks an image
+  whose brightness is the opacity.
 - **Image alpha**: transparent parts of a PNG let the layers below show through.
-- **Invert mask** and **Mask contrast** (with a mask).
+- **Invert mask** and **Mask contrast** (with a mask image).
 - **Mapping**: *Triplanar* (three blended projections, no seams; best for fractals), *Planar
   XY/XZ/YZ*, *Spherical*, *Cylindrical* or *Orbit* (by the fractal's color value and orbit trap).
   Bumps and normal maps need a projection, not Orbit.
@@ -290,6 +296,46 @@ Each layer has:
 - **Blend** (Color layers): Normal, Multiply, Screen, Overlay, Soft light, Add, Subtract, Darken,
   Lighten, Difference, Color.
 - **Opacity**, and **Strength** for Bump, Glow and Normal layers.
+
+### Material layers
+
+A Material layer lays another material over the one below, where its mask lets it through.
+Everything blends at once, not only the color:
+
+| Setting | Effect |
+|---------|--------|
+| **Solid color** / **Image** | The layer's color. |
+| **Shine** | Factor of the highlights and reflections (0: dull like rust, 1: as below, up to 2). Reflections need the material's **Reflection** above 0. |
+| **Roughness** | Roughness of the highlights and blur of the reflections (0: mirror, 1: matte). |
+| **Glow** | The layer's color shines by itself with this strength. |
+| **Temperature °C** | Heat glow (0: off): the color becomes the color of metal at this temperature, from dark red at about 600 °C over orange at 1000 °C to yellow-white at 1500 °C, and the layer glows brighter the hotter it is. |
+
+The material editor has three looks built from material layers: *Rusty iron*, *Hot forge iron*
+and *Tarnished copper*.
+
+### Masks
+
+| Mask | The layer shows … | Mask size |
+|------|-------------------|-----------|
+| **Image** | where the mask image is bright (everywhere without one). | – |
+| **Noise** | in random 3D patches; **Noise warp** bends them into streaks and swirls. **Offset** picks another pattern, **Drift** moves it. | Size of the patches |
+| **Color value** | in bands of the fractal's color value (as set under Mapping). | Color value per band |
+| **Orbit trap** | away from the orbit trap. | Distance of full value |
+| **Height** | high up along **Direction X/Y/Z** (Z is up). | Height range of the transition |
+| **Facing** | on parts facing **Direction X/Y/Z**: up for snow, dust or moss. | – |
+| **Crevices** | in hollows and gaps (how enclosed the surface is). | How far to look for walls |
+| **Edges** | on ridges and convex parts. | Size of the ridges |
+
+- **Mask level**: how much of the surface the layer covers, from 0 (nothing) to 1 (everything).
+- **Mask softness**: width of the edge, from hard (0) to very soft (1).
+- **Invert mask** swaps the shown and hidden parts.
+
+*Crevices* and *Edges* measure the distance to the surface at four points near each hit, so
+they cost some speed (nothing when no layer uses them). They do not work on Bump and Normal
+layers.
+
+*Animation:* **Mask level** can be keyframed, so rust grows or heat spreads over time; a
+falling **Temperature** lets the metal cool down, and **Drift** moves noise masks.
 
 ## Color map
 

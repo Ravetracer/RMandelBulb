@@ -121,6 +121,9 @@ pub struct Program {
     /// then: it compiles faster without).
     pub layers: bool,
     pub bump: bool,
+    /// Some layer has a probe mask (crevices, edges): distance probes at hits (GPU switch
+    /// `MASK_PROBES`).
+    pub mask_probes: bool,
     /// The sky has clouds (GPU switch `CLOUDS`) / lightning (`LIGHTNING`).
     pub clouds: bool,
     pub lightning: bool,
@@ -427,6 +430,7 @@ impl Program {
             groups: Vec::new(),
             main_transform: None,
             layers: false,
+            mask_probes: false,
             bump: false,
             clouds: false,
             lightning: false,
@@ -561,6 +565,7 @@ impl Program {
         for l in used.flatten().filter(|l| l.enabled) {
             p.layers = true;
             p.bump |= l.target.bends();
+            p.mask_probes |= l.mask_kind.probes() && !l.target.bends();
         }
         let plants = p.objects.iter().any(|o| o.plants.is_some());
         p.plant_simple_shading = scene.march.plant_simple_shading && plants;
@@ -652,6 +657,7 @@ impl Program {
         s.push_str(if self.slot_extras() { "|extras" } else { "" });
         s.push_str(if self.layers { "|layers" } else { "" });
         s.push_str(if self.bump { "|bump" } else { "" });
+        s.push_str(if self.mask_probes { "|probes" } else { "" });
         s.push_str(if self.clouds { "|clouds" } else { "" });
         s.push_str(if self.lightning { "|lightning" } else { "" });
         s.push_str(if self.weather { "|weather" } else { "" });

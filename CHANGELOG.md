@@ -12,6 +12,13 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- Mixed materials: a new **Material** target for texture layers blends a whole other material
+  over the one below (color, shine, roughness, glow), and **Temperature** turns it into
+  glowing hot metal (black-body color, 600-1500 °C). Every texture layer can use a procedural
+  **mask**: noise (with warp), color value, orbit trap, height, facing, crevices or edges,
+  with mask level and softness; the level can be animated. Three new looks in the material
+  editor: rusty iron, hot forge iron, tarnished copper.
+
 - Glass with dispersion: a new **Dispersion** setting splits white light into rainbow colors.
   Each refracted path follows one wavelength and bends by that wavelength's refraction index.
 - Section headers in the panels are easier to see: a full-width bar with a bold, larger title;

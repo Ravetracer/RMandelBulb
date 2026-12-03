@@ -3289,6 +3289,61 @@ fn light_through(hp: vec3<f32>, l: vec3<f32>) -> f32 {
     return exp(-inside * step / u.transl.y);
 }
 
+// Mirrors Shader::layer_probes: the raw probe mask values (crevices, edges) of the layers of
+// object `obj` at `pos` with world normal `n`, four distance estimates per such layer (one
+// call site).
+fn layer_probes(obj: u32, pos: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
+    var out = vec4<f32>(0.0);
+    let mode = water_mode;
+    if (MEDIUM) {
+        water_mode = 2u;
+    }
+    let simple = simple_plants;
+    simple_plants = u.cover[3].x > 0.5;
+    let m = layer_space(obj, pos, n).m;
+    for (var i = 0u; i < 16u; i++) {
+        let li = i / 4u;
+        let k = i % 4u;
+        let b = layer_base(m, li);
+        if (lut[b].x < 0.0) {
+            break;
+        }
+        let kind = u32(lut[b + 7u].x);
+        let tgt = u32(lut[b].w);
+        if ((kind != 6u && kind != 7u) || tgt == 1u || tgt == 5u) {
+            continue;
+        }
+        let h = max(abs(lut[b + 7u].y), 1.0e-9);
+        var q = pos + n * (h * f32(k + 1u) * 0.25);
+        if (kind == 7u) {
+            // A tetrahedron of radius h around the point h above the surface.
+            let kk = h / sqrt(3.0);
+            var o = vec3<f32>(kk, kk, kk);
+            if (k == 1u) {
+                o = vec3<f32>(kk, -kk, -kk);
+            } else if (k == 2u) {
+                o = vec3<f32>(-kk, kk, -kk);
+            } else if (k == 3u) {
+                o = vec3<f32>(-kk, -kk, kk);
+            }
+            q = pos + n * h + o;
+        }
+        let d = de_at(q, h * 0.025);
+        if (kind == 7u) {
+            out[li] += d;
+            if (k == 3u) {
+                out[li] = clamp(0.5 + (out[li] - 4.0 * h) * 0.75 / h, 0.0, 1.0);
+            }
+        } else {
+            let t = h * f32(k + 1u) * 0.25;
+            out[li] += clamp((t - d) / t, 0.0, 1.0) * 0.25;
+        }
+    }
+    simple_plants = simple;
+    water_mode = mode;
+    return out;
+}
+
 fn ambient_occlusion(p: vec3<f32>, n: vec3<f32>, t: f32) -> vec4<f32> {
     let mode = water_mode;
     if (MEDIUM) {
@@ -4256,19 +4311,77 @@ fn gradient(obj: u32, v_in: f32, dist: f32) -> Colors {
 }
 
 // Glow bands (renderer.rs bands_gpu): per material MAX_BANDS bands of 2 entries from LUT_BANDS.
-const LUT_BANDS: u32 = 5500u;
+const LUT_BANDS: u32 = 5608u;
 const MAX_BANDS: u32 = 4u;
 
 // Texture layers (mirrors rmb-core texture.rs). Per material m (0 main, k the k-th object's
-// own) 4 layers of 7 entries in `lut` from LUT_LAYERS: [0] mapping (< 0: no more layers),
+// own) 4 layers of 10 entries in `lut` from LUT_LAYERS: [0] mapping (< 0: no more layers),
 // space, blend, target; [1] scale, opacity, strength, mask contrast; [2] offset, image (-1:
 // solid color); [3] color, mask (-1: none); [4..6] rotation rows, [4].w mask invert, [5].w
-// texels per tile, [6].w the image's alpha multiplies the opacity. Targets: 0 color, 1 bump,
-// 2 emission, 3 specular, 4 roughness, 5 normal map.
+// texels per tile, [6].w the image's alpha multiplies the opacity; [7] mask kind, mask size,
+// mask level, mask softness; [8] noise warp, mask direction (unit); [9] shine, roughness,
+// glow. Targets: 0 color, 1 bump, 2 emission, 3 specular, 4 roughness, 5 normal map,
+// 6 material. Mask kinds: 0 image, 1 noise, 2 color value, 3 orbit trap, 4 height, 5 facing,
+// 6 crevices, 7 edges.
 const LUT_LAYERS: u32 = 5248u;
 
 fn layer_base(m: u32, i: u32) -> u32 {
-    return LUT_LAYERS + (m * 4u + i) * 7u;
+    return LUT_LAYERS + (m * 4u + i) * 10u;
+}
+
+// Mirrors texture::mask_noise.
+fn mask_noise(q: vec3<f32>, warp: f32) -> f32 {
+    var p = q;
+    if (warp > 0.0) {
+        let w = vec3<f32>(value_noise(p + vec3<f32>(5.2, 1.3, 2.8)), value_noise(p + vec3<f32>(1.7, 9.2, 4.1)), value_noise(p + vec3<f32>(8.3, 2.8, 6.5)));
+        p = p + (w * 2.0 - 1.0) * warp;
+    }
+    let n = (value_noise(p) * 4.0 + value_noise(p * 2.03) * 2.0 + value_noise(p * 4.01)) / 7.0;
+    return clamp((n - 0.5) * 2.2 + 0.5, 0.0, 1.0);
+}
+
+// Mirrors texture::procedural_mask: the procedural mask of layer `b` (1 for image masks) at
+// `q` with normal `n` (layer space; zero: unknown), with the raw probe value.
+fn procedural_mask(b: u32, q: vec3<f32>, n: vec3<f32>, value: f32, trap: f32, probe: f32) -> f32 {
+    let kind = u32(lut[b + 7u].x);
+    if (kind == 0u) {
+        return 1.0;
+    }
+    let s = max(abs(lut[b + 7u].y), 1.0e-9);
+    let dir = lut[b + 8u].yzw;
+    var r = probe;
+    if (kind == 1u) {
+        r = mask_noise(layer_rot(b, q) / s + lut[b + 2u].xyz, lut[b + 8u].x);
+    } else if (kind == 2u) {
+        let v = value / s;
+        r = v - floor(v);
+    } else if (kind == 3u) {
+        r = clamp(sqrt(max(trap, 0.0)) / s, 0.0, 1.0);
+    } else if (kind == 4u) {
+        r = clamp(0.5 + dot(q, dir) / s, 0.0, 1.0);
+    } else if (kind == 5u) {
+        let len = length(n);
+        r = 0.5;
+        if (len > 1.0e-12) {
+            r = 0.5 + 0.5 * dot(n, dir) / len;
+        }
+    }
+    let w = lut[b + 7u].w * 0.5;
+    let t = (1.0 + w) - lut[b + 7u].z * (1.0 + 2.0 * w);
+    let level = lut[b + 7u].z;
+    var m = 0.0;
+    if (level <= 0.0 || level >= 1.0) {
+        m = level;
+    } else if (w < 1.0e-6) {
+        m = select(0.0, 1.0, r > t);
+    } else {
+        let x = clamp((r - (t - w)) / (2.0 * w), 0.0, 1.0);
+        m = x * x * (3.0 - 2.0 * x);
+    }
+    if (lut[b + 4u].w > 0.5) {
+        m = 1.0 - m;
+    }
+    return m;
 }
 
 // Layer images are stored under the numbers 0xffffffef - index.
@@ -4442,6 +4555,9 @@ struct Layered {
     spec: f32,
     rough_keep: f32,
     rough_add: f32,
+    // The blur of reflections becomes gloss * gloss_keep + gloss_add (material layers).
+    gloss_keep: f32,
+    gloss_add: f32,
 }
 
 // Material index and object coordinates of a point on object `obj`, with normal `n`.
@@ -4467,13 +4583,15 @@ fn layer_space(obj: u32, pos: vec3<f32>, n: vec3<f32>) -> LayerSpace {
 
 // Mirrors Shader::apply_layers (color and emission; the bump is bump_layers): the texture
 // layers of the material of object `obj` at `pos` with world normal `n` (zero: unknown).
-fn apply_layers(obj: u32, pos: vec3<f32>, n: vec3<f32>, cv: f32, trap: f32, base: vec3<f32>, emis: f32) -> Layered {
+fn apply_layers(obj: u32, pos: vec3<f32>, n: vec3<f32>, cv: f32, trap: f32, base: vec3<f32>, emis: f32, probe: vec4<f32>) -> Layered {
     var r: Layered;
     r.base = base;
     r.emis = emis;
     r.spec = 1.0;
     r.rough_keep = 1.0;
     r.rough_add = 0.0;
+    r.gloss_keep = 1.0;
+    r.gloss_add = 0.0;
     let ls = layer_space(obj, pos, n);
     let decode = u.bg_rot[1].w < 0.5;
     for (var i = 0u; i < 4u; i++) {
@@ -4486,8 +4604,26 @@ fn apply_layers(obj: u32, pos: vec3<f32>, n: vec3<f32>, cv: f32, trap: f32, base
             continue;
         }
         let world = lut[b].y > 0.5;
-        let l = layer_at(b, uv_sets(b, select(ls.q, pos, world), select(ls.nq, n, world), cv, trap));
+        let lq = select(ls.q, pos, world);
+        let ln = select(ls.nq, n, world);
+        var l = layer_at(b, uv_sets(b, lq, ln, cv, trap));
+        l.w *= procedural_mask(b, lq, ln, cv, trap, probe[i]);
         if (l.w <= 0.0) {
+            continue;
+        }
+        if (tgt == 6u) {
+            var mc = l.xyz;
+            if (decode && lut[b + 2u].w >= 0.0) {
+                mc = srgb_decode3(mc);
+            }
+            r.base = mix(r.base, blend_mode(u32(lut[b].z), r.base, mc), l.w);
+            r.spec *= 1.0 + (lut[b + 9u].x - 1.0) * l.w;
+            let rough = lut[b + 9u].y;
+            r.rough_keep *= 1.0 - l.w;
+            r.rough_add = r.rough_add * (1.0 - l.w) + rough * l.w;
+            r.gloss_keep *= 1.0 - l.w;
+            r.gloss_add = r.gloss_add * (1.0 - l.w) + rough * l.w;
+            r.emis = r.emis * (1.0 - l.w) + lut[b + 9u].z * l.w;
             continue;
         }
         if (tgt == 2u) {
@@ -4537,7 +4673,7 @@ fn bump_layers(obj: u32, pos: vec3<f32>, n: vec3<f32>, cv: f32, trap: f32) -> ve
         if (length(ln) < 0.5) {
             continue;
         }
-        let a = layer_at(b, uv_sets(b, lq, ln, cv, trap)).w;
+        let a = layer_at(b, uv_sets(b, lq, ln, cv, trap)).w * procedural_mask(b, lq, ln, cv, trap, 0.0);
         if (a <= 0.0) {
             continue;
         }
@@ -4632,7 +4768,7 @@ fn emission_at(ob: Orbit, pos: vec3<f32>, eps: f32, t: f32) -> vec3<f32> {
         c.base = model_color(ob.obj, pos, c.base);
     }
     if (LAYERS) {
-        let l = apply_layers(ob.obj, pos, vec3<f32>(0.0), cv, ob.trap, c.base, c.emis);
+        let l = apply_layers(ob.obj, pos, vec3<f32>(0.0), cv, ob.trap, c.base, c.emis, vec4<f32>(0.0));
         c.base = l.base;
         c.emis = l.emis;
     }
@@ -5275,6 +5411,8 @@ struct Traced {
     // Share passing through the surface of the water medium, and whether this is that surface.
     see: f32,
     medium: bool,
+    // Blur of reflections and refractions at this point (gloss, changed by material layers).
+    gloss: f32,
 }
 
 // Foam on water crests and the sharpness of water highlights (mirror render::cpu).
@@ -5354,6 +5492,7 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
     tr.mirror = -1.0;
     tr.see = 0.0;
     tr.medium = false;
+    tr.gloss = 0.0;
     // Glow and steam (mirrors Shader::trace): pick a point near the glowing surfaces, a random
     // ray from it finds the emitted light of the surface it came from.
     let steam_on = u.emis.z > 0.0 || u.emis2.y > 0.0;
@@ -5522,12 +5661,19 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
             cols.trans = 0.0;
             cols.emis = 0.0;
         }
+        var gloss = clamp(u.gloss.x, 0.0, 1.0);
         if (LAYERS) {
-            let lay = apply_layers(h.orbit.obj, pos, n_model, cv, h.orbit.trap, cols.base, cols.emis);
+            var probe = vec4<f32>(0.0);
+            if (MASK_PROBES) {
+                probe = layer_probes(h.orbit.obj, pos, n);
+            }
+            let lay = apply_layers(h.orbit.obj, pos, n_model, cv, h.orbit.trap, cols.base, cols.emis, probe);
             cols.base = lay.base;
             cols.emis = lay.emis;
             cols.spec *= lay.spec;
             rr = rr * lay.rough_keep + lay.rough_add;
+            // Material layers change the blur of reflections.
+            gloss = clamp(u.gloss.x * lay.gloss_keep + lay.gloss_add, 0.0, 1.0);
         }
         var spec_rough = 1.0 + min(2.0 * rr, 1.0) * (4.0 / max(u.sky.w, 1.0) - 1.0);
         var n_bump = n_model;
@@ -5735,6 +5881,7 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
         tr.dir = d;
         tr.t = h.t;
         tr.spec = cols.spec;
+        tr.gloss = gloss;
         tr.fog = f;
         tr.mirror = mirror;
         tr.see = see;
@@ -6518,10 +6665,10 @@ fn bounce(s_in: Traced, inside: bool, lambda: f32) -> Bounce {
     r.lambda = lambda;
     var s = s_in;
     // Rough surfaces: a random micro facet (mirrors Shader::bounce).
-    if (u.gloss.x > 0.0) {
+    if (s.gloss > 0.0) {
         let u1 = rnd();
         let u2 = rnd();
-        let f = ggx_normal(s.n, u.gloss.x * u.gloss.x, u1, u2);
+        let f = ggx_normal(s.n, s.gloss * s.gloss, u1, u2);
         if (dot(f, s.dir) < 0.0) {
             s.n = f;
         }
