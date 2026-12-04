@@ -165,13 +165,13 @@ struct Uniforms {
     /// The sky (`sky_gpu`).
     atmo: [[f32; 4]; 8],
     /// The clouds (`clouds_gpu`).
-    cloud: [[f32; 4]; 10],
+    cloud: [[f32; 4]; 12],
     /// The storm (`storm_gpu`).
     storm: [[f32; 4]; 6],
     /// Environment light and the open sea (`env_gpu`).
     env: [[f32; 4]; 4],
     /// Weather (`weather_gpu`).
-    weather: [[f32; 4]; 10],
+    weather: [[f32; 4]; 14],
     /// The water spray's light (`spray_gpu`).
     spray: [[f32; 4]; 3],
     /// Light maps (`light_maps_gpu`).
@@ -215,7 +215,7 @@ fn sky_gpu(f: &rmb_core::sky::SkyFrame) -> [[f32; 4]; 8] {
         v(f.sun.to_array(), f.sun_cos),
         v(f.beta_r, f.stars),
         v(f.beta_m, f.star_brightness),
-        v(f.mie_g, 0.0),
+        v(f.mie_g, if f.space { 1.0 } else { 0.0 }),
         v(f.sun_light, 0.0),
         v(f.sun_disk, 0.0),
         v(f.ground, 0.0),
@@ -256,15 +256,15 @@ fn night_gpu(scene: &Scene, f: &rmb_core::sky::SkyFrame) -> [[f32; 4]; 19] {
         out[15] = v(w.warm_color, w.warm);
         out[16] = v(w.cold_color, w.brightness);
         out[17] = [w.variation as f32, w.flicker as f32, w.switching as f32, w.time as f32];
-        out[18] = [w.seed as f32, on(w.objects) as f32, 0.0, 0.0];
+        out[18] = [w.seed as f32, on(w.objects) as f32, on(w.planet_dusk) as f32, 0.0];
     }
     out
 }
 
 /// The clouds for march.wgsl `cloud_*` (layout in the `cloud` field of `U`; zero without
 /// clouds).
-fn clouds_gpu(scene: &Scene) -> [[f32; 4]; 10] {
-    let Some(c) = rmb_core::clouds::CloudFrame::for_scene(scene, &rmb_core::sky::SkyFrame::new(&scene.sky)) else { return [[0.0; 4]; 10] };
+fn clouds_gpu(scene: &Scene) -> [[f32; 4]; 12] {
+    let Some(c) = rmb_core::clouds::CloudFrame::for_scene(scene, &rmb_core::sky::SkyFrame::for_scene(scene)) else { return [[0.0; 4]; 12] };
     let sun_shadow = c.shadows && scene.sky.sun_light;
     let v = |a: [f64; 3], w: f64| [a[0] as f32, a[1] as f32, a[2] as f32, w as f32];
     [
@@ -278,6 +278,8 @@ fn clouds_gpu(scene: &Scene) -> [[f32; 4]; 10] {
         v(c.amb_down, 0.0),
         v(c.tint, 0.0),
         v(c.origin.to_array(), c.curve),
+        v(c.center.to_array(), c.radius),
+        v(c.axis.to_array(), 0.0),
     ]
 }
 
@@ -791,10 +793,11 @@ fn spray_gpu(scene: &Scene, lights: &[rmb_core::render::FrameLight]) -> [[f32; 4
 
 /// The weather for march.wgsl `weather_*` (layout in the `weather` field of `U`; zero
 /// without weather).
-fn weather_gpu(scene: &Scene, lights: &[rmb_core::render::FrameLight]) -> [[f32; 4]; 10] {
+fn weather_gpu(scene: &Scene, lights: &[rmb_core::render::FrameLight]) -> [[f32; 4]; 14] {
     let light = rmb_core::weather::light_level(scene, lights);
-    let Some(w) = rmb_core::weather::WeatherFrame::for_scene(scene, light) else { return [[0.0; 4]; 10] };
+    let Some(w) = rmb_core::weather::WeatherFrame::for_scene(scene, light) else { return [[0.0; 4]; 14] };
     let v = |a: [f64; 3], x: f64| [a[0] as f32, a[1] as f32, a[2] as f32, x as f32];
+    let (b, c, r, on) = w.local.map_or(([rmb_core::V3::ZERO; 3], rmb_core::V3::ZERO, 0.0, 0.0), |(b, c, r)| (b, c, r, 1.0));
     [
         [w.kind.index() as f32, w.share as f32, w.radius as f32, w.cell as f32],
         v(w.fall.to_array(), w.streak),
@@ -806,6 +809,10 @@ fn weather_gpu(scene: &Scene, lights: &[rmb_core::render::FrameLight]) -> [[f32;
         v(w.mist_light, w.ripple_cell),
         v(w.snow_color, w.time),
         v(w.origin.to_array(), w.lens_drops),
+        v(b[0].to_array(), r),
+        v(b[1].to_array(), on),
+        v(b[2].to_array(), 0.0),
+        v(c.to_array(), 0.0),
     ]
 }
 
@@ -1200,8 +1207,8 @@ fn uniforms(scene: &Scene, prog: &Program, w: u32, h: u32, fast: bool, tile: Opt
             c[3][0] = if prog.plant_simple_shading { 1.0 } else { 0.0 };
             c
         },
-        atmo: sky_gpu(&rmb_core::sky::SkyFrame::new(&scene.sky)),
-        night: night_gpu(scene, &rmb_core::sky::SkyFrame::new(&scene.sky)),
+        atmo: sky_gpu(&rmb_core::sky::SkyFrame::for_scene(scene)),
+        night: night_gpu(scene, &rmb_core::sky::SkyFrame::for_scene(scene)),
         planet: planet_gpu(scene, &fr),
         vol: match &fr.volumetric {
             Some(v) => [[v.steps as f32, v.reach as f32, v.forward as f32, v.dust as f32], [v.dust_size as f32, v.lights.len() as f32, 0.0, 0.0]],

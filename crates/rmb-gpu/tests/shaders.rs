@@ -934,6 +934,51 @@ fn gpu_matches_cpu_with_a_planet() {
 }
 
 #[test]
+fn gpu_matches_cpu_around_a_planet_with_weather() {
+    // Space around the planet: the cloud shell from orbit, city lights on the night side, rain
+    // under the clouds near the ground.
+    for case in 0..3 {
+        let mut scene = planet_scene(0.0, 0.0);
+        rmb_core::planet::space_sky(&mut scene);
+        scene.sky.placement = rmb_core::sky::SunPlacement::Manual;
+        let sky = &mut scene.sky;
+        let up = rmb_core::v3(-0.2, -0.55, 0.81).normalize();
+        match case {
+            0 => {
+                (sky.azimuth, sky.elevation) = (140.0, 20.0);
+                sky.clouds.enabled = true;
+                sky.clouds.apply_preset("Fair weather");
+                scene.camera.position = rmb_core::v3(-11.0, -6.0, 3.0);
+                scene.camera.look_at(rmb_core::V3::ZERO, rmb_core::v3(0.0, 0.0, 1.0));
+            }
+            1 => {
+                (sky.azimuth, sky.elevation) = (160.0, 10.0);
+                scene.windows.enabled = true;
+                scene.camera.position = rmb_core::v3(5.5, 4.0, 2.5);
+                scene.camera.look_at(rmb_core::V3::ZERO, rmb_core::v3(0.0, 0.0, 1.0));
+            }
+            _ => {
+                (sky.azimuth, sky.elevation) = (30.0, 40.0);
+                sky.clouds.enabled = true;
+                sky.clouds.apply_preset("Overcast");
+                sky.clouds.base = 3.0;
+                sky.weather.apply_preset("Downpour");
+                sky.weather.lens_drops = 0.0;
+                let ground = rmb_core::planet::planet_height(&rmb_core::planet::PlanetPreset::Earthlike.primitive().params(), up, 16.0).max(0.002);
+                scene.camera.position = up * (3.0 * (1.0 + ground) + 0.002);
+                let fwd = rmb_core::v3(1.0, 0.0, 0.0);
+                let fwd = (fwd - up * fwd.dot(up)).normalize();
+                scene.camera.look_at(scene.camera.position + fwd - up * 0.05, up);
+            }
+        }
+        rmb_core::sky::sync_sun(&mut scene);
+        if let Some((mean, big, n)) = gpu_cpu_difference(scene) {
+            assert!(mean < 4.0 && big * 50 < n, "case {case}: mean {mean}, {big} of {n} channels far off");
+        }
+    }
+}
+
+#[test]
 fn gpu_matches_cpu_with_glossy_reflections_and_frosted_glass() {
     for glass in [false, true] {
         let mut scene = Scene::default();

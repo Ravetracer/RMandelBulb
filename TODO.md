@@ -52,7 +52,7 @@ example before and after. Real-time features (live input, VR preview) are out of
       - [x] Phase 1: `Primitive::Planet` (3D-noise relief, LOD by pixel footprint), the
             water as its curved sea, colors with polar caps, single-scattering air
             (`planet::PlanetFrame`, switch `PLANET`), sun through the air, dark night side
-      - [ ] Phase 2: clouds as a shell around the planet; weather and window lights on the
+      - [x] Phase 2: clouds as a shell around the planet; weather and window lights on the
             curved ground; night sky (stars, moon) from space
       - [ ] Phase 3: fly-down helper with altitude-scaled navigation speed; manual and how-to
       - [ ] Phase 4: fractal relief on the planet; plants and flocks on it

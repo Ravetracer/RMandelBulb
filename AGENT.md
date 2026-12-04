@@ -928,6 +928,36 @@ cargo clippy -j 8 --workspace --all-targets
   directional light) is multiplied by `sun_transmittance` in the lights loop; ambient ×
   `daylight` (night light on the night side). Test `gpu_matches_cpu_with_a_planet`; example
   `planet_demo` (manual pictures: `make_manual_examples.py planets`).
+- Space (phase 2): `planet::scene_planet` finds the planet; `SkyFrame::for_scene` →
+  `new_ex(sky, star_visibility)` sets `space` (no flat air, no ground, sun never sets, stars
+  × visibility, no moon halo / moonlit air / aurora; GPU unchanged, the uniform values do it).
+  `sync_sun` in space: light 1 unreddened, ambient sky = `PlanetFrame::noon_sky` (day sky over
+  the subsolar ground), shaded × `daylight`; the ambient's up axis is radial (CPU and GPU).
+  No `sky_env`, lightning or aurora around a planet (`Program::lightning` / `aurora`,
+  `StormFrame::for_scene`). `space_sky` sets a scene up (app Add › Planet, demo, tests).
+- One planet metre = `PLANET_METRE` (2e-6) of the radius (a 500 km world): clouds' base,
+  thickness, size and wind are kilometres (`CloudFrame::for_scene` scales a copy), the
+  weather's lengths metres, its mist base over the sea level (`WeatherFrame::for_scene`).
+- Clouds shell (`CloudFrame::center/radius/axis`, `shell()`; uniform `cloud[10..11]`, WGSL
+  `cloud_shell()` = PLANET && radius > 0): height = |p − c| − R, `slab` on squared radii,
+  coverage `cover_shell` (weather systems from 3D noise on the direction swirled by a
+  gradient, latitude bands along the planet's axis, place terms faded by the footprint), wind
+  = 3D offset. LOD: `footprint` (camera, pixel angle from the frame, GPU `u.planet[1]`) in
+  cloud sizes; shape → its mean (shape spread evenly) × `FAR_THIN` 0.4 over fp 0.25..0.75,
+  detail out over 0.05..0.15. Per sample `sun_transmittance` and `daylight` of the planet's
+  air (CPU: `cf.planet` from `Frame::planet`). No cirrus, deck or reach on a shell.
+- Weather: `WeatherFrame::local` = frame of the ground under the camera (east, north, up),
+  anchored at the camera snapped to `ANCHOR_GRID` (2 km; f32-safe, steady in animations);
+  `to_local` / `dir_local` / `dir_world` at the call sites (CPU `trace`, `weather_surface`;
+  WGSL `weather_local` / `weather_dir` / `weather_world`, uniform `weather[10..13]`). None
+  above the cloud base (no clouds: a quarter of the air).
+- City lights: `planet::city_light` (WGSL `planet_city_light`) instead of `window_light` on
+  planet hits (`Program::planet` / WGSL `frac.x == 12`): low land (sea .. 60 % to the snow
+  line), clusters of 3D noise at 40 / 200 / 1000 per radius (faded terms widen the threshold),
+  coast weighting, dots in cells of `CITY_CELL` radii, mean from afar; dusk by the local sun
+  (`WindowFrame::planet_dusk`, `night[18].z`; the global dusk is off with a planet). Tests
+  `around_a_planet_*`, `city_lights_*`, `the_clouds_wrap_*`, `the_weather_works_*`, GPU
+  `gpu_matches_cpu_around_a_planet_with_weather`.
 - Precision: f32 on the GPU limits ground detail to about a millionth of the radius.
 
 ## Sea to the horizon

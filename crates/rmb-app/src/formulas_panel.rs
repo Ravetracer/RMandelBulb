@@ -197,11 +197,16 @@ impl FormulasPanel {
                                 o.transform.position = cam.position + cam.forward * 3.5;
                                 scene.march.max_steps = scene.march.max_steps.max(1000);
                                 scene.march.max_distance = scene.march.max_distance.max(20.0);
-                                scene.background.mode = rmb_core::scene::BackgroundMode::Solid;
-                                scene.background.top = [0.0; 3];
                                 if !scene.objects.iter().any(|w| matches!(w.shape, Shape::Primitive(Primitive::Water { .. }))) {
                                     scene.objects.push(planet_sea());
                                 }
+                                // Space around it: stars, the sky's sun, clouds sized for it.
+                                let mut with = scene.clone();
+                                with.objects.push(o.clone());
+                                rmb_core::planet::space_sky(&mut with);
+                                scene.background = with.background;
+                                scene.sky = with.sky;
+                                scene.lighting.ambient = with.lighting.ambient;
                             }
                             // With a group selected, the new object goes into it.
                             if !matches!(o.shape, Shape::Primitive(Primitive::Water { .. })) {

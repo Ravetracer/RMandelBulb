@@ -123,10 +123,10 @@
         "camera_relative": false,
         "color": [
           1.0,
-          0.97,
-          0.92
+          0.98,
+          0.95
         ],
-        "intensity": 1.6,
+        "intensity": 1.75,
         "specular": 0.5,
         "shadows": true,
         "softness": 0.08,
@@ -190,16 +190,16 @@
         "volumetric": 0.0
       }
     ],
-    "ambient": 0.15,
+    "ambient": 0.6,
     "sky_color": [
-      0.6,
-      0.75,
-      1.0
+      0.06717278,
+      0.09954152,
+      0.15440701
     ],
     "ground_color": [
-      0.3,
-      0.3,
-      0.3
+      0.052500002,
+      0.049,
+      0.04375
     ],
     "ao_mode": "Raytraced",
     "ao_strength": 0.9,
@@ -393,21 +393,21 @@
     "shimmer_phase": 0.0
   },
   "background": {
-    "mode": "Solid",
+    "mode": "Sky",
     "top": [
-      0.0,
-      0.0,
-      0.0
+      0.08,
+      0.1,
+      0.16
     ],
     "horizon": [
-      0.0,
-      0.0,
-      0.0
+      0.32,
+      0.34,
+      0.4
     ],
     "bottom": [
-      0.0,
-      0.0,
-      0.0
+      0.06,
+      0.06,
+      0.07
     ],
     "curve": 1.0,
     "image": "",
@@ -904,13 +904,13 @@
     }
   ],
   "sky": {
-    "placement": "TimeOfDay",
+    "placement": "Manual",
     "hour": 15.0,
     "latitude": 45.0,
     "day": 172.0,
     "north": 90.0,
-    "azimuth": 30.0,
-    "elevation": 35.0,
+    "azimuth": 140.0,
+    "elevation": 20.0,
     "rayleigh_color": [
       0.15,
       0.4,
@@ -946,8 +946,8 @@
     "stars": 0.5,
     "star_brightness": 1.0,
     "sun_light": true,
-    "sun_light_strength": 1.0,
-    "environment": true,
+    "sun_light_strength": 0.7,
+    "environment": false,
     "sky_only": false,
     "day_speed": 0.0,
     "clouds": {

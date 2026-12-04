@@ -394,8 +394,9 @@ from eroded noise in three dimensions (no seams, no poles), the landscape's colo
 around it. Seen from space it shows a glowing blue rim, a faint haze over the day side and a
 dark night side; seen from inside the air the same air gives a blue sky by day and red
 sunsets. **Add › Planet** puts one in front of the camera, three radii away, adds a sea when
-the scene has no water yet, sets the background to black space, and raises **Max steps** to
-at least 1000 and **Max distance** to at least 20.
+the scene has no water yet, turns the background into space (the **Sky** background, see
+below) with the sun lighting the scene, and raises **Max steps** to at least 1000 and **Max
+distance** to at least 20.
 
 **Preset** sets the relief, colors and air together (the seed and the radius stay):
 *Earthlike*, *Ocean world* (island chains), *Desert* (no sea, thin dusty air), *Ice world* and
@@ -450,10 +451,46 @@ near the night side.
 
 ![The sky and the haze from a plane's height](images/howto-planet-sky.jpg){: .half}
 
+#### Space, clouds and weather
+
+With a planet in the scene, the **Sky** background (Effects) becomes space: the sun disk, the
+stars, the moon and the Milky Way, without the flat sky's air and ground. The planet's own
+air colors the sky instead, and the stars fade under the day sky when the camera is low in
+the air. **Sun lights the scene** places light 1 on the sky's sun (its **Manual** direction is
+the easiest to work with) and takes the ambient light from the planet's day sky, dimmed on
+the night side. The flat sky's atmosphere settings, the environment light, the thunderstorm,
+the aurora and the cirrus do not apply around a planet.
+
+- **Clouds** form a shell around the planet. Their **Height**, **Thickness**, **Size** and
+  **Wind speed** are kilometres of the planet (its radius counts as 500 km, which matches the
+  relief's heights), so the presets keep their look on a planet of any size. From space the
+  clouds gather into weather systems: more over the equator and the middle latitudes, fewer
+  in the dry belts between them. Where a cloud is smaller than a pixel, the clouds blend into
+  their mean, so a planet seen whole stays calm. The sun reaches them through the air: they
+  turn golden and red along the night side's edge and dark beyond it, and they cast their
+  shadows on the ground.
+- **Weather** falls around the camera on the ground under it, when the camera is below the
+  clouds (without clouds: in the lower quarter of the air). Its lengths are metres of the
+  planet; the mist's **Mist base** is measured from the sea level. Wet ground, snow cover and
+  rain rings follow the curve of the planet.
+
+#### City lights
+
+With **Window lights** on (Effects), the planet gets city lights instead of windows: clusters
+of lights on the low land, most of them near the coasts, none on the sea, the mountains or
+the ice. With **At dusk** they come on where the sun sets on the planet, so the night side
+glows and the day side stays dark. From space they blend into a glow of their mean light;
+closer, single lights appear. **Lit** sets how many there are, **Brightness**, **Variation**,
+**Warm** and the two colors their light, **Seed** another pattern.
+
+![Clouds from space, golden at the night side's edge](images/howto-planet-clouds.jpg){: .half}
+
+![City lights on the night side](images/howto-planet-night.jpg){: .half}
+
 !!! tip
-    Turn **Camera relative** off for the sun (Lighting), or the day side follows the
-    camera around the planet. The main fractal stays where it is: make the planet large
-    enough to hide it inside, or place the planet beside it.
+    The main fractal stays where it is: make the planet large enough to hide it inside, or
+    place the planet beside it. With your own lights instead of the sky's sun, turn **Camera
+    relative** off for the first one, or the day side follows the camera around the planet.
 
 ### Plants
 

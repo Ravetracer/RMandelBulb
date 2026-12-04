@@ -128,7 +128,7 @@ struct U {
     // clouds shade light 1; [5] sun light, w: cloud size; [6] ambient above; [7] below;
     // [8] tint × albedo; [9] world position of the origin (deep zoom), w: curvature
     // 1 / (2 × planet radius).
-    cloud: array<vec4<f32>, 10>,
+    cloud: array<vec4<f32>, 12>,
     // Lightning (storm::StormFrame, switch LIGHTNING): [0] LUT index of the bolt chunks,
     // chunk count, cloud base (bolt parts above glow behind the clouds), halo width; [1] color
     // × brightness, w: lights inside the clouds; [2], [4] their positions; [3], [5] colors.
@@ -141,8 +141,10 @@ struct U {
     // 3 hail), share, radius, cell; [1] fall direction, w: streak length; [2] fallen way,
     // w: reach; [3] particle light, w: opacity; [4] haze, haze top, wetness, snow cover;
     // [5] haze light, w: splashes; [6] mist, base, falloff height, snow slope; [7] mist
-    // light, w: ripple cell; [8] snow color, w: time; [9] origin (deep zoom).
-    weather: array<vec4<f32>, 10>,
+    // light, w: ripple cell; [8] snow color, w: time; [9] origin (deep zoom); around a
+    // planet the frame of the ground under the camera: [10] east, w: the camera's height over
+    // the mean ground, [11] north, w: on, [12] up, [13] the camera (the frame's anchor).
+    weather: array<vec4<f32>, 14>,
     // Water spray light (render::SprayLight): [0] ambient, [1] direction toward the light, w
     // its index (-1 none), [2] light color.
     spray: array<vec4<f32>, 3>,
@@ -1252,6 +1254,76 @@ fn planet_zone(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, q: vec
     let line = planet_line(a, a2, a3, a4, uu.z, n1);
     let z = land_rules(a, a2, a3, h0, line, slope, n1, n2);
     return vec3<f32>(z.x, z.y, slope);
+}
+
+// Mirrors planet::city_light: city lights on a planet (window light settings in u.night[14..18]).
+fn planet_city_light(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, q: vec3<f32>, fp: f32, sun_up: f32) -> vec3<f32> {
+    var on = 1.0;
+    if (u.night[18].z > 0.5) {
+        on = smoothstep(0.07, -0.14, sun_up);
+    }
+    if (on <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let rg = max(abs(a4.x), 1.0e-6);
+    let uu = normalize(q);
+    let h0 = planet_height(a, a2, a4, uu, planet_detail(a, fp));
+    let sea = a2.w;
+    let span = max(planet_line(a, a2, a3, a4, uu.z, 0.5) - sea, 1.0e-6);
+    let low = smoothstep(sea, sea + 0.05 * span, h0) * smoothstep(sea + 0.6 * span, sea + 0.25 * span, h0);
+    if (low <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let fr = fp / rg;
+    let seed = i32(u.night[18].x);
+    let salt = 601 + seed * 7;
+    let fq = vec3<f32>(40.0, 200.0, 1000.0);
+    let amp = vec3<f32>(0.5, 0.3, 0.2);
+    var c = 0.0;
+    var spread = 0.0;
+    for (var k = 0; k < 3; k++) {
+        let vis = 1.0 - smoothstep(0.25 / fq[k], 0.5 / fq[k], fr);
+        if (vis > 0.0) {
+            c += amp[k] * vis * planet_noise(uu * fq[k], salt + k).x;
+        }
+        spread += amp[k] * (1.0 - vis) * 0.6;
+    }
+    let coast = exp(-(h0 - sea) / (0.15 * span));
+    let mask = smoothstep(0.2 - spread, 0.55 + spread, c) * low * (0.35 + 0.65 * coast);
+    if (mask <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let share = u.night[14].w * mask;
+    let warm = u.night[15].w;
+    let mean_col = warm * u.night[15].xyz + (1.0 - warm) * u.night[16].xyz;
+    let b0 = u.night[16].w * 8.0;
+    let mean = share * b0 * SKY_PI * 0.18 * 0.18 / 6.0;
+    let cell = rg * 2.0e-5;
+    let fw = fp / cell;
+    let far = smoothstep(0.15, 0.5, fw);
+    var near = vec3<f32>(0.0);
+    if (far < 1.0) {
+        let p = q / cell;
+        let ix = i32(floor(p.x));
+        let iy = i32(floor(p.y)) + seed * 31;
+        let iz = i32(floor(p.z));
+        if (hash3(ix, iy, iz) < share) {
+            let cc = vec3<f32>(f32(ix), f32(iy - seed * 31), f32(iz)) + vec3<f32>(0.2) + 0.6 * vec3<f32>(hash3(ix + 7919, iy, iz), hash3(ix + 2 * 7919, iy, iz), hash3(ix + 3 * 7919, iy, iz));
+            let e = p - cc;
+            let dist = length(e - uu * dot(e, uu));
+            let r = max(0.18, fw);
+            if (dist < r) {
+                let k = (1.0 - dist / r) * (0.18 / r);
+                let b = b0 * k * k * (1.0 - u.night[17].x * hash3(ix + 4 * 7919, iy, iz));
+                var col = u.night[16].xyz;
+                if (hash3(ix + 5 * 7919, iy, iz) < warm) {
+                    col = u.night[15].xyz;
+                }
+                near = col * b;
+            }
+        }
+    }
+    return (near * (1.0 - far) + mean_col * mean * far) * on;
 }
 
 // Mirrors planet::planet_color.
@@ -4250,7 +4322,8 @@ fn sky_radiance(d: vec3<f32>, sources: bool) -> vec3<f32> {
     let sun = u.atmo[0].xyz;
     var t = vec3<f32>(0.0);
     var moonlit = vec3<f32>(0.0);
-    if (d.z < 0.0) {
+    // In space (u.atmo[3].w) there is no ground below the horizon.
+    if (d.z < 0.0 && u.atmo[3].w < 0.5) {
         var h = vec3<f32>(d.x, d.y, 0.0);
         h = select(vec3<f32>(1.0, 0.0, 0.0), normalize(h), length(h) > 1e-9);
         let haze = sky_atmosphere(h, &t, &moonlit);
@@ -4537,9 +4610,47 @@ fn cloud_profile(h: f32, kind: f32) -> f32 {
     return cumulus + (nimbus - cumulus) * (kind - 1.0);
 }
 
+// Around a planet the clouds are a shell (u.cloud[10]: center, radius > 0).
+fn cloud_shell() -> bool {
+    return PLANET && u.cloud[10].w > 0.0;
+}
+
 // Mirrors clouds::height: height above the curved ground of a world point.
 fn cloud_height(p: vec3<f32>) -> f32 {
+    if (cloud_shell()) {
+        return length(p - u.cloud[10].xyz) - u.cloud[10].w;
+    }
     return p.z + (p.x * p.x + p.y * p.y) * u.cloud[9].w;
+}
+
+// Mirrors CloudFrame::footprint: ground one pixel covers in cloud sizes (0: full detail).
+fn cloud_footprint(p: vec3<f32>) -> f32 {
+    if (!cloud_shell()) {
+        return 0.0;
+    }
+    return u.planet[1].w * length(p - u.planet[1].xyz) / u.cloud[5].w;
+}
+
+// Mirrors clouds::cover_shell: x the coverage map around a planet, yz the shape tile's shift.
+fn cloud_cover_shell(uu: vec3<f32>, dir: vec3<f32>, fp: f32) -> vec3<f32> {
+    let g = planet_noise(dir * 1.5, 501).yzw;
+    let w = dir * 3.0 + g * 0.35;
+    let systems = 0.5 + 0.5 * (0.7 * planet_noise(w, 502).x + 0.3 * planet_noise(dir * 7.0, 503).x);
+    let lat = abs(dot(dir, u.cloud[11].xyz));
+    let b0 = lat / 0.1;
+    let b1 = (lat - 0.8) / 0.15;
+    let b2 = (lat - 0.45) / 0.12;
+    let bands = 0.25 * exp(-b0 * b0) + 0.2 * exp(-b1 * b1) - 0.2 * exp(-b2 * b2);
+    let regional = clamp(systems + bands, 0.0, 1.0);
+    let v1 = 0.5 + 0.5 * planet_noise(uu * 4.0 + vec3<f32>(11.3, 2.9, 0.0), 504).x;
+    let v2 = 0.5 + 0.5 * planet_noise(uu * 10.0 + vec3<f32>(5.5, 19.1, 0.0), 505).x;
+    let p1 = 0.5 + (v1 - 0.5) * (1.0 - smoothstep(1.2, 2.4, fp));
+    let p2 = 0.5 + (v2 - 0.5) * (1.0 - smoothstep(0.48, 0.96, fp));
+    let place = p1 * 0.65 + p2 * 0.35;
+    let cn = clamp(0.5 + (regional * 0.45 + place * 0.55 - 0.5) * 2.2, 0.0, 1.0);
+    let s1 = (0.5 + 0.5 * planet_noise(uu * 1.7 + vec3<f32>(31.0, 3.0, 0.0), 506).x) * 10.0;
+    let s2 = (0.5 + 0.5 * planet_noise(uu * 1.7 + vec3<f32>(8.0, 41.0, 0.0), 507).x) * 10.0;
+    return vec3<f32>(cn, s1, s2);
 }
 
 // Mirrors clouds::density (`p` relative to the origin, u.cloud[9]).
@@ -4551,7 +4662,7 @@ fn cloud_cover_map(ux: f32, uy: f32) -> vec3<f32> {
     return vec3<f32>(cn, water_noise(ux * 1.7 + 31.0, uy * 1.7 + 3.0) * 10.0, water_noise(ux * 1.7 + 8.0, uy * 1.7 + 41.0) * 10.0);
 }
 
-fn cloud_density(vb: u32, pl: vec3<f32>, fine: bool) -> f32 {
+fn cloud_density(vb: u32, pl: vec3<f32>, fine: bool, fp: f32) -> f32 {
     let p = pl + u.cloud[9].xyz;
     let base = u.cloud[0].x;
     let top = u.cloud[0].y;
@@ -4561,24 +4672,44 @@ fn cloud_density(vb: u32, pl: vec3<f32>, fine: bool) -> f32 {
     if (h <= 0.0 || h >= 1.0 || coverage <= 0.0) {
         return 0.0;
     }
-    let q = vec3<f32>(p.x - u.cloud[2].x, p.y - u.cloud[2].y, hz);
+    var q = vec3<f32>(p.x - u.cloud[2].x, p.y - u.cloud[2].y, hz);
     let cs = u.cloud[1].y;
-    let cm = cloud_cover_map(q.x * cs / 64.0, q.y * cs / 64.0);
+    var cm: vec3<f32>;
+    if (cloud_shell()) {
+        let q0 = p - u.cloud[10].xyz;
+        q = q0 - vec3<f32>(u.cloud[2].xy, 0.0);
+        cm = cloud_cover_shell(q * (cs / 64.0), normalize(q0), fp);
+    } else {
+        cm = cloud_cover_map(q.x * cs / 64.0, q.y * cs / 64.0);
+    }
     let cn = cm.x;
     let kind = u.cloud[3].x;
     let anvil = max(kind - 1.0, 0.0) * smoothstep(0.65, 0.95, h) * 0.3;
-    let vary = 0.6 * min(2.0 * (1.0 - coverage), 1.0);
+    var vary = 0.6 * min(2.0 * (1.0 - coverage), 1.0);
+    if (cloud_shell()) {
+        vary = min(2.0 * (1.0 - coverage), 1.0);
+    }
     let cov = clamp(coverage + (cn - 0.5) * vary + anvil, 0.0, 1.0) * smoothstep(0.0, 0.1, coverage);
     if (cov <= 0.0) {
         return 0.0;
     }
-    let shape = cloud_noise(vb, q * u.cloud[1].x + vec3<f32>(cm.yz, 0.0)).x;
     let lo = 1.0 - cov;
-    var d = max((shape * cloud_profile(h, kind) - lo) / max(1.0 - lo, 1.0e-6), 0.0) * cov;
+    let prof = cloud_profile(h, kind);
+    let far = smoothstep(0.25, 0.75, fp);
+    var mean = 0.0;
+    if (prof > lo) {
+        mean = 0.4 * (prof - lo) * (prof - lo) / (2.0 * prof * max(1.0 - lo, 1.0e-6));
+    }
+    var near = 0.0;
+    if (far < 1.0) {
+        let shape = cloud_noise(vb, q * u.cloud[1].x + vec3<f32>(cm.yz, 0.0)).x;
+        near = max((shape * prof - lo) / max(1.0 - lo, 1.0e-6), 0.0);
+    }
+    var d = (near + (mean - near) * far) * cov;
     if (d <= 0.0) {
         return 0.0;
     }
-    let detail = u.cloud[3].y;
+    let detail = u.cloud[3].y * (1.0 - smoothstep(0.05, 0.15, fp));
     if (fine && detail > 0.0) {
         let ds = u.cloud[1].z;
         let dn = cloud_noise(vb, vec3<f32>(q.x * ds, q.y * ds, q.z * ds + u.cloud[2].z));
@@ -4612,12 +4743,23 @@ fn cloud_roots(a: f32, b: f32, c: f32) -> vec2<f32> {
 // Mirrors clouds::slab: the first stretch of the ray inside the curved layer (x > y: none).
 fn cloud_slab(ol: vec3<f32>, d: vec3<f32>) -> vec2<f32> {
     let o = ol + u.cloud[9].xyz;
-    let lo = u.cloud[0].x;
-    let hi = u.cloud[0].y;
+    var lo = u.cloud[0].x;
+    var hi = u.cloud[0].y;
     let cv = u.cloud[9].w;
-    let a = cv * (d.x * d.x + d.y * d.y);
-    let b = d.z + 2.0 * cv * (o.x * d.x + o.y * d.y);
-    let g0 = cloud_height(o);
+    var a = cv * (d.x * d.x + d.y * d.y);
+    var b = d.z + 2.0 * cv * (o.x * d.x + o.y * d.y);
+    var g0 = cloud_height(o);
+    // Around a planet the squared distance from its center is the parabola.
+    if (cloud_shell()) {
+        let oc = o - u.cloud[10].xyz;
+        let r0 = u.cloud[10].w + lo;
+        let r1 = u.cloud[10].w + hi;
+        a = dot(d, d);
+        b = 2.0 * dot(oc, d);
+        g0 = dot(oc, oc);
+        lo = r0 * r0;
+        hi = r1 * r1;
+    }
     var ts = array<f32, 5>(0.0, CLOUD_OPEN, CLOUD_OPEN, CLOUD_OPEN, CLOUD_OPEN);
     var n = 1u;
     let r_lo = cloud_roots(a, b, g0 - lo);
@@ -4653,12 +4795,12 @@ fn cloud_slab(ol: vec3<f32>, d: vec3<f32>) -> vec2<f32> {
     return vec2<f32>(1.0, 0.0);
 }
 
-fn cloud_light_depth(vb: u32, p: vec3<f32>) -> f32 {
+fn cloud_light_depth(vb: u32, p: vec3<f32>, fp: f32) -> f32 {
     var ds = u.cloud[1].w;
     var t = 0.0;
     var depth = 0.0;
     for (var j = 0u; j < CLOUD_LIGHT_STEPS; j++) {
-        depth += cloud_density(vb, p + u.cloud[4].xyz * (t + ds * 0.5), false) * ds;
+        depth += cloud_density(vb, p + u.cloud[4].xyz * (t + ds * 0.5), false, fp) * ds;
         t += ds;
         ds *= 2.0;
     }
@@ -4676,7 +4818,7 @@ fn cloud_march(o: vec3<f32>, d: vec3<f32>, t_end: f32, jitter: f32, air_in: vec3
     var keep = 1.0;
     var add = vec3<f32>(0.0);
     let cirrus = u.cloud[3].z;
-    if (cirrus > 0.0 && t_end >= CLOUD_OPEN && d.z > 1.0e-4) {
+    if (cirrus > 0.0 && t_end >= CLOUD_OPEN && d.z > 1.0e-4 && !cloud_shell()) {
         let ow = o + u.cloud[9].xyz;
         let cv = u.cloud[9].w;
         let rr = cloud_roots(cv * (d.x * d.x + d.y * d.y), d.z + 2.0 * cv * (ow.x * d.x + ow.y * d.y), cloud_height(ow) - u.cloud[3].w);
@@ -4700,7 +4842,7 @@ fn cloud_march(o: vec3<f32>, d: vec3<f32>, t_end: f32, jitter: f32, air_in: vec3
     let open = t_end >= CLOUD_OPEN;
     let deck = clamp((u.cloud[2].w - 0.15) / 0.85, 0.0, 1.0);
     let air = air_in * (1.0 - 0.7 * deck);
-    if (open && d.z < 0.0 && cloud_height(o + u.cloud[9].xyz) < u.cloud[0].x) {
+    if (open && d.z < 0.0 && !cloud_shell() && cloud_height(o + u.cloud[9].xyz) < u.cloud[0].x) {
         let shade = 1.0 - 0.7 * deck;
         return vec4<f32>(add * shade, keep * shade);
     }
@@ -4739,11 +4881,12 @@ fn cloud_march(o: vec3<f32>, d: vec3<f32>, t_end: f32, jitter: f32, air_in: vec3
         let t = t0 + len * pow(x, pw);
         let dt = len * (pow((f32(i) + 1.0) / ns, pw) - pow(f32(i) / ns, pw));
         let p = o + d * t;
-        let dn = cloud_density(vb, p, true);
+        let fp = cloud_footprint(p);
+        let dn = cloud_density(vb, p, true, fp);
         if (dn <= 1.0e-4) {
             continue;
         }
-        let ld = cloud_light_depth(vb, p);
+        let ld = cloud_light_depth(vb, p, fp);
         var sun = 0.0;
         var oa = 1.0;
         for (var k = 0; k < 3; k++) {
@@ -4755,12 +4898,18 @@ fn cloud_march(o: vec3<f32>, d: vec3<f32>, t_end: f32, jitter: f32, air_in: vec3
         let h = (cloud_height(p + u.cloud[9].xyz) - base) / (top - base);
         let a = exp(-sigma * dn * dt);
         let w = trans * (1.0 - a);
-        let amb = mix(u.cloud[7].xyz, u.cloud[6].xyz, h);
+        var amb = mix(u.cloud[7].xyz, u.cloud[6].xyz, h);
         var fl = vec3<f32>(0.0);
         if (LIGHTNING) {
             fl = storm_cloud_light(p, top - base, sigma);
         }
-        light += w * (sun_light * sun + amb + fl) * tint;
+        // Around a planet: the sun through its air, the sky's light by day only.
+        var sun_pass = vec3<f32>(1.0);
+        if (cloud_shell()) {
+            sun_pass = planet_sun_transmittance(p);
+            amb *= planet_daylight(p);
+        }
+        light += w * (sun_light * sun_pass * sun + amb + fl) * tint;
         wsum += w;
         tsum += w * t;
         trans *= a;
@@ -4857,6 +5006,34 @@ fn bolt_glow(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> BoltGlow {
 // ---- Weather (mirror weather.rs; only used with WEATHER) ----
 
 const WEATHER_CELLS: u32 = 256u;
+
+// Around a planet the weather works in the frame of the ground under the camera (mirrors
+// WeatherFrame::to_local, dir_local, dir_world).
+fn weather_local_on() -> bool {
+    return PLANET && u.weather[11].w > 0.5;
+}
+
+fn weather_local(p: vec3<f32>) -> vec3<f32> {
+    if (!weather_local_on()) {
+        return p;
+    }
+    let q = p - u.weather[13].xyz;
+    return vec3<f32>(dot(q, u.weather[10].xyz), dot(q, u.weather[11].xyz), dot(q, u.weather[12].xyz) + u.weather[10].w);
+}
+
+fn weather_dir(d: vec3<f32>) -> vec3<f32> {
+    if (!weather_local_on()) {
+        return d;
+    }
+    return vec3<f32>(dot(d, u.weather[10].xyz), dot(d, u.weather[11].xyz), dot(d, u.weather[12].xyz));
+}
+
+fn weather_world(v: vec3<f32>) -> vec3<f32> {
+    if (!weather_local_on()) {
+        return v;
+    }
+    return u.weather[10].xyz * v.x + u.weather[11].xyz * v.y + u.weather[12].xyz * v.z;
+}
 const WEATHER_RIPPLE_TILT: f32 = 0.5;
 
 // Mirrors weather::particle: the particle of a grid cell (w = 1) or none (w = 0).
@@ -5096,9 +5273,10 @@ fn cloud_sun_shadow(p: vec3<f32>, l: vec3<f32>) -> f32 {
     let vb = cloud_volume();
     let t1 = min(sl.y, sl.x + u.cloud[0].z);
     let dt = (t1 - sl.x) / f32(CLOUD_SHADOW_STEPS);
+    let fp = cloud_footprint(p);
     var depth = 0.0;
     for (var i = 0u; i < CLOUD_SHADOW_STEPS; i++) {
-        depth += cloud_density(vb, p + l * (sl.x + (f32(i) + 0.5) * dt), false) * dt;
+        depth += cloud_density(vb, p + l * (sl.x + (f32(i) + 0.5) * dt), false, fp) * dt;
     }
     return exp(-depth * u.cloud[0].w);
 }
@@ -6780,16 +6958,18 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
         // Weather: wet and snow-covered surfaces, rain rings on the water (mirrors
         // Shader::weather_surface).
         if (WEATHER) {
+            let wpos = weather_local(pos);
+            let wn = weather_dir(n);
             if (mirror >= 0.0) {
-                let rp = weather_ripples(pos);
-                n_bump = normalize(n_bump - vec3<f32>(rp.x, rp.y, 0.0) * WEATHER_RIPPLE_TILT);
+                let rp = weather_ripples(wpos);
+                n_bump = normalize(n_bump - weather_world(vec3<f32>(rp.x, rp.y, 0.0)) * WEATHER_RIPPLE_TILT);
             } else {
-                let wet = u.weather[4].z * smoothstep(-0.3, 0.5, n.z);
+                let wet = u.weather[4].z * smoothstep(-0.3, 0.5, wn.z);
                 var glint = 0.0;
                 if (wet > 0.3) {
-                    glint = weather_ripples(pos).z * wet;
+                    glint = weather_ripples(wpos).z * wet;
                 }
-                let snow = weather_snow(pos, n);
+                let snow = weather_snow(wpos, wn);
                 cols.base = cols.base * (1.0 - 0.45 * wet) * (1.0 - snow) + u.weather[8].xyz * snow;
                 cols.spec *= (1.0 + 1.5 * wet) * (1.0 - 0.8 * snow);
                 let dull = 4.0 / max(u.sky.w, 1.0);
@@ -6799,7 +6979,17 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
             }
         }
         // Lit windows (night scenes; mirrors Shader::trace): not on water, plants or flocks.
-        if (WINDOWS && mirror < 0.0 && h.orbit.pc == 0.0 && (h.orbit.obj == 0u || u.night[18].y > 0.5)) {
+        var on_planet = false;
+        if (PLANET && h.orbit.obj > 0u) {
+            let ob = objs[h.orbit.obj - 1u];
+            on_planet = ob.frac.x == 12.0 && ob.misc.w < 1.5;
+            // On a planet: city lights on its night side (mirrors Shader::trace).
+            if (WINDOWS && on_planet && mirror < 0.0) {
+                let sun_up = dot(normalize(pos - u.planet[0].xyz), u.planet[4].xyz);
+                model_emis += planet_city_light(ob.prim, ob.prim2, ob.prim3, ob.julia, obj_local(h.orbit.obj - 1u, pos), planet_footprint(pos, ob.inv0.w), sun_up);
+            }
+        }
+        if (WINDOWS && !on_planet && mirror < 0.0 && h.orbit.pc == 0.0 && (h.orbit.obj == 0u || u.night[18].y > 0.5)) {
             model_emis += window_light(pos, n, h.eps);
         }
         // Thin film: interference colors on highlights and reflections (not on water).
@@ -6817,7 +7007,12 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
         let n_geo = n;
         // Lighting uses the bumped normal.
         n = n_bump;
-        let hemi = dot(n, u.amb_up.xyz) * 0.5 + 0.5;
+        // Around a planet the sky is above the local ground.
+        var amb_axis = u.amb_up.xyz;
+        if (PLANET && u.planet[0].w > 0.0) {
+            amb_axis = normalize(p - u.planet[0].xyz);
+        }
+        let hemi = dot(n, amb_axis) * 0.5 + 0.5;
         // The sky's environment from the direction of the normal (mirrors Shader::trace).
         var amb = mix(u.ground.xyz, u.sky.xyz, hemi) + env_irradiance(n);
         if (u.bg2.z > 0.5 && u.bg_rot[0].w > 0.5) {
@@ -7174,15 +7369,16 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
         if (h.hit) {
             wend = h.t - t_base;
         }
-        let ws = o + d * t_base;
+        let ws = weather_local(o + d * t_base);
+        let wd = weather_dir(d);
         for (var part = 0; part < 3; part++) {
             var wm: vec4<f32>;
             if (part == 0) {
-                wm = weather_haze(ws, d, wend);
+                wm = weather_haze(ws, wd, wend);
             } else if (part == 1) {
-                wm = weather_mist(ws, d, wend);
+                wm = weather_mist(ws, wd, wend);
             } else {
-                wm = weather_particles(ws, d, wend);
+                wm = weather_particles(ws, wd, wend);
             }
             c = c * wm.w + wm.xyz;
             tr.emission *= wm.w;

@@ -2,12 +2,14 @@
 
 //! Writes planet example scenes into a folder (`planet_demo dir`): the whole planet from space
 //! with its night side (`orbit.rmb`), its rim over the horizon from a low orbit (`limb.rmb`),
-//! the coast at sunset from a plane's height (`coast.rmb`), and the other presets from space
-//! (`ocean.rmb`, `desert.rmb`, `ice.rmb`, `alien.rmb`). The main fractal stays inside the
-//! planet, out of sight.
+//! the coast at sunset from a plane's height (`coast.rmb`), the other presets from space
+//! (`ocean.rmb`, `desert.rmb`, `ice.rmb`, `alien.rmb`), the clouds from space (`clouds.rmb`),
+//! the night side with city lights (`night.rmb`) and rain under the clouds (`rain.rmb`). The
+//! main fractal stays inside the planet, out of sight.
 use rmb_core::compose::{ObjectMaterial, Pattern, Primitive, SceneObject, Shape, Transform};
 use rmb_core::planet::PlanetPreset;
-use rmb_core::scene::{BackgroundMode, ColorStop, Light};
+use rmb_core::scene::{ColorStop, Light};
+use rmb_core::sky::SunPlacement;
 use rmb_core::{Scene, V3, v3};
 
 /// World radius of the planets.
@@ -35,20 +37,29 @@ fn sea() -> SceneObject {
     SceneObject { name: "Sea".into(), shape: Shape::Primitive(water), material: ObjectMaterial { gradient: color, own: true, ..Default::default() }, ..Default::default() }
 }
 
+/// A scene in space around the planet: the sky's sun from `sun_az` / `sun_el` (world).
 fn base(objects: Vec<SceneObject>, sun_az: f64, sun_el: f64) -> Scene {
     let mut s = Scene::default();
-    s.background.mode = BackgroundMode::Solid;
-    s.background.top = [0.0; 3];
-    s.background.horizon = [0.0; 3];
-    s.background.bottom = [0.0; 3];
-    s.lighting.lights = vec![Light { azimuth: sun_az, elevation: sun_el, camera_relative: false, intensity: 1.6, color: [1.0, 0.97, 0.92], ..Light::default() }];
-    s.lighting.ambient = 0.15;
+    s.lighting.lights = vec![Light { camera_relative: false, ..Light::default() }];
     s.material.specular = 0.1;
-    s.lighting.sky_color = [0.6, 0.75, 1.0];
-    s.lighting.ground_color = [0.3, 0.3, 0.3];
     s.objects = objects;
     s.march.max_distance = 40.0;
     s.march.max_steps = 1000;
+    rmb_core::planet::space_sky(&mut s);
+    s.sky.placement = SunPlacement::Manual;
+    s.sky.azimuth = sun_az;
+    s.sky.elevation = sun_el;
+    s.sky.sun_light_strength = 0.7;
+    s.lighting.ambient = 0.6;
+    rmb_core::sky::sync_sun(&mut s);
+    s
+}
+
+/// The clouds on.
+fn cloudy(mut s: Scene, preset: &str) -> Scene {
+    s.sky.clouds.enabled = true;
+    s.sky.clouds.apply_preset(preset);
+    rmb_core::sky::sync_sun(&mut s);
     s
 }
 
@@ -67,9 +78,9 @@ fn view(s: &mut Scene, up: V3, alt: f64, ahead: V3, pitch: f64, sun_az: f64, sun
     s.camera.look_at(s.camera.position + fwd * p.cos() - up * p.sin(), up);
     let (az, el) = (sun_az.to_radians(), sun_el.to_radians());
     let sun = (fwd * az.cos() + right * az.sin()) * el.cos() + up * el.sin();
-    let l = &mut s.lighting.lights[0];
-    l.azimuth = sun.y.atan2(sun.x).to_degrees();
-    l.elevation = sun.z.clamp(-1.0, 1.0).asin().to_degrees();
+    s.sky.azimuth = sun.y.atan2(sun.x).to_degrees();
+    s.sky.elevation = sun.z.clamp(-1.0, 1.0).asin().to_degrees();
+    rmb_core::sky::sync_sun(s);
 }
 
 fn main() {
@@ -96,6 +107,26 @@ fn main() {
     let mut s = base(vec![planet(PlanetPreset::Earthlike), sea()], 0.0, 0.0);
     view(&mut s, v3(-0.2, -0.55, 0.81), 0.012, v3(1.0, 0.0, 0.0), 4.0, -25.0, 4.0);
     save(&s, "coast.rmb");
+
+    // Clouds from space: weather systems, the sunset light on them at the night side's edge.
+    let mut s = cloudy(base(vec![planet(PlanetPreset::Earthlike), sea()], 140.0, 20.0), "Fair weather");
+    s.camera.position = v3(-11.0, -6.0, 3.0);
+    s.camera.look_at(V3::ZERO, v3(0.0, 0.0, 1.0));
+    save(&s, "clouds.rmb");
+
+    // The night side: city lights, the stars.
+    let mut s = base(vec![planet(PlanetPreset::Earthlike), sea()], 160.0, 10.0);
+    s.windows.enabled = true;
+    s.camera.position = v3(5.5, 4.0, 2.5);
+    s.camera.look_at(V3::ZERO, v3(0.0, 0.0, 1.0));
+    save(&s, "night.rmb");
+
+    // Rain under the clouds, seen from a low hill.
+    let mut s = cloudy(base(vec![planet(PlanetPreset::Earthlike), sea()], 0.0, 0.0), "Overcast");
+    s.sky.clouds.base = 3.0;
+    s.sky.weather.apply_preset("Downpour");
+    view(&mut s, v3(-0.2, -0.55, 0.81), 0.0004, v3(1.0, 0.0, 0.0), 2.0, 40.0, 25.0);
+    save(&s, "rain.rmb");
 
     for (preset, name) in [(PlanetPreset::Ocean, "ocean.rmb"), (PlanetPreset::Desert, "desert.rmb"), (PlanetPreset::Ice, "ice.rmb"), (PlanetPreset::Alien, "alien.rmb")] {
         let mut objects = vec![planet(preset)];

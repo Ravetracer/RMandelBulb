@@ -18,6 +18,16 @@ and the release workflow uses it as the release notes.
   relief keeps only the detail a pixel can show, so a planet seen whole renders fast and
   grows finer as the camera comes closer. Presets: Earthlike, Ocean world, Desert, Ice world,
   Alien.
+- Around a planet the sky is space: the sun, stars, the moon and the Milky Way; the stars fade
+  under the day sky. The sky's sun lights the planet, and the ambient light comes from its
+  day sky, dark on the night side.
+- Clouds form a shell around a planet, gathered into weather systems over the equator and the
+  middle latitudes, golden and red along the night side's edge; from space they blend into
+  their mean where a cloud is smaller than a pixel. Their sizes are kilometres of the planet,
+  so the presets keep their look.
+- Rain, snow, hail, mist, wet ground and snow cover fall on the planet's curved ground below
+  the clouds. City lights (Window lights) glow on the planet's night side, clustered on the
+  low land near the coasts.
 
 ## [1.15.0] - 2026-12-04
 

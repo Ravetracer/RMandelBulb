@@ -666,12 +666,21 @@ impl<'a> Shader<'a> {
         let used = |k: usize| k == 0 || prog.objects.iter().any(|o| o.material == k);
         let glows = |m: &Mat| m.lut_emis.iter().any(|e| *e > 0.0) || m.bands.iter().any(|b| b.emission > 0.0) || m.layers.iter().any(|l| l.layer.target == crate::texture::Target::Emission);
         let emissive = materials.iter().enumerate().any(|(k, m)| used(k) && glows(m));
-        let sky = crate::sky::SkyFrame::new(&scene.sky);
-        let clouds = crate::clouds::CloudFrame::for_scene(scene, &sky);
+        let sky = crate::sky::SkyFrame::for_scene(scene);
+        let frame = Frame::new(scene, width, height);
+        // Around a planet the clouds' detail follows the pixel size; its air lights them.
+        let clouds = crate::clouds::CloudFrame::for_scene(scene, &sky).map(|mut cf| {
+            if cf.shell() {
+                cf.camera = scene.camera.position;
+                cf.lod = frame.pixel_angle;
+                cf.planet = frame.planet;
+            }
+            cf
+        });
         Shader {
             scene,
             prog,
-            frame: Frame::new(scene, width, height),
+            frame,
             materials,
             bg_image: super::background_image(scene),
             sky,
@@ -851,9 +860,11 @@ impl<'a> Shader<'a> {
     fn weather_surface(&self, p: V3, n: V3, n_bump: V3, base: [f64; 3], spec_col: [f64; 3], spec_rough: f64, emis: f64, water: bool) -> ([f64; 3], [f64; 3], f64, f64, V3) {
         use crate::weather as w;
         let Some(wf) = &self.weather else { return (base, spec_col, spec_rough, emis, n_bump) };
+        // Around a planet: in the frame of the ground under the camera.
+        let (p, n) = (wf.to_local(p), wf.dir_local(n));
         if water {
             let (gx, gy, _) = w::ripples(wf, p);
-            let nb = (n_bump - v3(gx, gy, 0.0) * w::RIPPLE_TILT).normalize();
+            let nb = (n_bump - wf.dir_world(v3(gx, gy, 0.0)) * w::RIPPLE_TILT).normalize();
             return (base, spec_col, spec_rough, emis, nb);
         }
         let wet = w::wet(wf, n);
@@ -2359,9 +2370,20 @@ impl<'a> Shader<'a> {
                 let shininess = if mirror.is_some() { sc.lighting.shininess.max(WATER_SHININESS) } else { sc.lighting.shininess };
                 // Weather: wet and snow-covered surfaces, rain rings on the water.
                 let (base, spec_col, spec_rough, emis, n_bump) = self.weather_surface(h.pos, n, n_bump, base, spec_col, spec_rough, emis, mirror.is_some());
-                // Lit windows (night scenes): not on water, plants or flocks.
-                let model_emis = match &self.windows {
-                    Some(wf) if mirror.is_none() && h.orbit.plant == 0.0 && (main || wf.objects) => {
+                // Lit windows (night scenes): not on water, plants or flocks; city lights on a
+                // planet.
+                let planet_hit = self.prog.planet.filter(|i| h.orbit.object == *i as u32 + 1).map(|i| &self.prog.objects[i]);
+                let model_emis = match (&self.windows, planet_hit, fr.planet.as_ref()) {
+                    // On a planet: city lights on its night side.
+                    (Some(wf), Some(ob), Some(pf)) if mirror.is_none() => match &ob.shape {
+                        crate::fractal::ObjectShape::Primitive(_, a) => {
+                            let up = (h.pos - pf.center).normalize().dot(pf.sun_dir);
+                            let w = crate::planet::city_light(a, ob.local(h.pos), self.prog.planet_footprint(h.pos, ob.scale), wf, up);
+                            [0, 1, 2].map(|k| model_emis[k] + w[k])
+                        }
+                        _ => model_emis,
+                    },
+                    (Some(wf), None, _) if mirror.is_none() && h.orbit.plant == 0.0 && (main || wf.objects) => {
                         let w = crate::night::window_light(wf, h.pos, n, h.eps);
                         [0, 1, 2].map(|k| model_emis[k] + w[k])
                     }
@@ -2383,7 +2405,9 @@ impl<'a> Shader<'a> {
                 let n_geo = n;
                 let n = n_bump;
                 let l = &sc.lighting;
-                let hemi = n.dot(fr.ambient_up) * 0.5 + 0.5;
+                // Around a planet the sky is above the local ground.
+                let amb_axis = fr.planet.as_ref().map_or(fr.ambient_up, |pf| (p - pf.center).normalize());
+                let hemi = n.dot(amb_axis) * 0.5 + 0.5;
                 let amb = match self.background_ambient(n).filter(|_| l.ambient_from_background) {
                     // The image light blends into the fog color by the fog at infinity
                     // (PaintThread: bUseSmallBGpicForAmb).
@@ -2632,7 +2656,8 @@ impl<'a> Shader<'a> {
         // Weather in front of what the ray saw: the precipitation's haze beyond the reach, the
         // mist, the particles (no random numbers; march.wgsl the same).
         if let Some(wf) = self.weather.as_ref().filter(|_| open_air) {
-            let (start, end) = (o + d * t_base, hit.as_ref().map_or(f64::MAX, |h| h.t - t_base));
+            let (start, end) = (wf.to_local(o + d * t_base), hit.as_ref().map_or(f64::MAX, |h| h.t - t_base));
+            let d = wf.dir_local(d);
             for (keep, add) in [crate::weather::haze(wf, start, d, end), crate::weather::mist(wf, start, d, end), crate::weather::particles(wf, start, d, end, fr.pixel_angle)] {
                 for k in 0..3 {
                     c[k] = c[k] * keep + add[k];

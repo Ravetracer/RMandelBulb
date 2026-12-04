@@ -235,6 +235,40 @@ pub struct WeatherFrame {
     pub time: f64,
     /// Added to positions to get world positions (deep zoom).
     pub origin: V3,
+    /// Around a planet: the weather works in the frame of the ground under the camera (rows
+    /// east, north, up; z = height over the mean ground), anchored near the camera (positions
+    /// near it stay exact in f32; the anchor snaps to a grid of 2 km so the weather stays in
+    /// place while the camera moves) at the height over the mean ground of the last value.
+    pub local: Option<([V3; 3], V3, f64)>,
+}
+
+impl WeatherFrame {
+    /// A world point in the weather's frame (around a planet: over the ground under the camera).
+    pub fn to_local(&self, p: V3) -> V3 {
+        match &self.local {
+            Some((b, cam, alt)) => {
+                let q = p - *cam;
+                v3(q.dot(b[0]), q.dot(b[1]), q.dot(b[2]) + alt)
+            }
+            None => p,
+        }
+    }
+
+    /// A world direction in the weather's frame.
+    pub fn dir_local(&self, d: V3) -> V3 {
+        match &self.local {
+            Some((b, _, _)) => v3(d.dot(b[0]), d.dot(b[1]), d.dot(b[2])),
+            None => d,
+        }
+    }
+
+    /// A direction of the weather's frame in the world.
+    pub fn dir_world(&self, v: V3) -> V3 {
+        match &self.local {
+            Some((b, _, _)) => b[0] * v.x + b[1] * v.y + b[2] * v.z,
+            None => v,
+        }
+    }
 }
 
 /// The light level the weather is lit by: the ambient light from above (the sky's
@@ -259,6 +293,9 @@ pub fn light_level(scene: &crate::Scene, lights: &[crate::render::FrameLight]) -
     out
 }
 
+/// Grid of the weather's anchor around a planet (metres).
+const ANCHOR_GRID: f64 = 2_000.0;
+
 /// How far the rain rings tilt the water's normal.
 pub const RIPPLE_TILT: f64 = 0.5;
 
@@ -270,14 +307,45 @@ impl WeatherFrame {
         if scene.background.mode != crate::scene::BackgroundMode::Sky || !w.active() {
             return None;
         }
+        // Around a planet the lengths are metres (`planet::PLANET_METRE`) and the mist's base
+        // is measured from the sea level.
+        let (m, sea) = match crate::planet::scene_planet(scene) {
+            Some((o, p)) => {
+                let size = o.transform.size();
+                let scale = size.x.min(size.y).min(size.z);
+                (crate::planet::radius(&p.params()) * scale * crate::planet::PLANET_METRE, p.params()[7] * scale)
+            }
+            None => (1.0, 0.0),
+        };
         let kind = w.precipitation;
         let falling = kind != Precipitation::None && w.intensity > 0.0;
-        let radius = w.size.max(1e-5);
+        let radius = (w.size * m).max(1e-5 * m);
         let cell = radius * kind_cell(kind);
         let a = w.wind_direction.to_radians();
         let fall = v3(a.cos() * w.wind, a.sin() * w.wind, -1.0).normalize();
         let c = w.color.map(|v| v as f64);
-        let haze_top = if scene.sky.clouds.enabled { scene.sky.clouds.base } else { 20.0 };
+        // Around a planet: in the frame of the ground under the camera, and only below the
+        // clouds (or the lower quarter of the air): from higher up the weather is too small to
+        // see.
+        let mut local = None;
+        let mut haze_top = if scene.sky.clouds.enabled { scene.sky.clouds.base } else { 20.0 };
+        if let Some((o, p)) = crate::planet::scene_planet(scene) {
+            let crate::compose::Primitive::Planet { atmosphere: air, .. } = p else { return None };
+            let size = o.transform.size();
+            let ground = crate::planet::radius(&p.params()) * size.x.min(size.y).min(size.z);
+            haze_top = if scene.sky.clouds.enabled { scene.sky.clouds.base * crate::planet::planet_km(ground) } else { air.thickness.max(0.0) * ground * 0.25 };
+            let q = scene.camera.position - o.transform.position;
+            if q.length() - ground > haze_top || q.length() <= 0.0 {
+                return None;
+            }
+            let g = ANCHOR_GRID * m;
+            let a = v3((q.x / g).round(), (q.y / g).round(), (q.z / g).round()) * g;
+            let a = if a.length() > 0.0 { a } else { q };
+            let up = a.normalize();
+            let axis = if up.z.abs() < 0.9 { v3(0.0, 0.0, 1.0) } else { v3(1.0, 0.0, 0.0) };
+            let east = axis.cross(up).normalize();
+            local = Some(([east, up.cross(east), up], o.transform.position + a, a.length() - ground));
+        }
         let mist_c = w.mist_color.map(|v| v as f64);
         Some(WeatherFrame {
             kind: if falling { kind } else { Precipitation::None },
@@ -286,17 +354,17 @@ impl WeatherFrame {
             cell,
             fall,
             // A rain drop moves this far while the shutter is open (1/50 s), but stays in its cell.
-            streak: if kind == Precipitation::Rain { (w.speed * 0.02).min(cell * 0.6) } else { 0.0 },
-            offset: fall * (w.speed * w.time),
-            reach: w.reach.max(0.0),
+            streak: if kind == Precipitation::Rain { (w.speed * m * 0.02).min(cell * 0.6) } else { 0.0 },
+            offset: fall * (w.speed * m * w.time),
+            reach: w.reach.max(0.0) * m,
             light: [0, 1, 2].map(|k| c[k] * light[k]),
             opacity: kind_opacity(kind),
             haze: if falling { HAZE * w.intensity.clamp(0.0, 1.0) * if kind == Precipitation::Snow { 2.0 } else { 1.0 } } else { 0.0 },
             haze_top,
             haze_light: [0, 1, 2].map(|k| c[k] * light[k] * 0.8),
             mist: w.mist.max(0.0),
-            mist_base: w.mist_base,
-            mist_height: w.mist_height.max(1e-3),
+            mist_base: w.mist_base * m + sea,
+            mist_height: w.mist_height.max(1e-3) * m,
             mist_light: [0, 1, 2].map(|k| mist_c[k] * light[k]),
             wetness: w.wetness.clamp(0.0, 1.0),
             snow_cover: w.snow_cover.clamp(0.0, 1.0),
@@ -307,6 +375,7 @@ impl WeatherFrame {
             ripple_cell: radius * RIPPLE_CELL,
             time: w.time,
             origin: V3::from_array(w.origin),
+            local,
         })
     }
 }

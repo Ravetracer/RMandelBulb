@@ -12,7 +12,8 @@ use rmb_core::sky::{Sky, SunPlacement};
 use crate::{theme, widgets};
 
 /// The moon, the Milky Way and the aurora (sky editor, after the sun and stars).
-pub fn sky(ui: &mut Ui, sky: &mut Sky) {
+/// `planet`: the sky is space around a planet (no aurora, no air around the moon).
+pub fn sky(ui: &mut Ui, sky: &mut Sky, planet: bool) {
     sub(ui, "Night sky");
     let d = Moon::default();
     let by_time = sky.placement == SunPlacement::TimeOfDay;
@@ -32,7 +33,9 @@ pub fn sky(ui: &mut Ui, sky: &mut Sky) {
             widgets::slider_log(ui, "Moon brightness", "Brightness of the disk, the moonlit air and the moonlight", &mut m.brightness, 0.0..=10.0, d.brightness);
             widgets::color(ui, "Moon color", "Color of the moon and its light", &mut m.color);
             widgets::slider(ui, "Moon detail", "How strongly the dark patches show", &mut m.detail, 0.0..=1.0, d.detail);
-            widgets::slider_log(ui, "Halo", "Glow of moonlight in the air around the disk", &mut m.glow, 0.0..=5.0, d.glow);
+            if !planet {
+                widgets::slider_log(ui, "Halo", "Glow of moonlight in the air around the disk", &mut m.glow, 0.0..=5.0, d.glow);
+            }
             widgets::checkbox(ui, "Moonlight", "At night the moon lights the scene: light 1 follows the moon once its light is stronger than the sun's (with \"Sun lights the scene\")", &mut m.light);
             if m.light {
                 widgets::slider_log(ui, "Moonlight strength", "Intensity of the moonlight relative to the moon's brightness", &mut m.light_strength, 0.0..=10.0, d.light_strength);
@@ -53,6 +56,9 @@ pub fn sky(ui: &mut Ui, sky: &mut Sky) {
             widgets::color(ui, "Band color", "Tint of the band (its core is warmer)", &mut w.color);
         }
     });
+    if planet {
+        return;
+    }
     let d = Aurora::default();
     let a = &mut sky.aurora;
     widgets::grid(ui, "sky-aurora", |ui| {
@@ -84,6 +90,7 @@ pub fn windows(ui: &mut Ui, scene: &mut Scene) {
     let d = WindowLights::default();
     let mut size_to_view = false;
     let sky = scene.background.mode == rmb_core::scene::BackgroundMode::Sky;
+    let planet = rmb_core::planet::scene_planet(scene).is_some();
     let w = &mut scene.windows;
     widgets::grid(ui, "windows", |ui| {
         widgets::checkbox(ui, "Window lights", "Lit windows on the steep faces of the surfaces, in a grid of floors and rooms: a fractal city at night. Not on water, plants or flocks", &mut w.enabled);
@@ -103,7 +110,7 @@ pub fn windows(ui: &mut Ui, scene: &mut Scene) {
         widgets::slider_log(ui, "Switching", "How often a window switches on or off, per minute (in animations; 0 = never)", &mut w.switching, 0.0..=60.0, d.switching);
         widgets::slider_u32(ui, "Seed", "Another number lights other windows", &mut w.seed, 0..=999, d.seed);
         widgets::slider(ui, "Time", "Seconds since the flickering and switching started: where they are in a still image (animations advance it)", &mut w.time, 0.0..=600.0, d.time);
-        widgets::checkbox(ui, "At dusk", "With the sky: the windows light up one by one as the sun goes down (from 4° above to 8° below the horizon); off: always lit", &mut w.dusk);
+        widgets::checkbox(ui, "At dusk", "With the sky: the windows light up one by one as the sun goes down (from 4° above to 8° below the horizon); on a planet the city lights come on where the sun sets there. Off: always lit", &mut w.dusk);
         widgets::checkbox(ui, "On objects", "Also on the other objects (landscapes, shapes, models), not only the main fractal", &mut w.objects);
     });
     if !scene.windows.enabled {
@@ -116,7 +123,10 @@ pub fn windows(ui: &mut Ui, scene: &mut Scene) {
         let t = rmb_core::render::cpu::pick_center(scene).map(|(t, _)| t).unwrap_or_else(|| rmb_core::render::cpu::distance_at_camera(scene).max(1e-6));
         scene.windows.size = t / 30.0;
     }
-    if scene.windows.dusk && sky && rmb_core::night::WindowFrame::for_scene(scene).is_none() {
+    if planet {
+        ui.label(RichText::new("On the planet: city lights on the low land near the coasts (Lit, Brightness, Variation, Warm, the colors, Seed and At dusk apply).").size(theme::fs(11.0)).color(theme::TEXT_MUTED));
+    }
+    if scene.windows.dusk && sky && !planet && rmb_core::night::WindowFrame::for_scene(scene).is_none() {
         ui.label(RichText::new("The sun is up: the windows light up at dusk.").size(theme::fs(11.0)).color(theme::TEXT_MUTED));
     }
 }

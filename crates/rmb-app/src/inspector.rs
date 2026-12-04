@@ -1121,7 +1121,8 @@ fn effects(ui: &mut Ui, scene: &mut Scene) {
             ],
         );
         if b.mode == BackgroundMode::Sky {
-            crate::sky_editor::show(ui, &mut scene.sky);
+            let planet = rmb_core::planet::scene_planet(scene).is_some();
+            crate::sky_editor::show(ui, &mut scene.sky, planet);
             // The sky starts lighting the scene: the ambient amount starts at its brightness.
             if scene.sky.sun_light && !drove {
                 scene.lighting.ambient = 1.0;

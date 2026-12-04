@@ -36,7 +36,7 @@ fn turn(m: &[[f64; 3]; 3], p: V3) -> V3 {
 
 /// 3D value noise -1..1 with its gradient (quintic fade; corner values from `hash3`, the
 /// seed's salt added to z).
-fn noise3_d(p: V3, salt: i32) -> (f64, V3) {
+pub(crate) fn noise3_d(p: V3, salt: i32) -> (f64, V3) {
     let (ix, iy, iz) = (p.x.floor(), p.y.floor(), p.z.floor());
     let (fx, fy, fz) = (p.x - ix, p.y - iy, p.z - iz);
     let fade = |t: f64| t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
@@ -229,6 +229,81 @@ pub fn planet_color(a: &[f64; 16], q: V3, size: f64, detail: f64) -> f64 {
     planet_zone(a, q, planet_height(a, u, detail), size, detail).1
 }
 
+/// Size of a city light's cell (share of the radius).
+const CITY_CELL: f64 = 2.0e-5;
+/// Radius of a city light (share of its cell) and its brightness at the window lights'
+/// brightness 1.
+const CITY_DOT: f64 = 0.18;
+const CITY_BRIGHT: f64 = 8.0;
+
+/// City lights on a planet (Effects › Window lights; march.wgsl `planet_city_light`): clusters
+/// on the low land near the sea, single lights up close, their mean glow from far away (`fp`:
+/// the ground one pixel covers, local units). `sun_up`: the sun's height over the local
+/// horizon (cosine); with dusk the lights come on as the sun sets there.
+pub fn city_light(a: &[f64; 16], q: V3, fp: f64, wf: &crate::night::WindowFrame, sun_up: f64) -> [f64; 3] {
+    let st = |e0: f64, e1: f64, x: f64| {
+        let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    let on = if wf.planet_dusk { st(0.07, -0.14, sun_up) } else { 1.0 };
+    if on <= 0.0 {
+        return [0.0; 3];
+    }
+    let rg = radius(a);
+    let u = q.normalize();
+    let h0 = planet_height(a, u, planet_detail(a, fp));
+    let sea = a[7];
+    let span = (polar_line(a, u.z, 0.5) - sea).max(1e-6);
+    let low = st(sea, sea + 0.05 * span, h0) * st(sea + 0.6 * span, sea + 0.25 * span, h0);
+    if low <= 0.0 {
+        return [0.0; 3];
+    }
+    // Clusters: regions, cities, quarters. From afar the finer ones fade out and widen the
+    // threshold instead (the mean of the edge over what they would add); more near the coast.
+    let fr = fp / rg;
+    let salt = 601 + wf.seed.wrapping_mul(7);
+    let (mut c, mut spread) = (0.0, 0.0);
+    for (k, (f, amp)) in [(40.0, 0.5), (200.0, 0.3), (1000.0, 0.2)].into_iter().enumerate() {
+        let vis = 1.0 - st(0.25 / f, 0.5 / f, fr);
+        if vis > 0.0 {
+            c += amp * vis * noise3_d(u * f, salt.wrapping_add(k as i32)).0;
+        }
+        spread += amp * (1.0 - vis) * 0.6;
+    }
+    let coast = (-(h0 - sea) / (0.15 * span)).exp();
+    let mask = st(0.2 - spread, 0.55 + spread, c) * low * (0.35 + 0.65 * coast);
+    if mask <= 0.0 {
+        return [0.0; 3];
+    }
+    let share = wf.share * mask;
+    let mean_col = [0, 1, 2].map(|k| wf.warm * wf.warm_color[k] + (1.0 - wf.warm) * wf.cold_color[k]);
+    let b0 = wf.brightness * CITY_BRIGHT;
+    // The mean of the dots (∫ (1 - d/r)² over the disk = π r² / 6 per cell).
+    let mean = share * b0 * std::f64::consts::PI * CITY_DOT * CITY_DOT / 6.0;
+    let cell = rg * CITY_CELL;
+    let fw = fp / cell;
+    let far = st(0.15, 0.5, fw);
+    let mut near = [0.0; 3];
+    if far < 1.0 {
+        let p = q * (1.0 / cell);
+        let (ix, iy, iz) = (p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
+        let h = |m: i32| crate::render::hash3(ix.wrapping_add(m.wrapping_mul(7919)), iy.wrapping_add(wf.seed.wrapping_mul(31)), iz) as f64;
+        if h(0) < share {
+            let c = v3(ix as f64 + 0.2 + 0.6 * h(1), iy as f64 + 0.2 + 0.6 * h(2), iz as f64 + 0.2 + 0.6 * h(3));
+            // Along the ground only.
+            let e = p - c;
+            let dist = (e - u * e.dot(u)).length();
+            let r = CITY_DOT.max(fw);
+            if dist < r {
+                let b = b0 * (1.0 - dist / r).powi(2) * (CITY_DOT / r).powi(2) * (1.0 - wf.variation * h(4));
+                let col = if h(5) < wf.warm { wf.warm_color } else { wf.cold_color };
+                near = col.map(|c| c * b);
+            }
+        }
+    }
+    [0, 1, 2].map(|k| (near[k] * (1.0 - far) + mean_col[k] * mean * far) * on)
+}
+
 /// The air of a planet: light of the sun scattered by the gas (blue sky, red sunsets) and by
 /// haze, a bright rim seen from space and the blue fading of far ground.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -276,7 +351,7 @@ const SUN_STEPS: usize = 6;
 
 /// The planet as the renderers use it (world units): its ground sphere, its air and the sun
 /// that lights it (the first directional light), and the level of detail.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlanetFrame {
     pub center: V3,
     /// Radius of the mean ground and of the air's top (= ground: no air).
@@ -297,12 +372,46 @@ pub struct PlanetFrame {
     pub steps: u32,
 }
 
+/// The scene's planet (the first enabled one): its object and primitive.
+pub fn scene_planet(scene: &crate::scene::Scene) -> Option<(&crate::compose::SceneObject, &Primitive)> {
+    scene.objects.iter().find_map(|o| match &o.shape {
+        crate::compose::Shape::Primitive(p @ Primitive::Planet { .. }) if o.enabled => Some((o, p)),
+        _ => None,
+    })
+}
+
+/// How much of the stars shows around a planet (`SkyFrame::for_scene`): all of them in space
+/// and at night, fewer under the day sky (by the air above the camera). None without a planet.
+pub fn star_visibility(scene: &crate::scene::Scene) -> Option<f64> {
+    let (o, p) = scene_planet(scene)?;
+    let Primitive::Planet { atmosphere: air, .. } = p else { return None };
+    if !air.enabled || air.density <= 0.0 || air.thickness <= 0.0 {
+        return Some(1.0);
+    }
+    let size = o.transform.size();
+    let ground = radius(&p.params()) * size.x.min(size.y).min(size.z);
+    let q = scene.camera.position - o.transform.position;
+    let above = ((q.length() - ground) / (air.thickness.clamp(0.001, 1.0) * ground)).max(0.0);
+    let up = if q.length() > 0.0 { q.normalize() } else { v3(0.0, 0.0, 1.0) };
+    let t = ((up.dot(scene.sky.sun_dir()) + 0.1) / 0.15).clamp(0.0, 1.0);
+    let day = t * t * (3.0 - 2.0 * t);
+    Some(1.0 - day * (-above / GAS_SCALE).exp() * air.density.min(1.0))
+}
+
 impl PlanetFrame {
     /// The first planet of the scene (None: none, or hidden) lit by the first directional
     /// light of `lights`.
     pub fn for_scene(scene: &crate::scene::Scene, lights: &[crate::render::FrameLight]) -> Option<PlanetFrame> {
-        let o = scene.objects.iter().find(|o| o.enabled && matches!(o.shape, crate::compose::Shape::Primitive(Primitive::Planet { .. })))?;
-        let crate::compose::Shape::Primitive(p @ Primitive::Planet { atmosphere, .. }) = &o.shape else { return None };
+        let sun = lights.iter().position(|l| l.point.is_none());
+        let (sun_dir, light) = sun.map_or((v3(0.0, 0.0, 1.0), [0.0; 3]), |i| (lights[i].dir.normalize(), lights[i].color));
+        PlanetFrame::with_sun(scene, sun, sun_dir, light)
+    }
+
+    /// The first planet of the scene lit by a sun in the direction `sun_dir` with the light
+    /// `light` (`sun`: its index in the frame's lights, if it is one).
+    pub fn with_sun(scene: &crate::scene::Scene, sun: Option<usize>, sun_dir: V3, light: [f64; 3]) -> Option<PlanetFrame> {
+        let (o, p) = scene_planet(scene)?;
+        let Primitive::Planet { atmosphere, .. } = p else { return None };
         let a = p.params();
         let size = o.transform.size();
         let scale = size.x.min(size.y).min(size.z);
@@ -310,8 +419,6 @@ impl PlanetFrame {
         let air = atmosphere.enabled && atmosphere.thickness > 0.0 && atmosphere.density > 0.0;
         let thick = if air { atmosphere.thickness.clamp(0.001, 1.0) * ground } else { 0.0 };
         let (gas_h, haze_h) = ((thick * GAS_SCALE).max(1e-12), (thick * HAZE_SCALE).max(1e-12));
-        let sun = lights.iter().position(|l| l.point.is_none());
-        let (sun_dir, light) = sun.map_or((v3(0.0, 0.0, 1.0), [0.0; 3]), |i| (lights[i].dir.normalize(), lights[i].color));
         let k = std::f64::consts::PI * atmosphere.brightness.max(0.0);
         Some(PlanetFrame {
             center: o.transform.position,
@@ -395,6 +502,27 @@ impl PlanetFrame {
         self.night + (1.0 - self.night) * t * t * (3.0 - 2.0 * t)
     }
 
+    /// The day sky's average light over the ground under the sun (cosine-weighted, 24
+    /// directions): the ambient light's sky color around a planet (`sky::sync_sun`).
+    pub fn noon_sky(&self) -> [f64; 3] {
+        const N: usize = 24;
+        let up = self.sun_dir;
+        let (t1, t2) = tangents(up);
+        let o = self.center + up * (self.ground * (1.0 + 1e-4));
+        let mut sum = [0.0; 3];
+        for i in 0..N {
+            let z = ((i as f64 + 0.5) / N as f64).sqrt();
+            let a = i as f64 * 2.399_963_229_728_653;
+            let r = (1.0 - z * z).sqrt();
+            let d = (t1 * (r * a.cos()) + t2 * (r * a.sin()) + up * z).normalize();
+            let (add, _) = self.air(o, d, f64::MAX, 0.5);
+            for k in 0..3 {
+                sum[k] += add[k] / N as f64;
+            }
+        }
+        sum
+    }
+
     /// The air along the ray from `o` (world) in the unit direction `d` up to `end`: the light
     /// it scatters toward `o` and the share of the light behind that passes. `jitter` (0..1)
     /// offsets the steps.
@@ -440,6 +568,37 @@ impl PlanetFrame {
         }
         (std::array::from_fn(|k| light[k] * self.sun_light[k]), self.extinction(gas, haze))
     }
+}
+
+/// World radius of the mean ground of the scene's planet.
+pub fn ground_radius(scene: &crate::scene::Scene) -> Option<f64> {
+    let (o, p) = scene_planet(scene)?;
+    let size = o.transform.size();
+    Some(radius(&p.params()) * size.x.min(size.y).min(size.z))
+}
+
+/// One metre on a planet (share of the radius: a world of 500 km, like the relief's
+/// heights). Around a planet the weather's lengths are metres (its mist's base measured from
+/// the sea level) and the clouds' kilometres.
+pub const PLANET_METRE: f64 = 2.0e-6;
+
+/// One kilometre in world units on a planet whose mean ground has the world radius `ground`.
+pub fn planet_km(ground: f64) -> f64 {
+    ground * PLANET_METRE * 1000.0
+}
+
+/// Sets the scene up for its planet: the sky becomes space (stars, the sun lights the scene and
+/// the ambient light comes from the planet's day sky).
+pub fn space_sky(scene: &mut crate::scene::Scene) {
+    if scene_planet(scene).is_none() {
+        return;
+    }
+    scene.background.mode = crate::scene::BackgroundMode::Sky;
+    let sky = &mut scene.sky;
+    sky.sun_light = true;
+    sky.environment = false;
+    sky.stars = sky.stars.max(0.5);
+    scene.lighting.ambient = 1.0;
 }
 
 /// A dither per ray direction for the air's steps (antialiasing samples get others; march.wgsl
@@ -655,7 +814,7 @@ mod tests {
         let (sky, _) = f.air(ground, v3(1.0, 0.0, 1.0).normalize(), f64::MAX, 0.5);
         assert!(sky[2] > sky[1] && sky[1] > sky[0], "{sky:?}");
         // The sun at the horizon, seen through the air: red passes best.
-        let mut f2 = f.clone();
+        let mut f2 = f;
         f2.sun_dir = v3(1.0, 0.0, 0.0);
         let t = f2.sun_transmittance(ground);
         assert!(t[0] > t[1] && t[1] > t[2], "{t:?}");
@@ -678,5 +837,131 @@ mod tests {
         // A ray missing the air entirely.
         let away = v3(-1.0, 0.0, 0.0);
         assert_eq!(f.air(cam, away, f64::MAX, 0.5), ([0.0; 3], [1.0; 3]));
+    }
+
+    /// A scene around an Earthlike planet of world radius 3 at the origin, set up for space.
+    fn space_scene() -> crate::scene::Scene {
+        let preset = PlanetPreset::Earthlike;
+        let mut scene = crate::scene::Scene {
+            objects: vec![crate::compose::SceneObject {
+                shape: crate::compose::Shape::Primitive(preset.primitive()),
+                transform: crate::compose::Transform { scale: 3.0, ..Default::default() },
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        space_sky(&mut scene);
+        scene.sky.placement = crate::sky::SunPlacement::Manual;
+        (scene.sky.azimuth, scene.sky.elevation) = (0.0, 30.0);
+        scene.camera.position = v3(-11.0, 0.0, 0.0);
+        scene
+    }
+
+    #[test]
+    fn around_a_planet_the_sky_is_space() {
+        let mut scene = space_scene();
+        let f = crate::sky::SkyFrame::for_scene(&scene);
+        assert!(f.space);
+        // No flat air and no ground below the horizon: only the sources remain.
+        assert_eq!(crate::sky::air(&f, v3(0.3, 0.2, 0.5).normalize()), [0.0; 3]);
+        assert_eq!(crate::sky::air(&f, v3(0.3, 0.2, -0.5).normalize()), [0.0; 3]);
+        // All stars from space; few under the day sky on the ground under the sun.
+        assert_eq!(star_visibility(&scene), Some(1.0));
+        let sun = scene.sky.sun_dir();
+        scene.camera.position = sun * 3.0 * (1.0 + 1e-4);
+        assert!(star_visibility(&scene).unwrap() < 0.2);
+        // The sun lights the scene unreddened, the ambient light is the planet's blue day sky.
+        assert!(crate::sky::sync_sun(&mut scene));
+        let l = &scene.lighting;
+        assert!(l.lights[0].intensity > 2.0);
+        assert!(l.sky_color[2] > l.sky_color[0] && l.sky_color[0] > 0.0);
+    }
+
+    #[test]
+    fn city_lights_lie_on_low_land_and_shine_at_night() {
+        let a = PlanetPreset::Earthlike.primitive().params();
+        let wf = crate::night::WindowFrame::for_scene(&crate::scene::Scene {
+            windows: crate::night::WindowLights { enabled: true, ..Default::default() },
+            objects: space_scene().objects,
+            ..Default::default()
+        })
+        .expect("window lights");
+        assert!(wf.planet_dusk);
+        let (mut lit, mut sea_lit, mut day_lit) = (0, 0, 0);
+        for i in 0..4000 {
+            let u = random_dir(i, 9);
+            let h0 = planet_height(&a, u, 16.0);
+            // From afar (a pixel of 0.002 radii): their mean glow.
+            let w = city_light(&a, u * (1.0 + h0), 0.002, &wf, -0.5);
+            if w.iter().any(|v| *v > 0.0) {
+                lit += 1;
+                if h0 < a[7] {
+                    sea_lit += 1;
+                }
+            }
+            if city_light(&a, u * (1.0 + h0), 0.002, &wf, 0.5).iter().any(|v| *v > 0.0) {
+                day_lit += 1;
+            }
+        }
+        assert!(lit > 100, "{lit} lit");
+        assert_eq!(sea_lit, 0);
+        assert_eq!(day_lit, 0);
+    }
+
+    #[test]
+    fn the_clouds_wrap_the_planet_as_a_shell() {
+        let mut scene = space_scene();
+        scene.sky.clouds.enabled = true;
+        scene.sky.clouds.coverage = 0.8;
+        let f = crate::sky::SkyFrame::for_scene(&scene);
+        let cf = crate::clouds::CloudFrame::for_scene(&scene, &f).expect("clouds");
+        assert!(cf.shell());
+        let km = planet_km(3.0);
+        assert!((cf.base - scene.sky.clouds.base * km).abs() < 1e-12);
+        let (mut inside, mut found) = (0, 0);
+        for i in 0..400 {
+            let u = random_dir(i, 4);
+            // Never below the base or above the top.
+            for h in [cf.base * 0.9, cf.top * 1.05] {
+                assert_eq!(crate::clouds::density(&cf, u * (3.0 + h), true, 0.0), 0.0);
+            }
+            let mid = u * (3.0 + 0.5 * (cf.base + cf.top));
+            if crate::clouds::density(&cf, mid, true, 0.0) > 0.0 {
+                inside += 1;
+            }
+            // From far outside, toward the middle of the shell, the march finds them.
+            let o = u * 12.0;
+            let (keep, _) = crate::clouds::march(&cf, o, (mid - o).normalize(), f64::MAX, 0.5, [0.0; 3], &[]);
+            if keep < 1.0 {
+                found += 1;
+            }
+        }
+        assert!(inside > 50 && found > 50, "{inside} inside, {found} found");
+        // From afar the shapes blend into their mean: no noise left between close points.
+        let p = random_dir(1, 4) * (3.0 + 0.4 * cf.base + 0.6 * cf.top);
+        let e = random_dir(2, 5).cross(p).normalize() * (cf.size * 0.05);
+        let (a, b) = (crate::clouds::density(&cf, p, true, 5.0), crate::clouds::density(&cf, p + e, true, 5.0));
+        assert!((a - b).abs() < 0.05, "{a} {b}");
+    }
+
+    #[test]
+    fn the_weather_works_over_the_ground_under_the_camera() {
+        let mut scene = space_scene();
+        scene.sky.weather.apply_preset("Downpour");
+        // From orbit: no weather.
+        assert!(crate::weather::WeatherFrame::for_scene(&scene, [1.0; 3]).is_none());
+        // On the ground: its frame has z up over the mean ground.
+        let up = v3(0.3, -0.5, 0.8).normalize();
+        scene.camera.position = up * (3.0 + 0.01);
+        let wf = crate::weather::WeatherFrame::for_scene(&scene, [1.0; 3]).expect("weather");
+        // The frame's anchor snaps to a grid of 2 km near the camera.
+        let q = wf.to_local(up * 3.02);
+        let km = planet_km(3.0);
+        assert!((q.z - 0.02).abs() < 1e-3 * km && q.x.abs() < 2.0 * km && q.y.abs() < 2.0 * km, "{q:?}");
+        assert!((wf.dir_local(up).z - 1.0).abs() < 1e-4);
+        let d = v3(0.2, 0.7, -0.3).normalize();
+        assert!((wf.dir_world(wf.dir_local(d)) - d).length() < 1e-12);
+        // Drops in metres of the planet.
+        assert!(wf.radius < 1e-6);
     }
 }

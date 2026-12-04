@@ -277,6 +277,17 @@ pub struct CloudFrame {
     pub origin: V3,
     /// Curvature 1 / (2 × planet radius): height above the ground = z + (x² + y²) × curve.
     pub curve: f64,
+    /// Around a planet: a shell over its mean ground (world center, radius > 0; 0 = the flat
+    /// layer above), the planet's axis (latitude bands of the weather systems).
+    pub center: V3,
+    pub radius: f64,
+    pub axis: V3,
+    /// Level of detail around a planet: the camera and the pixel angle (0 = full detail);
+    /// shapes smaller than a pixel turn into their mean density.
+    pub camera: V3,
+    pub lod: f64,
+    /// The planet's air (sunset light and night side on the clouds; set by the renderer).
+    pub planet: Option<crate::planet::PlanetFrame>,
 }
 
 impl CloudFrame {
@@ -286,7 +297,29 @@ impl CloudFrame {
         if scene.background.mode != crate::scene::BackgroundMode::Sky || !c.enabled {
             return None;
         }
-        Some(CloudFrame::new(&scene.sky, f))
+        // Around a planet: a shell over its mean ground, lit through its air; its lengths are
+        // kilometres (`planet::PLANET_METRE`).
+        let shell = if f.space { crate::planet::scene_planet(scene) } else { None };
+        let Some((o, p)) = shell else { return Some(CloudFrame::new(&scene.sky, f)) };
+        let size = o.transform.size();
+        let ground = crate::planet::radius(&p.params()) * size.x.min(size.y).min(size.z);
+        let km = crate::planet::planet_km(ground);
+        let mut sky = scene.sky.clone();
+        let sc = &mut sky.clouds;
+        (sc.base, sc.thickness, sc.size, sc.wind_speed) = (c.base * km, c.thickness * km, c.size * km, c.wind_speed * km);
+        let mut cf = CloudFrame::new(&sky, f);
+        {
+            cf.center = o.transform.position;
+            cf.radius = ground;
+            let r = o.transform.rotation_matrix();
+            cf.axis = v3(r[0][2], r[1][2], r[2][2]);
+            cf.curve = 0.0;
+            cf.reach = PLANET_REACH;
+            let l = &scene.lighting;
+            cf.amb_up = l.sky_color.map(|c| c as f64);
+            cf.amb_down = l.ground_color.map(|c| c as f64);
+        }
+        Some(cf)
     }
 
     pub fn new(sky: &Sky, f: &SkyFrame) -> CloudFrame {
@@ -323,9 +356,33 @@ impl CloudFrame {
             tint: c.tint.map(|t| t as f64 * albedo),
             origin: V3::from_array(c.origin),
             curve: if c.planet_radius > 0.0 { 0.5 / c.planet_radius } else { 0.0 },
+            center: V3::ZERO,
+            radius: 0.0,
+            axis: v3(0.0, 0.0, 1.0),
+            camera: V3::ZERO,
+            lod: 0.0,
+            planet: None,
         }
     }
+
+    /// The clouds form a shell around a planet.
+    pub fn shell(&self) -> bool {
+        self.radius > 0.0
+    }
+
+    /// Ground covered by one pixel at the world point `p` in cloud sizes (0: full detail).
+    pub fn footprint(&self, p: V3) -> f64 {
+        if self.lod > 0.0 { self.lod * (p - self.camera).length() / self.size } else { 0.0 }
+    }
 }
+
+/// The mean density of clouds smaller than a pixel is thinned by this: a mean of clouds with
+/// gaps lets more light through than a haze of the same mean (estimated for coverages
+/// 0.2..0.8).
+const FAR_THIN: f64 = 0.4;
+
+/// Reach of the clouds around a planet (the shell ends by itself).
+const PLANET_REACH: f64 = 1.0e30;
 
 /// Height profile of the cloud type at the height share `h` (0 base .. 1 top).
 fn profile(h: f64, kind: f64) -> f64 {
@@ -348,45 +405,90 @@ fn cover_map(ux: f64, uy: f64) -> (f64, [f64; 2]) {
     (cn, shift)
 }
 
-/// Cloud density (0..) at the world point `p`; `fine` adds the detail erosion (view rays),
-/// without it the cheaper shape only (light and shadow rays).
+/// The coverage map around a planet (march.wgsl `cloud_cover_shell`): weather systems on the
+/// planet's scale (swirled noise on the direction `dir`, latitude bands along `axis`) and the
+/// places of single clouds at `u` (3D, units of 12 cloud sizes) as in [`cover_map`], which
+/// fade into their mean where a pixel (`fp`, cloud sizes) covers them.
+fn cover_shell(u: V3, dir: V3, axis: V3, fp: f64) -> (f64, [f64; 2]) {
+    let n = crate::planet::noise3_d;
+    let (_, g) = n(dir * 1.5, 501);
+    let w = dir * 3.0 + g * 0.35;
+    let systems = 0.5 + 0.5 * (0.7 * n(w, 502).0 + 0.3 * n(dir * 7.0, 503).0);
+    // More clouds over the equator and the middle latitudes, fewer in the dry belts between.
+    let lat = dir.dot(axis).abs();
+    let g2 = |x: f64, w: f64| (-(x / w) * (x / w)).exp();
+    let bands = 0.25 * g2(lat, 0.1) + 0.2 * g2(lat - 0.8, 0.15) - 0.2 * g2(lat - 0.45, 0.12);
+    let regional = (systems + bands).clamp(0.0, 1.0);
+    let near = |f: f64, v: f64| 0.5 + (v - 0.5) * (1.0 - smoothstep(0.4 * f, 0.8 * f, fp));
+    let p1 = near(3.0, 0.5 + 0.5 * n(u * 4.0 + v3(11.3, 2.9, 0.0), 504).0);
+    let p2 = near(1.2, 0.5 + 0.5 * n(u * 10.0 + v3(5.5, 19.1, 0.0), 505).0);
+    let place = p1 * 0.65 + p2 * 0.35;
+    let cn = (0.5 + (regional * 0.45 + place * 0.55 - 0.5) * 2.2).clamp(0.0, 1.0);
+    let shift = [(0.5 + 0.5 * n(u * 1.7 + v3(31.0, 3.0, 0.0), 506).0) * 10.0, (0.5 + 0.5 * n(u * 1.7 + v3(8.0, 41.0, 0.0), 507).0) * 10.0];
+    (cn, shift)
+}
+
 /// Height above the curved ground of the world point `p`.
 fn height(cf: &CloudFrame, p: V3) -> f64 {
+    if cf.shell() {
+        return (p - cf.center).length() - cf.radius;
+    }
     p.z + (p.x * p.x + p.y * p.y) * cf.curve
 }
 
-pub fn density(cf: &CloudFrame, p: V3, fine: bool) -> f64 {
+/// Cloud density (0..) at the world point `p`; `fine` adds the detail erosion (view rays),
+/// without it the cheaper shape only (light and shadow rays). `fp`: the ground one pixel
+/// covers there, in cloud sizes (0: full detail; [`CloudFrame::footprint`]).
+pub fn density(cf: &CloudFrame, p: V3, fine: bool, fp: f64) -> f64 {
     let p = p + cf.origin;
     let hz = height(cf, p);
     let h = (hz - cf.base) / (cf.top - cf.base);
     if h <= 0.0 || h >= 1.0 || cf.coverage <= 0.0 {
         return 0.0;
     }
-    let q = v3(p.x - cf.wind[0], p.y - cf.wind[1], hz);
     // Where clouds may form: the coverage, varied by a map that does not repeat (the noise
     // volume tiles, which small clouds showed as one pattern stamped all over the sky).
-    let (cn, shift) = cover_map(q.x * cf.cover_scale / NOISE_N as f64, q.y * cf.cover_scale / NOISE_N as f64);
+    let (q, (cn, shift)) = if cf.shell() {
+        let q0 = p - cf.center;
+        let q = q0 - v3(cf.wind[0], cf.wind[1], 0.0);
+        (q, cover_shell(q * (cf.cover_scale / NOISE_N as f64), q0.normalize(), cf.axis, fp))
+    } else {
+        let q = v3(p.x - cf.wind[0], p.y - cf.wind[1], hz);
+        (q, cover_map(q.x * cf.cover_scale / NOISE_N as f64, q.y * cf.cover_scale / NOISE_N as f64))
+    };
     // Anvils: towering clouds spread at their top.
     let anvil = (cf.kind - 1.0).max(0.0) * smoothstep(0.65, 0.95, h) * 0.3;
-    // The regional variation fades out toward full coverage (no holes in overcast).
-    let vary = 0.6 * (2.0 * (1.0 - cf.coverage)).min(1.0);
+    // The regional variation fades out toward full coverage (no holes in overcast); around a
+    // planet the weather systems vary more (clear regions between them).
+    let vary = if cf.shell() { 1.0 } else { 0.6 } * (2.0 * (1.0 - cf.coverage)).min(1.0);
     let cov = ((cf.coverage + (cn - 0.5) * vary + anvil).clamp(0.0, 1.0)) * smoothstep(0.0, 0.1, cf.coverage);
     if cov <= 0.0 {
         return 0.0;
     }
-    // The shape tile, shifted a little by slow noise so its repeats differ.
-    let shape = noise(q * cf.shape_scale + v3(shift[0], shift[1], 0.0))[0];
     let lo = 1.0 - cov;
-    let mut d = ((shape * profile(h, cf.kind) - lo) / (1.0 - lo).max(1e-6)).max(0.0) * cov;
+    let prof = profile(h, cf.kind);
+    // Far away the shapes are smaller than a pixel: their mean density (for shape values
+    // spread evenly over 0..1), thinned so its opacity matches the clouds' with their gaps.
+    let far = smoothstep(0.25, 0.75, fp);
+    let mean = if prof > lo { FAR_THIN * (prof - lo) * (prof - lo) / (2.0 * prof * (1.0 - lo).max(1e-6)) } else { 0.0 };
+    let near = if far < 1.0 {
+        // The shape tile, shifted a little by slow noise so its repeats differ.
+        let shape = noise(q * cf.shape_scale + v3(shift[0], shift[1], 0.0))[0];
+        ((shape * prof - lo) / (1.0 - lo).max(1e-6)).max(0.0)
+    } else {
+        0.0
+    };
+    let mut d = (near + (mean - near) * far) * cov;
     if d <= 0.0 {
         return 0.0;
     }
-    if fine && cf.detail > 0.0 {
+    let detail = cf.detail * (1.0 - smoothstep(0.05, 0.15, fp));
+    if fine && detail > 0.0 {
         let dn = noise(v3(q.x * cf.detail_scale, q.y * cf.detail_scale, q.z * cf.detail_scale + cf.evolve));
         let df = dn[1] * 0.625 + dn[2] * 0.25 + dn[3] * 0.125;
         // Wisps at the bottom, billows at the top.
         let m = df + (1.0 - 2.0 * df) * (h * 8.0).clamp(0.0, 1.0);
-        let e = m * 0.4 * cf.detail;
+        let e = m * 0.4 * detail;
         d = ((d - e) / (1.0 - e)).max(0.0);
     }
     d
@@ -396,9 +498,14 @@ pub fn density(cf: &CloudFrame, p: V3, fine: bool) -> f64 {
 /// and `hi` (`None`: never). The height along the ray is a parabola in t: a t² + b t + g0.
 fn slab(cf: &CloudFrame, o: V3, d: V3, lo: f64, hi: f64) -> Option<(f64, f64)> {
     let o = o + cf.origin;
-    let a = cf.curve * (d.x * d.x + d.y * d.y);
-    let b = d.z + 2.0 * cf.curve * (o.x * d.x + o.y * d.y);
-    let g0 = height(cf, o);
+    // Around a planet the squared distance from its center is the parabola.
+    let (a, b, g0, lo, hi) = if cf.shell() {
+        let oc = o - cf.center;
+        let (r0, r1) = (cf.radius + lo, cf.radius + hi);
+        (d.dot(d), 2.0 * oc.dot(d), oc.dot(oc), r0 * r0, r1 * r1)
+    } else {
+        (cf.curve * (d.x * d.x + d.y * d.y), d.z + 2.0 * cf.curve * (o.x * d.x + o.y * d.y), height(cf, o), lo, hi)
+    };
     let g = |t: f64| (a * t + b) * t + g0;
     let mut ts = [0.0, f64::MAX, f64::MAX, f64::MAX, f64::MAX];
     let mut n = 1;
@@ -439,13 +546,13 @@ fn roots(a: f64, b: f64, c: f64) -> [f64; 2] {
 }
 
 /// Optical depth toward the sun from `p` (growing steps through the slab, shape only).
-fn light_depth(cf: &CloudFrame, p: V3) -> f64 {
+fn light_depth(cf: &CloudFrame, p: V3, fp: f64) -> f64 {
     let mut ds = cf.light_step;
     let mut t = 0.0;
     let mut depth = 0.0;
     for _ in 0..LIGHT_STEPS {
         let s = t + ds * 0.5;
-        depth += density(cf, p + cf.sun * s, false) * ds;
+        depth += density(cf, p + cf.sun * s, false, fp) * ds;
         t += ds;
         ds *= 2.0;
     }
@@ -460,7 +567,7 @@ pub fn march(cf: &CloudFrame, o: V3, d: V3, t_end: f64, jitter: f64, air: [f64; 
     let mu = d.dot(cf.sun);
     // Cirrus behind everything (only on rays to the open sky).
     let (mut keep, mut add) = (1.0, [0.0; 3]);
-    if cf.cirrus > 0.0 && t_end == f64::MAX && d.z > 1e-4 {
+    if cf.cirrus > 0.0 && t_end == f64::MAX && d.z > 1e-4 && !cf.shell() {
         let ow = o + cf.origin;
         let [r0, r1] = roots(cf.curve * (d.x * d.x + d.y * d.y), d.z + 2.0 * cf.curve * (ow.x * d.x + ow.y * d.y), height(cf, ow) - cf.cirrus_height);
         let t = [r0, r1].into_iter().filter(|r| *r > 0.0).fold(f64::MAX, f64::min);
@@ -481,7 +588,7 @@ pub fn march(cf: &CloudFrame, o: V3, d: V3, t_end: f64, jitter: f64, air: [f64; 
     let deck = ((cf.coverage - 0.15) / 0.85).clamp(0.0, 1.0);
     // Under a closed deck the air itself lies in the shade.
     let air = air.map(|a| a * (1.0 - 0.7 * deck));
-    if open && d.z < 0.0 && height(cf, o + cf.origin) < cf.base {
+    if open && d.z < 0.0 && !cf.shell() && height(cf, o + cf.origin) < cf.base {
         let shade = 1.0 - 0.7 * deck;
         return (keep * shade, add.map(|a| a * shade));
     }
@@ -512,11 +619,12 @@ pub fn march(cf: &CloudFrame, o: V3, d: V3, t_end: f64, jitter: f64, air: [f64; 
         let t = t0 + len * x.powf(pw);
         let dt = len * (((i as f64 + 1.0) / n).powf(pw) - (i as f64 / n).powf(pw));
         let p = o + d * t;
-        let dn = density(cf, p, true);
+        let fp = cf.footprint(p);
+        let dn = density(cf, p, true, fp);
         if dn <= 1e-4 {
             continue;
         }
-        let ld = light_depth(cf, p);
+        let ld = light_depth(cf, p, fp);
         // Multiple scattering: octaves with less extinction, less contribution, wider phase.
         let mut sun = 0.0;
         let mut a = 1.0;
@@ -531,9 +639,15 @@ pub fn march(cf: &CloudFrame, o: V3, d: V3, t_end: f64, jitter: f64, air: [f64; 
         let a = (-cf.sigma * dn * dt).exp();
         let w = trans * (1.0 - a);
         let fl = if flash.is_empty() { [0.0; 3] } else { crate::storm::cloud_light(flash, p, cf.top - cf.base, cf.sigma) };
+        // Around a planet: the sun through its air (red at dusk, none on the night side), the
+        // sky's light by day only.
+        let (pass, day) = match cf.planet.as_ref().filter(|_| cf.shell()) {
+            Some(pf) => (pf.sun_transmittance(p), pf.daylight(p)),
+            None => ([1.0; 3], 1.0),
+        };
         for (k, l) in light.iter_mut().enumerate() {
-            let amb = cf.amb_down[k] + (cf.amb_up[k] - cf.amb_down[k]) * h;
-            *l += w * (cf.sun_light[k] * sun + amb * AMBIENT + fl[k]) * cf.tint[k];
+            let amb = (cf.amb_down[k] + (cf.amb_up[k] - cf.amb_down[k]) * h) * day;
+            *l += w * (cf.sun_light[k] * pass[k] * sun + amb * AMBIENT + fl[k]) * cf.tint[k];
         }
         wsum += w;
         tsum += w * t;
@@ -593,9 +707,10 @@ pub fn shadow(cf: &CloudFrame, p: V3, l: V3) -> f64 {
     let Some((t0, t1)) = slab(cf, p, l, cf.base, cf.top) else { return 1.0 };
     let t1 = t1.min(t0 + cf.reach);
     let dt = (t1 - t0) / SHADOW_STEPS as f64;
+    let fp = cf.footprint(p);
     let mut depth = 0.0;
     for i in 0..SHADOW_STEPS {
-        depth += density(cf, p + l * (t0 + (i as f64 + 0.5) * dt), false) * dt;
+        depth += density(cf, p + l * (t0 + (i as f64 + 0.5) * dt), false, fp) * dt;
     }
     (-depth * cf.sigma).exp()
 }
@@ -641,22 +756,22 @@ mod tests {
             let (x, y) = ((i % 20) as f64 * 8.5, (i / 20) as f64 * 6.5);
             // Heights above the curved ground.
             let z = |h: f64| h - (x * x + y * y) * cf.curve;
-            assert_eq!(density(&cf, v3(x, y, z(cf.base - 0.01)), true), 0.0);
-            assert_eq!(density(&cf, v3(x, y, z(cf.top + 0.01)), true), 0.0);
-            if density(&cf, v3(x, y, z(cf.base + 0.3 * (cf.top - cf.base))), true) > 0.0 {
+            assert_eq!(density(&cf, v3(x, y, z(cf.base - 0.01)), true, 0.0), 0.0);
+            assert_eq!(density(&cf, v3(x, y, z(cf.top + 0.01)), true, 0.0), 0.0);
+            if density(&cf, v3(x, y, z(cf.base + 0.3 * (cf.top - cf.base))), true, 0.0) > 0.0 {
                 inside += 1;
             }
         }
         assert!(inside > 40, "{inside} of 400 points in clouds");
         let none = frame(0.0);
-        assert_eq!(density(&none, v3(1.0, 2.0, none.base + 1.0), true), 0.0);
+        assert_eq!(density(&none, v3(1.0, 2.0, none.base + 1.0), true, 0.0), 0.0);
         // More coverage, more clouds.
         let count = |c: f64| {
             let cf = frame(c);
             (0..400)
                 .filter(|i| {
                     let (x, y) = ((i % 20) as f64 * 8.5, (i / 20) as f64 * 6.5);
-                    density(&cf, v3(x, y, cf.base + 0.3 * (cf.top - cf.base) - (x * x + y * y) * cf.curve), true) > 0.0
+                    density(&cf, v3(x, y, cf.base + 0.3 * (cf.top - cf.base) - (x * x + y * y) * cf.curve), true, 0.0) > 0.0
                 })
                 .count()
         };
@@ -743,7 +858,7 @@ mod tests {
         let a = CloudFrame::new(&sky, &f);
         sky.clouds.time = 10.0;
         let b = CloudFrame::new(&sky, &f);
-        let at = |cf: &CloudFrame| (0..200).map(|i| density(cf, v3(i as f64 * 0.37, 1.0, cf.base + 1.0), true)).collect::<Vec<_>>();
+        let at = |cf: &CloudFrame| (0..200).map(|i| density(cf, v3(i as f64 * 0.37, 1.0, cf.base + 1.0), true, 0.0)).collect::<Vec<_>>();
         assert_ne!(at(&a), at(&b));
         // Moved along the wind: the field at time 10 equals the one at 0, shifted by the
         // wind's way (detail evolution off).
@@ -754,7 +869,7 @@ mod tests {
         let c1 = CloudFrame::new(&sky, &f);
         let w = v3(c1.wind[0], c1.wind[1], 0.0);
         let p = v3(2.0, 3.0, c0.base + 1.2);
-        assert!((density(&c0, p, true) - density(&c1, p + w, true)).abs() < 1e-9);
+        assert!((density(&c0, p, true, 0.0) - density(&c1, p + w, true, 0.0)).abs() < 1e-9);
     }
 
     #[test]

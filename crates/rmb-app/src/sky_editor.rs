@@ -13,19 +13,24 @@ use crate::{theme, widgets};
 const STRIP_W: usize = 192;
 const STRIP_H: usize = 40;
 
-pub fn show(ui: &mut Ui, sky: &mut Sky) {
+/// `planet`: the scene has a planet (the sky is space around it).
+pub fn show(ui: &mut Ui, sky: &mut Sky, planet: bool) {
     let d = Sky::default();
-    strip(ui, sky);
-    ui.horizontal(|ui| {
-        widgets::label(ui, "Preset", "Sets the atmosphere (colors, haze, density, ozone, ground, sun color); keeps the sun's place, the stars and the brightness");
-        egui::ComboBox::from_id_salt("sky-preset").selected_text("Choose…").show_ui(ui, |ui| {
-            for name in Sky::preset_names() {
-                if ui.selectable_label(false, name).clicked() {
-                    sky.apply_preset(name);
+    if planet {
+        note(ui, "Around the planet the sky is space: the sun, stars, the moon and the Milky Way. The planet's own air (its Atmosphere settings) colors the sky and the light; clouds form a shell around it and the weather falls under the camera.");
+    } else {
+        strip(ui, sky);
+        ui.horizontal(|ui| {
+            widgets::label(ui, "Preset", "Sets the atmosphere (colors, haze, density, ozone, ground, sun color); keeps the sun's place, the stars and the brightness");
+            egui::ComboBox::from_id_salt("sky-preset").selected_text("Choose…").show_ui(ui, |ui| {
+                for name in Sky::preset_names() {
+                    if ui.selectable_label(false, name).clicked() {
+                        sky.apply_preset(name);
+                    }
                 }
-            }
+            });
         });
-    });
+    }
     widgets::segmented(
         ui,
         &mut sky.placement,
@@ -46,6 +51,29 @@ pub fn show(ui: &mut Ui, sky: &mut Sky) {
         }
         widgets::slider_log(ui, "Time-lapse", "Hours per second in animations (0 = the time stands still)", &mut sky.day_speed, 0.0..=4.0, d.day_speed);
     });
+    if planet {
+        widgets::grid(ui, "sky-space", |ui| {
+            widgets::slider_log(ui, "Brightness", "Overall brightness of the sun and the stars", &mut sky.brightness, 0.0..=8.0, d.brightness);
+        });
+    } else {
+        atmosphere(ui, sky, &d);
+    }
+    clouds(ui, &mut sky.clouds, planet);
+    if !planet {
+        storm(ui, &mut sky.storm, sky.clouds.enabled);
+    }
+    weather(ui, &mut sky.weather, planet);
+    sun_and_stars(ui, sky, &d, planet);
+    crate::night_editor::sky(ui, sky, planet);
+}
+
+/// A muted note.
+fn note(ui: &mut Ui, text: &str) {
+    ui.label(RichText::new(text).size(theme::fs(11.0)).color(theme::TEXT_MUTED));
+}
+
+/// The flat sky's air (part of the sky editor).
+fn atmosphere(ui: &mut Ui, sky: &mut Sky, d: &Sky) {
     sub(ui, "Atmosphere");
     widgets::grid(ui, "sky-air", |ui| {
         widgets::color(ui, "Sky color", "Color of the clear sky (Rayleigh scattering: which colors the air scatters most)", &mut sky.rayleigh_color);
@@ -65,9 +93,10 @@ pub fn show(ui: &mut Ui, sky: &mut Sky) {
         widgets::color(ui, "Ground", "Color of the ground below the horizon", &mut sky.ground_color);
         widgets::slider_log(ui, "Brightness", "Overall brightness of the sky and the stars", &mut sky.brightness, 0.0..=8.0, d.brightness);
     });
-    clouds(ui, &mut sky.clouds);
-    storm(ui, &mut sky.storm, sky.clouds.enabled);
-    weather(ui, &mut sky.weather);
+}
+
+/// The sun disk, the stars and the light the sun gives (part of the sky editor).
+fn sun_and_stars(ui: &mut Ui, sky: &mut Sky, d: &Sky, planet: bool) {
     sub(ui, "Sun and stars");
     widgets::grid(ui, "sky-disk", |ui| {
         widgets::color(ui, "Sun color", "Color of the sunlight before the atmosphere", &mut sky.sun_color);
@@ -78,15 +107,16 @@ pub fn show(ui: &mut Ui, sky: &mut Sky) {
         widgets::checkbox(ui, "Sun lights the scene", "Light 1 follows the sun: direction, color (redder when low) and intensity; the ambient light takes the colors of the sky and the ground (its Amount in the Light tab scales it; 1 = the sky's brightness). Light 1 and the ambient colors are then set by the sky", &mut sky.sun_light);
         if sky.sun_light {
             widgets::slider_log(ui, "Sunlight", "Intensity of light 1 relative to the sun's brightness", &mut sky.sun_light_strength, 0.0..=4.0, d.sun_light_strength);
+        }
+        if sky.sun_light && !planet {
             widgets::checkbox(ui, "Environment light", "The sky lights the scene like an HDRI image: sky and clouds from every direction (a sunset glow from its side, the blue zenith from above, a cloud bank where it stands). Off: two colors, sky above and ground below", &mut sky.environment);
             widgets::checkbox(ui, "Only the sky", "Only the sky lights the scene: the sun, the sky's light and lightning. Your other lights are left out of renders (not deleted)", &mut sky.sky_only);
         }
     });
-    crate::night_editor::sky(ui, sky);
 }
 
 /// The clouds' settings (part of the sky editor).
-fn clouds(ui: &mut Ui, c: &mut rmb_core::clouds::Clouds) {
+fn clouds(ui: &mut Ui, c: &mut rmb_core::clouds::Clouds, planet: bool) {
     use rmb_core::clouds::Clouds;
     let d = Clouds::default();
     sub(ui, "Clouds");
@@ -110,18 +140,29 @@ fn clouds(ui: &mut Ui, c: &mut rmb_core::clouds::Clouds) {
         widgets::slider(ui, "Coverage", "Share of the sky the clouds cover (0: clear, 1: overcast)", &mut c.coverage, 0.0..=1.0, d.coverage);
         widgets::slider_log(ui, "Density", "How dense and opaque the clouds are", &mut c.density, 0.05..=5.0, d.density);
         widgets::slider(ui, "Type", "0: stratus (a thin flat layer), 1: cumulus (puffy heaps), 2: cumulonimbus (towering storm clouds with anvil tops)", &mut c.kind, 0.0..=2.0, d.kind);
-        widgets::slider_log(ui, "Height", "Height of the cloud base above the world's zero level (world units)", &mut c.base, 0.1..=100.0, d.base);
-        widgets::slider_log(ui, "Thickness", "Thickness of the cloud layer (world units); towering types need a thick layer", &mut c.thickness, 0.1..=50.0, d.thickness);
-        widgets::slider_log(ui, "Size", "Typical size of a cloud (world units)", &mut c.size, 0.2..=100.0, d.size);
+        if planet {
+            widgets::slider_log(ui, "Height", "Height of the cloud base above the planet's mean ground (kilometres of the planet: its radius is 500 km)", &mut c.base, 0.1..=100.0, d.base);
+            widgets::slider_log(ui, "Thickness", "Thickness of the cloud shell (kilometres of the planet); towering types need a thick shell", &mut c.thickness, 0.1..=50.0, d.thickness);
+            widgets::slider_log(ui, "Size", "Typical size of a cloud (kilometres of the planet); from far away the clouds blend into their weather systems", &mut c.size, 0.2..=100.0, d.size);
+        } else {
+            widgets::slider_log(ui, "Height", "Height of the cloud base above the world's zero level (world units)", &mut c.base, 0.1..=100.0, d.base);
+            widgets::slider_log(ui, "Thickness", "Thickness of the cloud layer (world units); towering types need a thick layer", &mut c.thickness, 0.1..=50.0, d.thickness);
+            widgets::slider_log(ui, "Size", "Typical size of a cloud (world units)", &mut c.size, 0.2..=100.0, d.size);
+        }
         widgets::slider(ui, "Detail", "How much the edges are torn into wisps and billows", &mut c.detail, 0.0..=1.0, d.detail);
         widgets::slider(ui, "Darkness", "Darker clouds: storm and rain clouds scatter less light", &mut c.darkness, 0.0..=1.0, d.darkness);
         widgets::color(ui, "Tint", "Color of the clouds' own reflection (white for Earth)", &mut c.tint);
-        widgets::slider(ui, "Cirrus", "Thin high streaks above the clouds (0: none)", &mut c.cirrus, 0.0..=1.0, d.cirrus);
+        if !planet {
+            widgets::slider(ui, "Cirrus", "Thin high streaks above the clouds (0: none)", &mut c.cirrus, 0.0..=1.0, d.cirrus);
+        }
         widgets::slider(ui, "Wind direction", "Direction the wind blows toward, in degrees from the x axis", &mut c.wind_direction, -180.0..=180.0, d.wind_direction);
-        widgets::slider_log(ui, "Wind speed", "How fast the clouds drift in animations (world units per second)", &mut c.wind_speed, 0.0..=10.0, d.wind_speed);
+        let unit = if planet { "kilometres of the planet" } else { "world units" };
+        widgets::slider_log(ui, "Wind speed", &format!("How fast the clouds drift in animations ({unit} per second)"), &mut c.wind_speed, 0.0..=10.0, d.wind_speed);
         widgets::slider_log(ui, "Evolution", "How fast the clouds change their shape in animations", &mut c.evolution, 0.0..=4.0, d.evolution);
-        widgets::slider_log(ui, "Reach", "How far the cloud layer is drawn in detail (world units); beyond it a distant deck closes the horizon as much as the coverage says", &mut c.reach, 10.0..=5000.0, d.reach);
-        widgets::slider_log(ui, "Planet radius", "Radius of the planet in world units: the cloud layer curves down with the ground, so distant clouds sink to the horizon (0 = flat)", &mut c.planet_radius, 0.0..=1_000_000.0, d.planet_radius);
+        if !planet {
+            widgets::slider_log(ui, "Reach", "How far the cloud layer is drawn in detail (world units); beyond it a distant deck closes the horizon as much as the coverage says", &mut c.reach, 10.0..=5000.0, d.reach);
+            widgets::slider_log(ui, "Planet radius", "Radius of the planet in world units: the cloud layer curves down with the ground, so distant clouds sink to the horizon (0 = flat)", &mut c.planet_radius, 0.0..=1_000_000.0, d.planet_radius);
+        }
         widgets::checkbox(ui, "Shadows", "The clouds shade the scene from the sun (light 1, when the sun lights the scene)", &mut c.shadows);
     });
 }
@@ -171,10 +212,14 @@ fn storm(ui: &mut Ui, s: &mut rmb_core::storm::Storm, clouds: bool) {
 }
 
 /// The weather's settings (part of the sky editor).
-fn weather(ui: &mut Ui, w: &mut rmb_core::weather::Weather) {
+fn weather(ui: &mut Ui, w: &mut rmb_core::weather::Weather, planet: bool) {
     use rmb_core::weather::{Precipitation, Weather};
     let d = Weather::default();
     sub(ui, "Weather");
+    let unit = if planet { "metres of the planet" } else { "world units" };
+    if planet {
+        note(ui, "On the planet the weather shows below the clouds (or the lower air), around the camera.");
+    }
     ui.horizontal(|ui| {
         widgets::label(ui, "Preset", "Sets what falls (with its size, speed and color), the amounts, wet surfaces, snow cover, splashes, lens drops and mist");
         egui::ComboBox::from_id_salt("weather-preset").selected_text("Choose…").show_ui(ui, |ui| {
@@ -202,12 +247,12 @@ fn weather(ui: &mut Ui, w: &mut rmb_core::weather::Weather) {
     widgets::grid(ui, "sky-weather", |ui| {
         if w.precipitation != Precipitation::None {
             widgets::slider(ui, "Intensity", "How much falls", &mut w.intensity, 0.0..=1.0, d.intensity);
-            widgets::slider_log(ui, "Particle size", "Radius of a drop, flake or hailstone (world units)", &mut w.size, 0.0005..=0.5, d.size);
-            widgets::slider_log(ui, "Fall speed", "How fast it falls in animations (world units per second); rain streaks grow with it", &mut w.speed, 0.05..=50.0, d.speed);
+            widgets::slider_log(ui, "Particle size", &format!("Radius of a drop, flake or hailstone ({unit})"), &mut w.size, 0.0005..=0.5, d.size);
+            widgets::slider_log(ui, "Fall speed", &format!("How fast it falls in animations ({unit} per second); rain streaks grow with it"), &mut w.speed, 0.05..=50.0, d.speed);
             widgets::slider(ui, "Wind direction", "Where the wind blows the precipitation, in degrees from the x axis", &mut w.wind_direction, -180.0..=180.0, d.wind_direction);
             widgets::slider(ui, "Wind", "How much the wind slants the fall (0 straight down)", &mut w.wind, 0.0..=2.0, d.wind);
             widgets::color(ui, "Color", "Color of the drops, flakes or hailstones", &mut w.color);
-            widgets::slider_log(ui, "Reach", "How far particles are drawn one by one (world units); beyond, the precipitation is a haze", &mut w.reach, 0.5..=100.0, d.reach);
+            widgets::slider_log(ui, "Reach", &format!("How far particles are drawn one by one ({unit}); beyond, the precipitation is a haze"), &mut w.reach, 0.5..=100.0, d.reach);
             if w.precipitation != Precipitation::Snow {
                 widgets::slider(ui, "Splashes", "Rain rings on the water and short splashes on wet ground", &mut w.splashes, 0.0..=1.0, d.splashes);
                 widgets::slider(ui, "Lens drops", "Rain drops on the camera's glass: they run down and leave wet trails", &mut w.lens_drops, 0.0..=1.0, d.lens_drops);
@@ -221,8 +266,9 @@ fn weather(ui: &mut Ui, w: &mut rmb_core::weather::Weather) {
         }
         widgets::slider_log(ui, "Mist", "Ground mist: its density at the base (0 = none); it thins out upward", &mut w.mist, 0.0..=5.0, d.mist);
         if w.mist > 0.0 {
-            widgets::slider(ui, "Mist base", "Height where the mist is as dense as set (world units; it is denser below)", &mut w.mist_base, -50.0..=50.0, d.mist_base);
-            widgets::slider_log(ui, "Mist height", "How quickly the mist thins upward: the height over which it falls to about a third (world units)", &mut w.mist_height, 0.01..=50.0, d.mist_height);
+            let base = if planet { "Height over the sea level where the mist is as dense as set (metres of the planet; it is denser below)" } else { "Height where the mist is as dense as set (world units; it is denser below)" };
+            widgets::slider(ui, "Mist base", base, &mut w.mist_base, -50.0..=50.0, d.mist_base);
+            widgets::slider_log(ui, "Mist height", &format!("How quickly the mist thins upward: the height over which it falls to about a third ({unit})"), &mut w.mist_height, 0.01..=50.0, d.mist_height);
             widgets::color(ui, "Mist color", "Color of the mist (lit by the sky and the sun)", &mut w.mist_color);
         }
     });

@@ -299,7 +299,8 @@ impl StormFrame {
     /// `None` without lightning, outside the sky background or when no strike is active.
     pub fn for_scene(scene: &crate::Scene) -> Option<StormFrame> {
         let s = &scene.sky.storm;
-        if scene.background.mode != crate::scene::BackgroundMode::Sky || !s.enabled {
+        // Around a planet the sky is space: no lightning (it needs the flat sky).
+        if scene.background.mode != crate::scene::BackgroundMode::Sky || !s.enabled || crate::planet::scene_planet(scene).is_some() {
             return None;
         }
         let c = &scene.sky.clouds;

@@ -399,16 +399,18 @@ Example scene: `forest.rmb`.
 
 ## A planet seen from space
 
-1. **Add › Planet** (Scene list). A planet appears in front of the camera with a sea, on a
-   black background.
-2. In **Lighting**, turn **Camera relative** off for the first light and set its
-   **Azimuth** so the light comes from the side: the planet shows its day side, a red band
-   at dusk and the dark night side.
+1. **Add › Planet** (Scene list). A planet appears in front of the camera with a sea, in
+   space with stars.
+2. In **Effects › Background** (Sky), set the sun's **Direction** so the light comes from the
+   side: the planet shows its day side, a red band at dusk and the dark night side.
 3. Pick a **Preset** in the planet's settings, or change **Sea level** for more or less land
    and **Polar caps** for ice at the poles.
-4. Fly closer: the rim of the air rises over the horizon, and inside the air the sky turns
+4. Turn on **Clouds** in the sky's settings: a shell of clouds in weather systems, golden at
+   the night side's edge. **Coverage** sets how much of the planet they hide.
+5. Turn on **Window lights** (Effects): city lights glow on the night side.
+6. Fly closer: the rim of the air rises over the horizon, and inside the air the sky turns
    blue. More **Density** gives a deeper sky and redder sunsets, more **Haze** a whiter
-   one.
+   one. Below the clouds, a **Weather** preset brings rain or snow.
 
 ![A planet from space](images/howto-planet.jpg)
 

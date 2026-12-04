@@ -26,7 +26,8 @@ horizon by day, red and orange sunsets with a blue dusk above them, twilight aft
 stars at night. The colors of the air and its haze are settings, so Mars (butterscotch by day,
 blue at sunset), Titan or invented planets are as easy as Earth. Below the horizon lies the
 ground, hazed toward the horizon. A strip at the top of the section shows the sky all around
-(north, east, south, west, from just below the horizon to the zenith).
+(north, east, south, west, from just below the horizon to the zenith). With a planet in the
+scene, the sky becomes space around it (see *Planet* in the composition chapter).
 
 ![The presets (rows: Earth clear, Earth hazy, Mars, Titan, Alien green, Alien violet) at 7, 10, 13, 18:30, 19:48 and 21:30](images/sky-presets.jpg)
 
@@ -331,7 +332,8 @@ so keep large flocks of models for the distance and small ones close to the came
 **Window lights** turn the surfaces into a city at night: a grid of floors and rooms covers
 the steep faces, and some of its windows are lit, warm or cold, brighter or dimmer. Flat tops
 get none, nor do water, plants and flocks. Far away, where the windows are smaller than a
-pixel, they blend into an even glow.
+pixel, they blend into an even glow. On a planet they become city lights (see *Planet* in the
+composition chapter).
 
 ![The windows light up one by one at dusk](images/window-lights.jpg)
 

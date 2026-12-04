@@ -38,7 +38,8 @@ fn texel_dir(x: usize, y: usize, w: usize, h: usize) -> V3 {
 
 /// Whether the scene takes its ambient light from the sky's environment.
 pub fn active(scene: &crate::Scene) -> bool {
-    scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.sun_light && scene.sky.environment
+    // Around a planet the light depends on the place on it: no environment.
+    scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.sun_light && scene.sky.environment && crate::planet::scene_planet(scene).is_none()
 }
 
 /// The environment of the scene's sky (cached for the last sky and cloud frame values; the

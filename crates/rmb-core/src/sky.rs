@@ -245,16 +245,31 @@ pub struct SkyFrame {
     pub star_brightness: f64,
     /// The moon, the Milky Way and the aurora.
     pub night: crate::night::NightFrame,
+    /// Space around a planet: no flat air, no ground below the horizon (the planet's own air
+    /// scatters the light).
+    pub space: bool,
 }
 
 impl SkyFrame {
     pub fn new(sky: &Sky) -> SkyFrame {
+        SkyFrame::new_ex(sky, None)
+    }
+
+    /// The sky of a scene: around a planet the sky is space, its stars dimmed by the day sky
+    /// over the camera ([`crate::planet::star_visibility`]).
+    pub fn for_scene(scene: &crate::Scene) -> SkyFrame {
+        SkyFrame::new_ex(&scene.sky, crate::planet::star_visibility(scene))
+    }
+
+    /// `space`: the visibility of the stars in space around a planet (None: the flat sky).
+    pub fn new_ex(sky: &Sky, space: Option<f64>) -> SkyFrame {
         let sun = sky.sun_dir();
-        let dens = sky.density.max(0.0);
+        let dens = if space.is_some() { 0.0 } else { sky.density.max(0.0) };
         let beta_r = [0, 1, 2].map(|k| sky.rayleigh_color[k] as f64 * sky.rayleigh.max(0.0) * dens);
         let beta_m = [0, 1, 2].map(|k| sky.mie_color[k] as f64 * sky.mie.max(0.0) * dens);
         // The sun just below the horizon still lights the upper sky (twilight, fading over 18°).
-        let el = sun.z.clamp(-1.0, 1.0).asin().to_degrees();
+        // In space the sun never sets.
+        let el = if space.is_some() { 90.0 } else { sun.z.clamp(-1.0, 1.0).asin().to_degrees() };
         let fade = smoothstep(-18.0, 0.5, el);
         let m_sun = air_mass(sun.z.max(0.005));
         let scale = SUN_SCALE * sky.brightness.max(0.0);
@@ -264,7 +279,9 @@ impl SkyFrame {
         let (sun_light, sun_air) = (through(m_sun), through((m_sun * SUN_PATH_SHARE).min(SUN_PATH_MAX)));
         let half = (sky.sun_size.max(0.01) * 0.5).to_radians();
         let ext = [0, 1, 2].map(|k| beta_r[k] + MIE_EXT * beta_m[k]);
-        let night = crate::night::NightFrame::new(sky, sun, scale, 1.0 - smoothstep(-8.0, 2.0, el), ext);
+        let mut night = crate::night::NightFrame::new(sky, sun, scale, if space.is_some() { 1.0 } else { 1.0 - smoothstep(-8.0, 2.0, el) }, ext, space.is_some());
+        let vis = space.unwrap_or(1.0);
+        night.milky *= vis;
         SkyFrame {
             sun,
             beta_r,
@@ -274,10 +291,11 @@ impl SkyFrame {
             sun_air,
             sun_cos: half.cos(),
             sun_disk: [0, 1, 2].map(|k| sky.sun_color[k] as f64 * scale * 50.0 * sky.sun_brightness.max(0.0) * smoothstep(-1.0, 0.5, el)),
-            ground: sky.ground_color.map(|c| c as f64),
+            ground: if space.is_some() { [0.0; 3] } else { sky.ground_color.map(|c| c as f64) },
             stars: sky.stars.clamp(0.0, 1.0),
-            star_brightness: sky.star_brightness.max(0.0) * sky.brightness.max(0.0),
+            star_brightness: sky.star_brightness.max(0.0) * sky.brightness.max(0.0) * vis,
             night,
+            space: space.is_some(),
         }
     }
 
@@ -335,7 +353,8 @@ pub fn air(f: &SkyFrame, d: V3) -> [f64; 3] {
 }
 
 fn radiance_ex(f: &SkyFrame, d: V3, sources: bool) -> [f64; 3] {
-    if d.z < 0.0 {
+    // In space there is no ground below the horizon.
+    if d.z < 0.0 && !f.space {
         // The ground, lit by the sun and the sky above, hazed toward the horizon's color.
         let h = v3(d.x, d.y, 0.0);
         let h = if h.length() > 1e-9 { h.normalize() } else { v3(1.0, 0.0, 0.0) };
@@ -443,7 +462,7 @@ pub fn sync_sun(scene: &mut crate::Scene) -> bool {
     if scene.background.mode != crate::scene::BackgroundMode::Sky || !scene.sky.sun_light {
         return false;
     }
-    let f = SkyFrame::new(&scene.sky);
+    let f = SkyFrame::for_scene(scene);
     let light = f.sun_ground_light();
     let peak = light.iter().fold(0.0f64, |a, b| a.max(*b));
     let color = if peak > 1e-9 { light.map(|v| (v / peak) as f32) } else { scene.sky.sun_color };
@@ -478,7 +497,14 @@ pub fn sync_sun(scene: &mut crate::Scene) -> bool {
     // With clouds: the sky's light through them (overcast skies light grey and dim). With
     // the environment light the shading takes it from `sky_env`; the colors here then only
     // carry a lightning flash.
-    let (up, down) = if crate::sky_env::active(scene) {
+    let planet = if f.space { crate::planet::PlanetFrame::with_sun(scene, Some(0), dir, color.map(|c| c as f64 * intensity)) } else { None };
+    let (up, down) = if let Some(pf) = planet {
+        // Around a planet: its day sky over the ground under the sun (the planet's own
+        // shading dims it on the night side); the ground below lit by the sun.
+        let sky = pf.noon_sky();
+        let ground = scene.sky.ground_color.map(|c| c as f64 * intensity * 0.1);
+        (sky, ground)
+    } else if crate::sky_env::active(scene) {
         ([0.0; 3], [0.0; 3])
     } else {
         match crate::clouds::CloudFrame::for_scene(scene, &f) {

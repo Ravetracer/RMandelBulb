@@ -310,7 +310,9 @@ pub struct NightFrame {
 impl NightFrame {
     /// `scale`: the sky's brightness scale; `night`: 0 by day .. 1 at night (the sun's
     /// twilight fade); `ext`: the air's optical depth per channel at the zenith.
-    pub fn new(sky: &crate::sky::Sky, sun: V3, scale: f64, night: f64, ext: [f64; 3]) -> NightFrame {
+    /// `space`: seen from space around a planet (no air: no halo, no light in the air, no
+    /// aurora; the moon is never below a horizon).
+    pub fn new(sky: &crate::sky::Sky, sun: V3, scale: f64, night: f64, ext: [f64; 3], space: bool) -> NightFrame {
         let mut f = NightFrame::default();
         let m = &sky.moon;
         if m.enabled && m.brightness > 0.0 {
@@ -327,7 +329,7 @@ impl NightFrame {
             let lit = m.lit_share();
             // Light from the moon through the air above the horizon (half the air mass for
             // the air it lights, all of it for the ground).
-            let above = smoothstep(-1.0, 1.0, d.z.clamp(-1.0, 1.0).asin().to_degrees());
+            let above = if space { 1.0 } else { smoothstep(-1.0, 1.0, d.z.clamp(-1.0, 1.0).asin().to_degrees()) };
             let mass = crate::sky::air_mass(d.z.max(0.005));
             let through = |share: f64| [0, 1, 2].map(|k| (-ext[k] * mass * share).exp());
             let (ta, tg) = (through(0.5), through(1.0));
@@ -341,9 +343,9 @@ impl NightFrame {
                 moon_detail: m.detail.clamp(0.0, 1.0),
                 moon_right: right,
                 moon_up: up,
-                moon_air: [0, 1, 2].map(|k| color[k] * b * crate::sky::SUN_SCALE * MOON_AIR * lit * ta[k] * above),
+                moon_air: if space { [0.0; 3] } else { [0, 1, 2].map(|k| color[k] * b * crate::sky::SUN_SCALE * MOON_AIR * lit * ta[k] * above) },
                 moon_light: [0, 1, 2].map(|k| color[k] * b * MOON_LIGHT * lit * tg[k] * above),
-                moon_halo: m.glow.max(0.0) * lit * above,
+                moon_halo: if space { 0.0 } else { m.glow.max(0.0) * lit * above },
                 ..f
             };
         }
@@ -363,7 +365,7 @@ impl NightFrame {
             f.milky_color = mw.color.map(|c| c as f64);
         }
         let au = &sky.aurora;
-        if au.amount > 0.0 {
+        if au.amount > 0.0 && !space {
             let a = (sky.north + au.direction).to_radians();
             f.aurora = au.amount * scale / crate::sky::SUN_SCALE;
             f.aurora_n = [a.cos(), a.sin()];
@@ -505,6 +507,9 @@ pub struct WindowFrame {
     pub time: f64,
     pub seed: i32,
     pub objects: bool,
+    /// Around a planet the lights come on where the sun sets there (the share above is the
+    /// full one).
+    pub planet_dusk: bool,
 }
 
 impl WindowFrame {
@@ -514,7 +519,8 @@ impl WindowFrame {
             return None;
         }
         // The lights come on between the sun 4° above and 8° below the horizon.
-        let dusk = if w.dusk && scene.background.mode == crate::scene::BackgroundMode::Sky {
+        let planet = crate::planet::scene_planet(scene).is_some();
+        let dusk = if w.dusk && scene.background.mode == crate::scene::BackgroundMode::Sky && !planet {
             let el = scene.sky.sun_dir().z.clamp(-1.0, 1.0).asin().to_degrees();
             smoothstep(4.0, -8.0, el)
         } else {
@@ -539,6 +545,7 @@ impl WindowFrame {
             time: w.time,
             seed: (w.seed % 100_000) as i32,
             objects: w.objects,
+            planet_dusk: planet && w.dusk,
         })
     }
 }

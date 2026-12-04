@@ -248,12 +248,13 @@ def landscapes():
 
 
 def planets():
-    """A planet from space, its rim from a low orbit and the sky from a plane's height."""
+    """A planet from space, its rim from a low orbit, the sky from a plane's height, its clouds
+    from space and the city lights on its night side."""
     EXAMPLES.mkdir(parents=True, exist_ok=True)
     demo = ROOT / "target" / "release" / "examples" / "planet_demo"
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([str(demo), tmp], check=True, capture_output=True)
-        for src, name in (("orbit", "planet"), ("limb", "planet-rim"), ("coast", "planet-sky")):
+        for src, name in (("orbit", "planet"), ("limb", "planet-rim"), ("coast", "planet-sky"), ("clouds", "planet-clouds"), ("night", "planet-night")):
             out = EXAMPLES / f"{name}.rmb"
             out.write_text((Path(tmp) / f"{src}.rmb").read_text())
             render(out, f"howto-{name}.jpg", 480, 270)
