@@ -12,6 +12,8 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-04
+
 - Lightning around a planet: the thunderstorm strikes around the ground near the camera (its
   lengths in kilometres of the planet), every bolt ending on the ground or the sea under it.
 - The environment light around a planet: near the ground the planet's sky, its clouds and
@@ -34,6 +36,7 @@ and the release workflow uses it as the release notes.
   to it, and **Back to orbit** shows the whole planet again. The view shows the altitude.
 - Close to a planet the navigation keeps the horizon level: turns go about the planet's up,
   flying follows the curve of the ground, and orbiting a point on the ground stays level.
+
 ## [1.16.0] - 2026-12-04
 
 - Precision *Auto* switches to deep zoom only when the main fractal is in front of the camera:
