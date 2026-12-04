@@ -12,6 +12,13 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- Volumetric light for every kind of light: **Volumetric** on a light makes the air glow
+  where the light reaches it, so sunbeams fall through gaps and the fractal's shadows cut dark
+  lanes through the glow, without fog and without dimming the scene. **Lighting › Volumetric
+  light** sets the steps, reach, forward scattering and dust.
+- The light placement buttons (**At camera**, **Aim at view center**) work again while the
+  **Ambient occlusion** section is closed.
+
 ## [1.14.0] - 2026-12-04
 
 - Breeding in the explore lane: pick two or more scenes as parents (right-click any thumbnail,

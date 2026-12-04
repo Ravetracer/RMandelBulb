@@ -2559,6 +2559,39 @@ impl<'a> Shader<'a> {
                 }
             }
         }
+        // Volumetric light on camera rays in the open air: one light with a volumetric amount
+        // picked per sample, `steps` stratified points along the ray up to the reach (evenly
+        // spaced for directional lights, equiangular around positional ones), each lit
+        // through a shadow ray whatever the light's shadow switch, so beams show between the
+        // shadows. Four random numbers: light, stratum offset, area/line light point
+        // (march.wgsl the same, in the passes around its one shadow call).
+        if let Some(vf) = fr.volumetric.as_ref().filter(|_| camera && !water) {
+            let (ul, jit, r1, r2) = (rng.next_f64(), rng.next_f64(), rng.next_f64(), rng.next_f64());
+            let count = vf.lights.len();
+            let i = vf.lights[((ul * count as f64) as usize).min(count - 1)];
+            let li = &fr.lights[i];
+            let (r1, r2) = if li.sampled() { (r1, r2) } else { (0.5, 0.5) };
+            let end = hit.as_ref().map_or(vf.reach, |h| (h.t - t_base).min(vf.reach));
+            let start = o + d * t_base;
+            let center = super::light_center(li);
+            let n = vf.steps.max(1);
+            let scale = li.volumetric * count as f64 / (vf.reach * n as f64);
+            for k in 0..n {
+                let (s, w) = super::volumetric_point(center, start, d, end, (k as f64 + jit) / n as f64);
+                let x = start + d * s;
+                let (ldir, atten, max_l) = li.sample(x, r1, r2, sc.march.max_distance);
+                let dim = 1.0 - sc.fog.amount(s, near, far).clamp(0.0, 1.0);
+                let f = atten * w * dim * vf.density(x) * crate::scene::hg_phase(vf.forward, ldir.dot(d)) * scale;
+                if f <= 0.0 {
+                    continue;
+                }
+                let sh = self.soft_shadow(ev, x, ldir, self.eps_at(t_base + s), li.softness, max_l, t_base + s);
+                let sh = if i == 0 { sh.map(|v| v * self.cloud_shadow(x, ldir)) } else { sh };
+                for kk in 0..3 {
+                    c[kk] += li.color[kk] * f * sh[kk];
+                }
+            }
+        }
         // Clouds between the ray's start and what it hit (or the sky): one random number for
         // the step offset, only with clouds (march.wgsl the same).
         // Lightning bolts: the parts above the cloud base glow behind the clouds, the rest in

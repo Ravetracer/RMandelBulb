@@ -58,6 +58,7 @@ with that light selected.
 | **Visible** | The light source itself shows in the image as a glow (below). | off |
 | **Shadows** | Casts shadows. Costs one shadow ray per sample. | on |
 | **Softness** | Width of the shadow edges (0 = hard). Not shown for area and line lights, which get their softness from their size. | 0–0.5, default 0.08 |
+| **Volumetric** | Brightness of the air the light shines through, so its beams show between the shadows (below). | 0–100, default 0 (off) |
 
 Two buttons help to place positional lights:
 
@@ -81,6 +82,51 @@ intensity** applies to them. The other types have:
 | **Glow shape** | *Soft*: bright core with a soft falloff. *Sharp*: a small spot. *Ball*: a glowing ball that covers what is behind it. *Halo*: a transparent halo. |
 | **Glow size** | The glow radius: in degrees for directional lights (which show on the background only), in world units for point and spot lights, the tube radius for line lights. |
 | **Glow intensity** | Brightness of the glow. Smaller glows are brighter, like in Mandelbulb3D. |
+
+A visible light is only the source itself. To see the light on its way through the air, give
+it **Volumetric** light.
+
+!!! note
+    A light with **Shadows** off shines through the fractal: it lights surfaces that face it
+    even where something stands in between. Leave **Shadows** on for lights that should be
+    blocked, at the cost of one shadow ray per sample.
+
+## Volumetric light
+
+**Volumetric** on a light makes the air glow where that light reaches it. Beams of sunlight
+fall through gaps, a lamp in a cave fills its room with a lit haze, and the fractal's shadows
+cut dark lanes through the glow. It works for every type of light: the sun and other
+directional lights, point, spot, area and line lights.
+
+![Volumetric light: sunbeams through the holes of a Menger sponge](images/volumetric-light.jpg)
+
+![The same scene without volumetric light](images/volumetric-light-off.jpg){: .half}
+
+Unlike **Fog › Light scattering**, it needs no fog and dims nothing: the air stays clear and
+only the lit parts glow. The two can be combined; fog in front then dims the beams like
+everything else. The glow always takes the shadows into account, also for lights whose
+**Shadows** switch is off.
+
+The **Volumetric light** section (below **Lights**) sets the quality and the look for all
+lights:
+
+| Setting | What it does | Range / default |
+|---------|--------------|-----------------|
+| **Steps** | Points along each ray checked for light. Each casts one shadow ray, so this is the main cost: more steps give smoother beams per sample. | 1–64, default 12 |
+| **Reach** | How far along each ray the air glows, in world units. The brightness is per this length, so the same **Volumetric** amount looks alike at every scale; a shorter reach gives brighter air. 0 = automatic: twice the camera's distance from the main fractal. **From the view** sets it to twice the distance of the surface in the middle of the view. | default 0 |
+| **Forward scattering** | Above 0 the beams shine most when you look toward the light, like real haze; 0 scatters evenly; below 0 back toward the light. | −0.9–0.9, default 0.4 |
+| **Dust** | Varies the density of the air with a noise, which breaks the beams into streaks. | 0–1, default 0 |
+| **Dust size** | Size of the dust patches as a share of the reach. | default 0.05 |
+
+The glow is computed for the rays from the camera; reflections and refractions show the
+scene without it. With several volumetric lights, each sample picks one of them, so they
+need a few more samples to get smooth.
+
+!!! tip
+    Volumetric light makes every sample several times slower: with 12 steps a scene renders
+    roughly five to ten times slower than without. Find the look with few steps (4–8) and
+    raise them for the final render. Openings to a bright sky glow strongly, because the air
+    outside is lit along the whole reach: lower **Reach** or **Volumetric** if they wash out.
 
 ## Lens flares
 

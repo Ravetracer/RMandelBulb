@@ -376,7 +376,8 @@ uses **Fog color**.
 ### Light scattering
 
 **Light scattering** makes the fog scatter light toward the camera: beams of light through gaps
-in the fractal ("god rays") and lit haze around lights (0 = off). It needs fog. **Forward
+in the fractal ("god rays") and lit haze around lights (0 = off). It needs fog. For beams in
+clear air, use **Volumetric** light on the lights instead (chapter 10). **Forward
 scattering** above 0 makes the fog shine most when you look toward a light, like real haze; 0
 scatters evenly; below 0 shines back toward the light.
 

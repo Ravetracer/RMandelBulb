@@ -758,6 +758,9 @@ pub struct Light {
     pub glow_intensity: f64,
     /// Lens flare of this light.
     pub flare: crate::flare::LensFlare,
+    /// Volumetric light: brightness of the air this light shines through, so its beams show
+    /// between the shadows (0 = off; `Lighting::volumetric` sets the quality and reach).
+    pub volumetric: f64,
 }
 
 impl Default for Light {
@@ -786,6 +789,7 @@ impl Default for Light {
             glow_size: 0.1,
             glow_intensity: 1.0,
             flare: crate::flare::LensFlare::default(),
+            volumetric: 0.0,
         }
     }
 }
@@ -909,6 +913,37 @@ pub struct Lighting {
     pub path_reach: f64,
     /// Image-based lights: images around the scene that light the surfaces by their normal.
     pub light_maps: Vec<LightMap>,
+    /// Quality and reach of the volumetric light (lights with `Light::volumetric` above 0).
+    pub volumetric: Volumetric,
+}
+
+/// Volumetric light: the air glows where lights with a volumetric amount reach it, so beams
+/// show through gaps and shadows cut dark lanes through the glow. Unlike the fog's light
+/// scattering it needs no fog and dims nothing.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Volumetric {
+    /// Points along each ray checked for light (each one shadow ray): more give smoother
+    /// beams per sample and cost more.
+    pub steps: u32,
+    /// How far along each ray the air glows (world units; 0 = twice the camera's distance
+    /// from the main fractal). The brightness is per this length, so the same amount looks
+    /// alike at every scale.
+    pub reach: f64,
+    /// Henyey-Greenstein anisotropy: above 0 the beams shine most when looking toward the
+    /// light, 0 evenly, below 0 back toward it.
+    pub forward: f64,
+    /// Dust: how much a noise varies the air's density (0 = even air, 1 = patches without
+    /// glow), which breaks the beams into streaks.
+    pub dust: f64,
+    /// Size of the dust patches as a share of the reach.
+    pub dust_size: f64,
+}
+
+impl Default for Volumetric {
+    fn default() -> Self {
+        Volumetric { steps: 12, reach: 0.0, forward: 0.4, dust: 0.0, dust_size: 0.05 }
+    }
 }
 
 /// Most light maps a scene uses (the GPU's uniform table).
@@ -999,8 +1034,16 @@ impl Default for Lighting {
             path_clamp: 10.0,
             path_reach: 0.0,
             light_maps: Vec::new(),
+            volumetric: Volumetric::default(),
         }
     }
+}
+
+/// Henyey-Greenstein phase with the anisotropy `g` for the cosine between the direction
+/// toward the light and the ray; 1 when it scatters evenly (march.wgsl `hg_phase`).
+pub fn hg_phase(g: f64, cos: f64) -> f64 {
+    let g = g.clamp(-0.95, 0.95);
+    (1.0 - g * g) / (1.0 + g * g - 2.0 * g * cos).max(1e-12).powf(1.5)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -1633,8 +1676,7 @@ impl Fog {
     /// Henyey-Greenstein phase of the light scattering for the cosine between the light's
     /// direction (from the point toward the light) and the ray; 1 when it scatters evenly.
     pub fn scatter_phase(&self, cos: f64) -> f64 {
-        let g = self.scatter_forward.clamp(-0.95, 0.95);
-        (1.0 - g * g) / (1.0 + g * g - 2.0 * g * cos).max(1e-12).powf(1.5)
+        hg_phase(self.scatter_forward, cos)
     }
 
     /// Glow amount and the mix toward the second glow color after `steps` ray steps.

@@ -126,6 +126,8 @@ pub struct Program {
     pub mask_probes: bool,
     /// The sky has clouds (GPU switch `CLOUDS`) / lightning (`LIGHTNING`).
     pub clouds: bool,
+    /// Some light has volumetric light (GPU switch `VOLUMETRIC`).
+    pub volumetric: bool,
     pub lightning: bool,
     /// Weather (GPU switch `WEATHER`).
     pub weather: bool,
@@ -440,6 +442,7 @@ impl Program {
             mask_probes: false,
             bump: false,
             clouds: false,
+            volumetric: false,
             lightning: false,
             weather: false,
             aurora: false,
@@ -586,6 +589,7 @@ impl Program {
         p.mesh_plants = p.objects.iter().filter_map(|o| o.plants.as_ref()).flat_map(|f| f.species.iter()).chain(p.covers.iter().flat_map(|c| c.field.species.iter())).any(|s| !s.template.tris.is_empty())
             || p.flocks.as_ref().is_some_and(|f| f.looks.iter().any(|l| l.model.is_some()));
         p.clouds = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.clouds.enabled;
+        p.volumetric = crate::render::volumetric_on(scene);
         p.lightning = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.storm.enabled;
         p.weather = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.weather.active();
         p.aurora = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.aurora.amount > 0.0;
@@ -676,6 +680,7 @@ impl Program {
         s.push_str(if self.bump { "|bump" } else { "" });
         s.push_str(if self.mask_probes { "|probes" } else { "" });
         s.push_str(if self.clouds { "|clouds" } else { "" });
+        s.push_str(if self.volumetric { "|vol" } else { "" });
         s.push_str(if self.lightning { "|lightning" } else { "" });
         s.push_str(if self.weather { "|weather" } else { "" });
         s.push_str(if self.aurora { "|aurora" } else { "" });

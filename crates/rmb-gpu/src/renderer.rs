@@ -180,6 +180,7 @@ struct Uniforms {
     grp: [[f32; 4]; 4],
     /// Moon, Milky Way, aurora and window lights (`night_gpu`).
     night: [[f32; 4]; 19],
+    vol: [[f32; 4]; 2],
 }
 
 /// Splits an f64 into the high and low f32 of a double-float.
@@ -1000,6 +1001,7 @@ fn uniforms(scene: &Scene, prog: &Program, w: u32, h: u32, fast: bool, tile: Opt
             g.glow = [gl.shape.index() as f32 + 1.0, gl.r2 as f32, if gl.additive { 1.0 } else { 0.0 }, 0.0];
             g.glow_col = [gl.color[0] as f32, gl.color[1] as f32, gl.color[2] as f32, 0.0];
         }
+        g.glow[3] = fl.volumetric as f32;
     }
     let mut cuts = [[0.0f32; 4]; 3];
     for (c, (axis, pos, above)) in cuts.iter_mut().zip(&prog.cuts) {
@@ -1184,6 +1186,10 @@ fn uniforms(scene: &Scene, prog: &Program, w: u32, h: u32, fast: bool, tile: Opt
         },
         atmo: sky_gpu(&rmb_core::sky::SkyFrame::new(&scene.sky)),
         night: night_gpu(scene, &rmb_core::sky::SkyFrame::new(&scene.sky)),
+        vol: match &fr.volumetric {
+            Some(v) => [[v.steps as f32, v.reach as f32, v.forward as f32, v.dust as f32], [v.dust_size as f32, v.lights.len() as f32, 0.0, 0.0]],
+            None => [[0.0; 4]; 2],
+        },
         cloud: clouds_gpu(scene),
         storm: storm_gpu(scene),
         env: env_gpu(scene, prog),

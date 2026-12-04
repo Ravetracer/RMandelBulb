@@ -30,6 +30,103 @@ pub struct FrameLight {
     pub diffuse: crate::scene::DiffuseCurve,
     pub occlusion: f64,
     pub glow: Option<Glow>,
+    /// Brightness of the air it lights (`Light::volumetric`; 0 = none).
+    pub volumetric: f64,
+}
+
+/// Volumetric light as the renderers use it (`scene::Volumetric`, lights with
+/// `FrameLight::volumetric` above 0).
+#[derive(Clone, Debug, PartialEq)]
+pub struct VolumetricFrame {
+    /// Indices into `Frame::lights` of the lights with volumetric light.
+    pub lights: Vec<usize>,
+    pub steps: u32,
+    /// How far along each ray the air glows (world units, resolved from 0 = auto).
+    pub reach: f64,
+    pub forward: f64,
+    pub dust: f64,
+    /// Size of the dust patches (world units).
+    pub dust_size: f64,
+}
+
+impl VolumetricFrame {
+    /// The volumetric light of the scene; None when no light has any (or no steps).
+    pub fn new(scene: &Scene, lights: &[FrameLight]) -> Option<VolumetricFrame> {
+        let v = &scene.lighting.volumetric;
+        let with: Vec<usize> = lights.iter().enumerate().filter(|(_, l)| l.volumetric > 0.0).map(|(i, _)| i).collect();
+        if with.is_empty() || v.steps == 0 {
+            return None;
+        }
+        let reach = if v.reach > 0.0 { v.reach } else { auto_reach(scene) };
+        Some(VolumetricFrame { lights: with, steps: v.steps.min(MAX_VOLUMETRIC_STEPS), reach, forward: v.forward, dust: v.dust.clamp(0.0, 1.0), dust_size: (v.dust_size * reach).max(1e-12) })
+    }
+
+    /// Density of the air at `x`: 1, or varied by the dust noise (march.wgsl `vol_density`).
+    pub fn density(&self, x: V3) -> f64 {
+        if self.dust <= 0.0 {
+            return 1.0;
+        }
+        let q = x * (1.0 / self.dust_size);
+        let n = (value_noise([q.x, q.y, q.z]) * 2.0 + value_noise([q.x * 2.13, q.y * 2.13, q.z * 2.13])) / 3.0;
+        (1.0 + self.dust * (4.0 * n - 2.0)).max(0.0)
+    }
+}
+
+/// The scene's lights that light the frame, in order. Only the sky lights the scene: the sun
+/// (light 1) stays, the other lights are left out.
+pub fn scene_lights(scene: &Scene) -> impl Iterator<Item = &crate::scene::Light> {
+    let sky_only = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.sun_light && scene.sky.sky_only;
+    scene
+        .lighting
+        .lights
+        .iter()
+        .enumerate()
+        .filter(move |(i, _)| !sky_only || *i == 0)
+        .map(|(_, l)| l)
+        .filter(|l| l.enabled && (l.intensity > 0.0 || l.visible))
+        .take(crate::scene::MAX_LIGHTS)
+}
+
+/// The scene uses volumetric light (`VolumetricFrame::new` gives Some).
+pub fn volumetric_on(scene: &Scene) -> bool {
+    scene.lighting.volumetric.steps > 0 && scene_lights(scene).any(|l| l.volumetric > 0.0)
+}
+
+/// Most points per ray of the volumetric light.
+pub const MAX_VOLUMETRIC_STEPS: u32 = 64;
+
+/// The volumetric light's reach when it is set to 0: twice the camera's distance from the
+/// main fractal (at least a tiny share of the march distance).
+pub fn auto_reach(scene: &Scene) -> f64 {
+    let d = (scene.camera.position - scene.fractal.transform.position).length();
+    (2.0 * d).clamp(scene.march.max_distance * 1e-6, scene.march.max_distance)
+}
+
+/// One point of the volumetric light along a ray part from `start` along the unit `d` of
+/// length `end`, for the stratum `u` (0..1): its distance and weight (length per point; the
+/// mean over the points is the integral). Directional lights: even spacing; positional ones
+/// (center `c`): equiangular around the light, which keeps the glow near it smooth.
+pub fn volumetric_point(c: Option<V3>, start: V3, d: V3, end: f64, u: f64) -> (f64, f64) {
+    match c {
+        None => (u * end, end),
+        Some(c) => {
+            let delta = (c - start).dot(d);
+            let dist = (c - start - d * delta).length().max(1e-6 * end);
+            let (ta, tb) = ((-delta / dist).atan(), ((end - delta) / dist).atan());
+            let s = delta + dist * (ta + u * (tb - ta)).tan();
+            let pdf = dist / ((tb - ta).max(1e-12) * (dist * dist + (s - delta) * (s - delta)));
+            (s.clamp(0.0, end), 1.0 / pdf)
+        }
+    }
+}
+
+/// The center of a positional light for the volumetric and scattering samples (line lights:
+/// the middle of the tube); None for directional lights.
+pub fn light_center(li: &FrameLight) -> Option<V3> {
+    li.point.map(|p0| match li.shape {
+        LightShape::Line { end } => p0 + (end - p0) * 0.5,
+        _ => p0,
+    })
 }
 
 /// The extent of a positional light.
@@ -192,6 +289,8 @@ pub struct Frame {
     pub ambient_up: V3,
     /// Projection and stereo (`aspect` is the aspect of one eye's image).
     pub view: ViewFrame,
+    /// Volumetric light (None: off).
+    pub volumetric: Option<VolumetricFrame>,
 }
 
 /// A light map as the renderers use it (`scene::LightMap`).
@@ -546,17 +645,7 @@ pub fn view_ray(scene: &Scene, fx: f64, fy: f64, width: u32, height: u32) -> Opt
 impl Frame {
     pub fn new(scene: &Scene, width: u32, height: u32) -> Frame {
         let tan_half = scene.camera.tan_half_fov();
-        // Only the sky lights the scene: the sun (light 1) stays, the other lights are left out.
-        let sky_only = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.sun_light && scene.sky.sky_only;
-        let lights = scene
-            .lighting
-            .lights
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| !sky_only || *i == 0)
-            .map(|(_, l)| l)
-            .filter(|l| l.enabled && (l.intensity > 0.0 || l.visible))
-            .take(crate::scene::MAX_LIGHTS)
+        let lights = scene_lights(scene)
             .map(|l| FrameLight {
                 dir: l.direction(&scene.camera),
                 point: l.kind.positional().then_some(l.position),
@@ -568,6 +657,7 @@ impl Frame {
                 softness: if matches!(l.kind, LightKind::Area | LightKind::Line) { 0.0 } else { l.softness },
                 diffuse: l.diffuse,
                 occlusion: l.occlusion.clamp(0.0, 1.0),
+                volumetric: l.volumetric.max(0.0),
                 glow: l.visible.then(|| Glow {
                     shape: l.glow_shape,
                     r2: if l.kind.positional() {
@@ -597,6 +687,7 @@ impl Frame {
                 diffuse: crate::scene::DiffuseCurve::default(),
                 occlusion: 0.0,
                 glow: None,
+                volumetric: 0.0,
             });
         }
         let view = ViewFrame::new(scene);
@@ -628,10 +719,11 @@ impl Frame {
             step_cap: scene.march.step_limit.max(0.0) * pixel_angle * ew.max(eh) * 0.5,
             step_sub,
             march_step,
-            lights,
             light_maps: LightMapFrame::for_scene(scene),
             ambient_up: if scene.lighting.ambient_camera_relative { scene.camera.up } else { v3(0.0, 0.0, 1.0) },
             view,
+            volumetric: VolumetricFrame::new(scene, &lights),
+            lights,
         }
     }
 }
@@ -1333,6 +1425,7 @@ mod tests {
             diffuse: crate::scene::DiffuseCurve::Lambert,
             occlusion: 0.0,
             glow: None,
+            volumetric: 0.0,
         };
         let g = Glow { shape: GlowShape::Soft, r2: 0.25, color: [1.0; 3], additive: true };
         let fog = Fog::default();

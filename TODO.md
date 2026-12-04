@@ -42,6 +42,10 @@ example before and after. Real-time features (live input, VR preview) are out of
       share lit, warm/cold colors, flicker in animations), aurora (curtains in the sky by
       noise along the magnetic field lines, color by height), moon (phase, glow, its light
       as light 1 at night), richer star field (milky way band)
+- [x] Volumetric light for every kind of light (owner's wish 2026-12-04, after Mandelbulb3D
+      renders with sunbeams): `Light::volumetric` per light, `Lighting::volumetric` (steps,
+      reach, forward, dust); clear air, shadowed, no fog needed; switch `VOLUMETRIC`.
+      Not imported from .m3p files (the offsets of MB3D's volumetric light are unknown here)
 - [ ] Planet mode: a landscape or fractal wrapped around a sphere with the sky's curvature,
       seen whole from orbit (atmosphere rim, clouds as a shell) and flown down to the surface
       in one camera move; level of detail by distance so the far view stays cheap

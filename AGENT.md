@@ -980,6 +980,28 @@ cargo clippy -j 8 --workspace --all-targets
   (`Fog::scatter_phase`). GPU in `trace` with `fog_density_at`, `fog_distance_for`,
   `scatter_phase` (uniform `fog4`).
 
+## Volumetric light
+
+- `Light::volumetric` (per light) and `Lighting::volumetric` (`scene::Volumetric`: steps,
+  reach, forward, dust, dust size). `render::VolumetricFrame` (in `Frame::volumetric`, None
+  when no frame light has any) resolves reach 0 to `auto_reach` (2 × camera distance from the
+  main fractal's position; no pick, so `Frame::new` stays cheap and free of recursion).
+- `Shader::trace`, camera segments only (`t_base <= 0`, not inside glass, not in the water),
+  after the fog scattering: four random numbers (light, stratum offset, area/line point), one
+  volumetric light per sample, `steps` stratified points up to min(hit, reach)
+  (`render::volumetric_point`: even for directional, equiangular around positional lights),
+  each with a `soft_shadow` whatever `Light::shadows` says, `hg_phase`, dust density
+  (`VolumetricFrame::density`, two octaves of `value_noise`), dimmed by the fog in front;
+  sum × volumetric × light count / (reach × steps). No extinction: the air only adds light.
+- GPU: switch `VOLUMETRIC` (`Program::volumetric` via `render::volumetric_on`, signature
+  `|vol`); uniform `vol[2]`, per-light amount in `GLight::glow.w`. The points are extra passes
+  of the fog scattering loop in `trace` (one `soft_shadow` call site for compile time); the
+  random numbers are drawn in the first volumetric pass, after the scattering's, like on the
+  CPU. Parity test `gpu_matches_cpu_with_volumetric_light`.
+- Manual picture: `docs/manual/examples/volumetric-light.rmb`, rendered with the
+  `cpu_render` example (960 px, 64 samples) to `images/volumetric-light.jpg` (and with the
+  amount 0 to `volumetric-light-off.jpg`).
+
 ## Fractal haze
 
 - `Fog::haze*` (`HazeShape::Distance` / `Iterations`): accumulated in `march_ex` (CPU, through

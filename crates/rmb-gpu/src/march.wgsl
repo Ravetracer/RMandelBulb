@@ -9,7 +9,7 @@ struct GLight {
     dir: vec4<f32>,   // xyz: direction, or the position of a point light; w: specular
     color: vec4<f32>, // w: kind (0 directional, 1 point, 2 spot, 3 area, 4 line)
     opts: vec4<f32>,  // x: shadows, y: softness, z: diffuse curve, w: occlusion
-    glow: vec4<f32>,  // visible light: x: shape + 1 (0 = not visible), y: squared radius, z: additive
+    glow: vec4<f32>,  // visible light: x: shape + 1 (0 = not visible), y: squared radius, z: additive; w: volumetric amount
     glow_col: vec4<f32>,
     shape0: vec4<f32>, // spot: axis, cos outer; area: normal; line: other end
     shape1: vec4<f32>, // spot: x cos inner; area: half width axis
@@ -162,6 +162,9 @@ struct U {
     // aspect, glass share, lit share; [15] warm color, w: warm share; [16] cold color, w:
     // brightness; [17] variation, flicker, switches per second, time; [18] seed, objects.
     night: array<vec4<f32>, 19>,
+    // Volumetric light (render::VolumetricFrame, switch VOLUMETRIC): [0] steps, reach,
+    // forward anisotropy, dust; [1] dust size, number of lights with volumetric light.
+    vol: array<vec4<f32>, 2>,
 }
 
 @group(0) @binding(0) var<uniform> u: U;
@@ -5597,8 +5600,39 @@ fn fog_density_at(t: f32) -> f32 {
 
 // Henyey-Greenstein phase of the light scattering (Fog::scatter_phase).
 fn scatter_phase(cos_t: f32) -> f32 {
-    let g = clamp(u.fog4.y, -0.95, 0.95);
+    return hg_phase(u.fog4.y, cos_t);
+}
+
+// Mirrors scene::hg_phase.
+fn hg_phase(g_: f32, cos_t: f32) -> f32 {
+    let g = clamp(g_, -0.95, 0.95);
     return (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * cos_t, 1.0e-12), 1.5);
+}
+
+// Density of the air of the volumetric light at `x` (mirrors VolumetricFrame::density).
+fn vol_density(x: vec3<f32>) -> f32 {
+    let dust = u.vol[0].w;
+    if (dust <= 0.0) {
+        return 1.0;
+    }
+    let q = x / u.vol[1].x;
+    let n = (value_noise(q) * 2.0 + value_noise(q * 2.13)) / 3.0;
+    return max(1.0 + dust * (4.0 * n - 2.0), 0.0);
+}
+
+// One point of the volumetric light along the ray part (mirrors render::volumetric_point):
+// distance, weight. `kind` 0: evenly spaced, else equiangular around `c`.
+fn vol_point(kind: u32, c: vec3<f32>, start: vec3<f32>, d: vec3<f32>, end: f32, uu: f32) -> vec2<f32> {
+    if (kind == 0u) {
+        return vec2<f32>(uu * end, end);
+    }
+    let delta = dot(c - start, d);
+    let dist = max(length(c - start - d * delta), 1.0e-6 * end);
+    let ta = atan(-delta / dist);
+    let tb = atan((end - delta) / dist);
+    let s = delta + dist * tan(ta + uu * (tb - ta));
+    let pdf = dist / (max(tb - ta, 1.0e-12) * (dist * dist + (s - delta) * (s - delta)));
+    return vec2<f32>(clamp(s, 0.0, end), 1.0 / pdf);
 }
 
 fn fog_amount(t: f32) -> f32 {
@@ -6562,7 +6596,21 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
     // the spray's light from its mean distance (Shader::spray_shadow; no random numbers).
     var spray_sh = vec3<f32>(1.0);
     let spray_pass = sp && spray_w > 0.0 && u.spray[1].w >= 0.0;
-    for (var part = 0u; part < 2u; part++) {
+    // Then the volumetric light: one pass per point along camera rays in the open air
+    // (mirrors Shader::trace; its random numbers are drawn in the first of these passes).
+    let vol_on = VOLUMETRIC && t_base <= 0.0 && !inside && !water && u.vol[1].y > 0.5;
+    var vol_n = 0u;
+    if (vol_on) {
+        vol_n = u32(u.vol[0].x + 0.5);
+    }
+    var vol_i = 0u;
+    var vol_jit = 0.0;
+    var vol_r = vec2<f32>(0.5);
+    var vol_end = 0.0;
+    var vol_kind = 0u;
+    var vol_center = vec3<f32>(0.0);
+    var vol_scale = 0.0;
+    for (var part = 0u; part < 2u + vol_n; part++) {
         var go = false;
         var i = 0u;
         var x = vec3<f32>(0.0);
@@ -6630,11 +6678,57 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
                     go = ls.atten > 0.0 && max(tint.x, max(tint.y, tint.z)) > 0.0;
                 }
             }
-        } else if (spray_pass) {
-            i = u32(u.spray[1].w);
-            tt = spray_tw / spray_w;
-            x = o + d * tt;
-            go = true;
+        } else if (part == 1u) {
+            if (spray_pass) {
+                i = u32(u.spray[1].w);
+                tt = spray_tw / spray_w;
+                x = o + d * tt;
+                go = true;
+            }
+        } else {
+            let start = o + d * t_base;
+            if (part == 2u) {
+                let ul = rnd();
+                vol_jit = rnd();
+                vol_r = vec2<f32>(rnd(), rnd());
+                // The light: the k-th one with volumetric light.
+                let cnt = u32(u.vol[1].y + 0.5);
+                let k = min(u32(ul * f32(cnt)), cnt - 1u);
+                var seen = 0u;
+                for (var j = 0u; j < u.size.w; j++) {
+                    if (u.lights[j].glow.w > 0.0) {
+                        if (seen == k) {
+                            vol_i = j;
+                            break;
+                        }
+                        seen++;
+                    }
+                }
+                let vl = u.lights[vol_i];
+                vol_kind = u32(vl.color.w + 0.5);
+                if (vol_kind < 3u) {
+                    vol_r = vec2<f32>(0.5);
+                }
+                vol_center = vl.dir.xyz;
+                if (vol_kind == 4u) {
+                    vol_center = vol_center + (vl.shape0.xyz - vol_center) * 0.5;
+                }
+                vol_end = u.vol[0].y;
+                if (h.hit) {
+                    vol_end = min(h.t - t_base, u.vol[0].y);
+                }
+                vol_scale = vl.glow.w * f32(cnt) / (u.vol[0].y * f32(vol_n));
+            }
+            let pw = vol_point(vol_kind, vol_center, start, d, vol_end, (f32(part - 2u) + vol_jit) / f32(vol_n));
+            i = vol_i;
+            r = vol_r;
+            x = start + d * pw.x;
+            tt = t_base + pw.x;
+            let ls = light_sample(i, x, r);
+            let dim = 1.0 - clamp(fog_amount(pw.x), 0.0, 1.0);
+            w = ls.atten * pw.y * dim * vol_density(x) * hg_phase(u.vol[0].z, dot(ls.dir, d)) * vol_scale;
+            tint = vec3<f32>(1.0);
+            go = w > 0.0;
         }
         if (!go) {
             continue;
@@ -6642,16 +6736,17 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
         let li = u.lights[i];
         let ls = light_sample(i, x, r);
         var sh = vec3<f32>(1.0);
-        if (li.opts.x > 0.5 && u.dof.w < 0.5) {
+        // The volumetric light always casts shadows (its beams are the gaps between them).
+        if ((li.opts.x > 0.5 || part >= 2u) && u.dof.w < 0.5) {
             sh = soft_shadow(x, ls.dir, eps_at(tt), li.opts.y, ls.dist, tt);
         }
         if (CLOUDS && i == 0u) {
             sh *= cloud_sun_shadow(x, ls.dir);
         }
-        if (part == 0u) {
-            c += li.color.xyz * w * tint * sh;
-        } else {
+        if (part == 1u) {
             spray_sh = sh;
+        } else {
+            c += li.color.xyz * w * tint * sh;
         }
     }
     // Clouds between the ray's start and what it hit, or the sky (mirrors Shader::trace:

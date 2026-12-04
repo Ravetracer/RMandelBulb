@@ -198,9 +198,51 @@ impl Inspector {
                     if li.shadows && !matches!(li.kind, LightKind::Area | LightKind::Line) {
                         widgets::slider(ui, "Softness", "Width of the shadow edges (0 = hard; area and line lights get theirs from their size)", &mut li.softness, 0.0..=0.5, dl.softness);
                     }
+                    widgets::slider_log(
+                        ui,
+                        "Volumetric",
+                        "Volumetric light: the air this light shines through glows, so its beams show between the shadows, also without fog (0 = off; always with shadows). Steps, reach and dust: the Volumetric light section below",
+                        &mut li.volumetric,
+                        0.0..=100.0,
+                        dl.volumetric,
+                    );
                 });
                 lens_flare(ui, &mut li.flare);
             }
+        }
+        let mut reach_from_view = false;
+        let sec = widgets::section(ui, "Volumetric light", true);
+        if sec.reset {
+            l.volumetric = d.volumetric.clone();
+        }
+        if sec.open {
+            let v = &mut l.volumetric;
+            let dv = &d.volumetric;
+            let used = l.lights.iter().any(|li| li.enabled && li.volumetric > 0.0);
+            if !used {
+                ui.label(RichText::new("Off: set Volumetric above 0 on a light (Lights) to make its beams show in the air.").size(theme::fs(11.0)).color(theme::TEXT_MUTED));
+            }
+            widgets::grid(ui, "volumetric", |ui| {
+                widgets::slider_u32(ui, "Steps", "Points along each ray checked for light, each with one shadow ray: more give smoother beams per sample and cost more (8-16 are a good start)", &mut v.steps, 1..=rmb_core::render::MAX_VOLUMETRIC_STEPS, dv.steps);
+                widgets::slider_log(
+                    ui,
+                    "Reach",
+                    "How far along each ray the air glows, in world units (0 = auto: twice the camera's distance from the main fractal). The brightness is per this length, so a shorter reach gives brighter air",
+                    &mut v.reach,
+                    0.0..=1000.0,
+                    dv.reach,
+                );
+                widgets::label(ui, "", "");
+                if ui.button("From the view").on_hover_text("Sets the reach to twice the distance of the surface in the middle of the view").clicked() {
+                    reach_from_view = true;
+                }
+                ui.end_row();
+                widgets::slider(ui, "Forward scattering", "Above 0 the beams shine most when you look toward the light, like real haze; 0 evenly; below 0 back toward the light", &mut v.forward, -0.9..=0.9, dv.forward);
+                widgets::slider(ui, "Dust", "Varies the density of the air with a noise, which breaks the beams into streaks (0 = even air)", &mut v.dust, 0.0..=1.0, dv.dust);
+                if v.dust > 0.0 {
+                    widgets::slider_log(ui, "Dust size", "Size of the dust patches as a share of the reach", &mut v.dust_size, 0.001..=1.0, dv.dust_size);
+                }
+            });
         }
         let sec = widgets::section(ui, "Ambient", true);
         if sec.reset {
@@ -287,32 +329,37 @@ impl Inspector {
                     widgets::slider_log(ui, "Radius", "Reach of the occlusion, relative to the view distance", &mut l.ao_radius, 0.002..=2.0, d.ao_radius);
                 });
             }
-            if let Some(p) = place {
-                let cam = scene.camera.clone();
-                // The surface point in the middle of the view (else a point ahead).
-                let center = || rmb_core::render::cpu::pick_center(scene).map(|(_, h)| h).unwrap_or(cam.position + cam.forward * rmb_core::render::cpu::distance_at_camera(scene).max(0.1) * 2.0);
-                let aim = center();
-                if let Some(li) = scene.lighting.lights.get_mut(self.light) {
-                    match p {
-                        Place::AtCamera => {
-                            li.position = cam.position;
-                            if li.kind == LightKind::Line {
-                                let half = (aim - cam.position).length() * 0.2;
-                                li.position = cam.position - cam.right * half;
-                                li.target = cam.position + cam.right * half;
-                            } else {
-                                li.target = aim;
-                            }
+        }
+        // Placing helpers and the volumetric reach need the whole scene: after the controls.
+        if reach_from_view {
+            let t = rmb_core::render::cpu::pick_center(scene).map_or_else(|| rmb_core::render::cpu::distance_at_camera(scene).max(1e-9) * 4.0, |(t, _)| t);
+            scene.lighting.volumetric.reach = 2.0 * t;
+        }
+        if let Some(p) = place {
+            let cam = scene.camera.clone();
+            // The surface point in the middle of the view (else a point ahead).
+            let center = || rmb_core::render::cpu::pick_center(scene).map(|(_, h)| h).unwrap_or(cam.position + cam.forward * rmb_core::render::cpu::distance_at_camera(scene).max(0.1) * 2.0);
+            let aim = center();
+            if let Some(li) = scene.lighting.lights.get_mut(self.light) {
+                match p {
+                    Place::AtCamera => {
+                        li.position = cam.position;
+                        if li.kind == LightKind::Line {
+                            let half = (aim - cam.position).length() * 0.2;
+                            li.position = cam.position - cam.right * half;
+                            li.target = cam.position + cam.right * half;
+                        } else {
+                            li.target = aim;
                         }
-                        Place::AimCenter => {
-                            if li.kind == LightKind::Line {
-                                // Keep the length, center the line over the point.
-                                let half = (li.target - li.position) * 0.5;
-                                li.position = aim - half;
-                                li.target = aim + half;
-                            } else {
-                                li.target = aim;
-                            }
+                    }
+                    Place::AimCenter => {
+                        if li.kind == LightKind::Line {
+                            // Keep the length, center the line over the point.
+                            let half = (li.target - li.position) * 0.5;
+                            li.position = aim - half;
+                            li.target = aim + half;
+                        } else {
+                            li.target = aim;
                         }
                     }
                 }

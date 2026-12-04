@@ -113,7 +113,9 @@ program. Background images are also found by their full path.
   formulas in the file are reported.
 - The **smoothing of background images on load** is not done.
 
-Each of these produces an import note when a file uses it.
+Each of these produces an import note when a file uses it. Mandelbulb3D's volumetric light
+is not read from parameter files either (without a note): give the lights **Volumetric**
+light after the import (chapter 10).
 
 ## Differences to watch for
 

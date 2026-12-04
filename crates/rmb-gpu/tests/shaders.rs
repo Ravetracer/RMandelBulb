@@ -854,6 +854,33 @@ fn gpu_matches_cpu_with_light_scattering_in_fog() {
 }
 
 #[test]
+fn gpu_matches_cpu_with_volumetric_light() {
+    use rmb_core::scene::{Light, LightKind};
+    // A directional light with dust, then a spot light behind the fractal and a line light
+    // beside it (equiangular points, sampled light), with a little fog in front.
+    for case in 0..2 {
+        let mut scene = Scene::default();
+        scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
+        scene.lighting.volumetric.steps = 8;
+        if case == 0 {
+            scene.lighting.lights[0].volumetric = 2.0;
+            scene.lighting.lights[0].shadows = false;
+            scene.lighting.volumetric.dust = 0.6;
+        } else {
+            let behind = scene.camera.position * -1.0;
+            scene.lighting.lights.push(Light { kind: LightKind::Spot, position: behind, target: rmb_core::V3::ZERO, cone_angle: 25.0, intensity: 4.0, volumetric: 3.0, ..Default::default() });
+            scene.lighting.lights.push(Light { kind: LightKind::Line, position: rmb_core::v3(1.5, -1.5, -1.0), target: rmb_core::v3(1.5, -1.5, 1.0), intensity: 2.0, volumetric: 1.0, ..Default::default() });
+            scene.lighting.volumetric.forward = -0.2;
+            scene.fog.density = 0.05;
+            scene.fog.strength = 0.5;
+        }
+        if let Some((mean, big, n)) = gpu_cpu_difference(scene) {
+            assert!(mean < 4.0 && big * 100 < n, "case {case}: mean {mean}, {big} of {n} channels far off");
+        }
+    }
+}
+
+#[test]
 fn gpu_matches_cpu_with_glossy_reflections_and_frosted_glass() {
     for glass in [false, true] {
         let mut scene = Scene::default();
