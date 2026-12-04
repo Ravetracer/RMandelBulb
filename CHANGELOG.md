@@ -12,6 +12,8 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-04
+
 - Volumetric light for every kind of light: **Volumetric** on a light makes the air glow
   where the light reaches it, so sunbeams fall through gaps and the fractal's shadows cut dark
   lanes through the glow, without fog and without dimming the scene. **Lighting › Volumetric
