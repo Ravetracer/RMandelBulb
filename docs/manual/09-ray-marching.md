@@ -128,7 +128,9 @@ Double precision has its costs:
 - Switching compiles the shader again. The first time this takes 10–20 seconds; the graphics
   driver keeps the result, so later switches are quicker.
 - Only the main fractal is computed in double precision. Objects added in the scene
-  composition (chapter "Scene composition") stay in single precision.
+  composition (chapter "Scene composition") stay in single precision. *Auto* therefore only
+  switches when the main fractal is in front of the camera: flying close to a planet's ground
+  or another composed object keeps single precision.
 
 The CPU renderer of the command line program (`rmb-cli render --cpu`) always computes in double
 precision. Zooms deeper than about 1e11 need it.

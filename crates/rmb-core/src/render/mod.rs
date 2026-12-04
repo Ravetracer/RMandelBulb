@@ -1013,7 +1013,8 @@ pub const DEEP_ZOOM_RATIO: f64 = 2e-6;
 
 /// The zoom measure for the precision: the surface threshold where the ray through the image
 /// center meets the surface, relative to the size of the coordinates there (a short f64 march;
-/// a miss uses the distance estimate at the camera).
+/// a miss uses the distance estimate at the camera). 1 (no deep zoom) where the nearest surface
+/// is a composed object: only the main fractal's iteration runs in double-float.
 pub fn zoom_ratio(scene: &Scene, prog: &crate::Program, height: u32) -> f64 {
     let m = &scene.march;
     let pixel = 2.0 * scene.camera.tan_half_fov() / height.max(1) as f64 * m.detail;
@@ -1026,20 +1027,24 @@ pub fn zoom_ratio(scene: &Scene, prog: &crate::Program, height: u32) -> f64 {
     for _ in 0..m.max_steps.min(1000) {
         let p = o + d * t;
         let eps = (pixel * t).max(1e-300);
-        let de = ev.de(p, eps * 0.5);
+        let orbit = ev.orbit(p, eps * 0.5);
+        let de = orbit.de;
         if !de.is_finite() {
             break;
         }
         if de < eps {
-            return eps / p.length().max(1e-300);
+            // Double precision only refines the main fractal's iteration: a composed object
+            // (a planet, a primitive, a model) never needs it.
+            return if orbit.object != 0 { 1.0 } else { eps / p.length().max(1e-300) };
         }
         t += (de * m.step).max(eps * 0.1);
         if t > m.max_distance {
             break;
         }
     }
-    let de = ev.de(o, 0.0).abs();
-    if !de.is_finite() {
+    let orbit = ev.orbit(o, 0.0);
+    let de = orbit.de.abs();
+    if !de.is_finite() || orbit.object != 0 {
         return 1.0;
     }
     pixel * de / (o.length() + de).max(1e-300)

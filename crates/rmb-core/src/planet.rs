@@ -858,6 +858,23 @@ mod tests {
     }
 
     #[test]
+    fn close_to_a_planet_auto_stays_in_single_precision() {
+        // Double precision only refines the main fractal: near the planet ground (a composed
+        // object) Auto must not switch the shader, neither looking at the ground nor at the sky.
+        let mut scene = space_scene();
+        scene.camera.look_at(V3::ZERO, v3(0.0, 0.0, 1.0));
+        let prog = crate::Program::for_scene(&scene);
+        for _ in 0..6 {
+            let (t, _) = crate::render::cpu::pick(&scene, 0.0, 0.0, 1024, 1024).expect("ground");
+            scene.camera.position += scene.camera.forward * (t * 0.9);
+        }
+        assert!(crate::render::zoom_ratio(&scene, &prog, 720) >= 1.0);
+        assert!(!crate::render::wants_double(&scene, &prog, 720));
+        scene.camera.look_at(scene.camera.position * 2.0, v3(0.0, 0.0, 1.0));
+        assert!(!crate::render::wants_double(&scene, &prog, 720));
+    }
+
+    #[test]
     fn around_a_planet_the_sky_is_space() {
         let mut scene = space_scene();
         let f = crate::sky::SkyFrame::for_scene(&scene);

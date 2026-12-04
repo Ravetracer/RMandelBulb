@@ -12,6 +12,9 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- Precision *Auto* switches to deep zoom only when the main fractal is in front of the camera:
+  close to a planet's ground or another composed object the shader no longer recompiles,
+  since double precision only refines the main fractal.
 - Planets: **Add › Planet** makes a whole world with continents, mountains, polar caps and a
   sea with waves, colored like the landscape. Its air glows as a blue rim from space, turns
   the sky blue and the sunsets red from the ground, and leaves the night side dark. The

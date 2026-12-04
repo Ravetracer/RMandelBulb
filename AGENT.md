@@ -242,6 +242,8 @@ cargo clippy -j 8 --workspace --all-targets
 
 - `march.precision` (Auto / Single / Double). `GpuRenderer::deep_mode` decides (Auto:
   `render::zoom_ratio` below `DEEP_ZOOM_RATIO`, back to single only at twice the threshold).
+  `zoom_ratio` is 1 where the nearest surface is a composed object (`Orbit::object != 0`, e.g.
+  a planet): df64 only refines the main fractal.
 - Deep mode renders `render::shifted_scene(scene, camera)`: all world positions minus the camera
   position, so marching, normals, AO and shadows are exact in f32 near the camera.
   `Program::deep` holds the reference point; only the main fractal's iteration adds it back, in
