@@ -458,8 +458,10 @@ stars, the moon and the Milky Way, without the flat sky's air and ground. The pl
 air colors the sky instead, and the stars fade under the day sky when the camera is low in
 the air. **Sun lights the scene** places light 1 on the sky's sun (its **Manual** direction is
 the easiest to work with) and takes the ambient light from the planet's day sky, dimmed on
-the night side. The flat sky's atmosphere settings and the environment light do not apply
-around a planet.
+the night side. The flat sky's atmosphere settings do not apply around a planet. The
+**Environment light** works near the ground (below 50 km): the sky, the clouds and the sunlit
+ground around the camera light the scene like an HDRI image, taken where the camera is and
+taken again every 2 km it moves; higher up the day sky lights the planet from above.
 
 - **Clouds** form a shell around the planet. Their **Height**, **Thickness**, **Size** and
   **Wind speed** are kilometres of the planet (its radius counts as 500 km, which matches the

@@ -756,7 +756,7 @@ cargo clippy -j 8 --workspace --all-targets
   +x, y from zenith to nadir; `sky::air` through `clouds::march` from the world origin, no
   sun disk) + irradiance map 16 × 8 (cosine-weighted mean radiance around each normal, solid
   angle per row; same units as the hemisphere colors). `for_scene` caches on the sky and
-  cloud frame values. `active` = Sky background + `sun_light` + `Sky::environment`.
+  cloud frame values. `active` = Sky background + `sun_light` + `Sky::environment` (around a planet: near the ground, see Planet).
 - Use: classic ambient `mix(ground, sky, hemi) + irradiance(n)`; in environment mode
   `sync_sun` writes only the lightning fill into the ambient colors (so the mix carries the
   flash). Path tracing `environment(d)` adds `radiance(d)`; `water_top` adds
@@ -936,7 +936,11 @@ cargo clippy -j 8 --workspace --all-targets
   × visibility, no moon halo / moonlit air / aurora; GPU unchanged, the uniform values do it).
   `sync_sun` in space: light 1 unreddened, ambient sky = `PlanetFrame::noon_sky` (day sky over
   the subsolar ground), shaded × `daylight`; the ambient's up axis is radial (CPU and GPU).
-  No `sky_env` around a planet. Aurora around a planet: `PlanetFrame::aurora`
+  `sky_env` around a planet only below `LEVEL_ALTITUDE` (`active`): `planet_env` bakes at
+  the camera snapped to `PLANET_REBAKE` (2 km; height snapped too) with `bake_planet` (air
+  by `PlanetFrame::air`, ground sphere lit × `GROUND_SUN`, cloud shell), divided by the
+  daylight there, as the shading multiplies the ambient by `daylight(p)`; `sync_sun` then
+  writes only the lightning fill. Aurora around a planet: `PlanetFrame::aurora`
   (`AuroraShell`: rings `AURORA_RING`° × distance from both poles of the planet's axis,
   `AURORA_WIDTH`° × spread wide, shell from `AURORA_LOW` km to × (1 + height); uniform
   `planet[6..8]`), `aurora_light` in `trace` before the air (two stretches cut by the lower

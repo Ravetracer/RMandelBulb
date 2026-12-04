@@ -1297,6 +1297,38 @@ mod tests {
     }
 
     #[test]
+    fn the_environment_light_works_near_the_ground() {
+        let mut scene = space_scene();
+        scene.sky.environment = true;
+        scene.sky.clouds.enabled = true;
+        // From orbit: no environment (the light depends on the place).
+        assert!(!crate::sky_env::active(&scene));
+        // On the day side near the ground: the sky above is blue and brighter than the ground.
+        let sun = scene.sky.sun_dir();
+        let s = planet_spot(&scene, sun * 3.0).unwrap();
+        scene.camera.position = s.center + s.up * (s.surface + 300.0 * s.metre());
+        crate::sky::sync_sun(&mut scene);
+        assert!(crate::sky_env::active(&scene));
+        assert_eq!(scene.lighting.sky_color, [0.0; 3]);
+        let env = crate::sky_env::for_scene(&scene).expect("environment");
+        let up = crate::sky_env::irradiance(&env, s.up);
+        let down = crate::sky_env::irradiance(&env, -s.up);
+        let lum = |c: [f64; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        // Without the environment the ambient sky is the day sky over the ground under the
+        // sun: the same order of light.
+        let mut plain = scene.clone();
+        plain.sky.environment = false;
+        crate::sky::sync_sun(&mut plain);
+        let noon = plain.lighting.sky_color.map(|c| c as f64);
+        assert!(lum(up) > 0.2 * lum(noon) && lum(up) < 3.0 * lum(noon), "{up:?} {noon:?}");
+        assert!(lum(down) > 0.0 && up[2] / up[0] > down[2] / down[0], "{up:?} {down:?}");
+        // Small moves keep the bake.
+        let mut moved = scene.clone();
+        moved.camera.position += tangents(s.up).0 * (20.0 * s.metre());
+        assert!(std::sync::Arc::ptr_eq(&env, &crate::sky_env::for_scene(&moved).unwrap()));
+    }
+
+    #[test]
     fn the_aurora_rings_the_poles() {
         let mut scene = space_scene();
         scene.sky.aurora.amount = 1.0;

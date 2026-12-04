@@ -936,8 +936,8 @@ fn gpu_matches_cpu_with_a_planet() {
 #[test]
 fn gpu_matches_cpu_around_a_planet_with_weather() {
     // Space around the planet: the cloud shell and the cirrus from orbit, city lights and the
-    // aurora on the night side, rain under the clouds near the ground, a lightning bolt on the
-    // ground.
+    // aurora on the night side, rain and the environment light under the clouds near the
+    // ground, a lightning bolt on the ground.
     for case in 0..4 {
         let mut scene = planet_scene(0.0, 0.0);
         rmb_core::planet::space_sky(&mut scene);
@@ -968,6 +968,7 @@ fn gpu_matches_cpu_around_a_planet_with_weather() {
                 if case == 2 {
                     sky.weather.apply_preset("Downpour");
                     sky.weather.lens_drops = 0.0;
+                    sky.environment = true;
                 } else {
                     sky.storm.enabled = true;
                     sky.storm.mode = rmb_core::storm::StrikeMode::Fixed;

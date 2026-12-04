@@ -498,14 +498,15 @@ pub fn sync_sun(scene: &mut crate::Scene) -> bool {
     // the environment light the shading takes it from `sky_env`; the colors here then only
     // carry a lightning flash.
     let planet = if f.space { crate::planet::PlanetFrame::with_sun(scene, Some(0), dir, color.map(|c| c as f64 * intensity)) } else { None };
-    let (up, down) = if let Some(pf) = planet {
+    let (up, down) = if crate::sky_env::active(scene) {
+        // The environment light carries the sky (around a planet: baked at the camera).
+        ([0.0; 3], [0.0; 3])
+    } else if let Some(pf) = planet {
         // Around a planet: its day sky over the ground under the sun (the planet's own
         // shading dims it on the night side); the ground below lit by the sun.
         let sky = pf.noon_sky();
         let ground = scene.sky.ground_color.map(|c| c as f64 * intensity * 0.1);
         (sky, ground)
-    } else if crate::sky_env::active(scene) {
-        ([0.0; 3], [0.0; 3])
     } else {
         match crate::clouds::CloudFrame::for_scene(scene, &f) {
             Some(cf) => crate::clouds::hemispheres(&cf, &f),

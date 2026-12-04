@@ -106,6 +106,9 @@ fn sun_and_stars(ui: &mut Ui, sky: &mut Sky, d: &Sky, planet: bool) {
         if sky.sun_light {
             widgets::slider_log(ui, "Sunlight", "Intensity of light 1 relative to the sun's brightness", &mut sky.sun_light_strength, 0.0..=4.0, d.sun_light_strength);
         }
+        if sky.sun_light && planet {
+            widgets::checkbox(ui, "Environment light", "Near the ground (below 50 km) the planet's sky lights the scene like an HDRI image, taken where the camera is: the air, the clouds and the sunlit ground from every direction. Higher up and off: the day sky from above, dark on the night side", &mut sky.environment);
+        }
         if sky.sun_light && !planet {
             widgets::checkbox(ui, "Environment light", "The sky lights the scene like an HDRI image: sky and clouds from every direction (a sunset glow from its side, the blue zenith from above, a cloud bank where it stands). Off: two colors, sky above and ground below", &mut sky.environment);
             widgets::checkbox(ui, "Only the sky", "Only the sky lights the scene: the sun, the sky's light and lightning. Your other lights are left out of renders (not deleted)", &mut sky.sky_only);

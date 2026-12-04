@@ -14,6 +14,8 @@ and the release workflow uses it as the release notes.
 
 - Lightning around a planet: the thunderstorm strikes around the ground near the camera (its
   lengths in kilometres of the planet), every bolt ending on the ground or the sea under it.
+- The environment light around a planet: near the ground the planet's sky, its clouds and
+  the sunlit ground light the scene from every direction, taken where the camera is.
 - The aurora around a planet: rings of curtains around both poles, glowing over the night side
   from space and overhead near the poles (sky › Night: Ring size, Ring width).
 - Cirrus around a planet: a thin shell of streaks above the clouds, in front of them from

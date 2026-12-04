@@ -36,17 +36,28 @@ fn texel_dir(x: usize, y: usize, w: usize, h: usize) -> V3 {
     v3(el.cos() * az.cos(), el.cos() * az.sin(), el.sin())
 }
 
-/// Whether the scene takes its ambient light from the sky's environment.
+/// Whether the scene takes its ambient light from the sky's environment. Around a planet
+/// only near the ground (below `planet::LEVEL_ALTITUDE`): the light is baked at the camera's
+/// place, which stands for the scene only there.
 pub fn active(scene: &crate::Scene) -> bool {
-    // Around a planet the light depends on the place on it: no environment.
-    scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.sun_light && scene.sky.environment && crate::planet::scene_planet(scene).is_none()
+    scene.background.mode == crate::scene::BackgroundMode::Sky
+        && scene.sky.sun_light
+        && scene.sky.environment
+        && (crate::planet::scene_planet(scene).is_none() || crate::planet::planet_spot(scene, scene.camera.position).is_some_and(|s| s.level()))
 }
+
+/// Around a planet the environment is baked again once the camera moved this far (planet
+/// metres).
+const PLANET_REBAKE: f64 = 2000.0;
 
 /// The environment of the scene's sky (cached for the last sky and cloud frame values; the
 /// bake marches the clouds once per radiance texel). `None` when it is not used.
 pub fn for_scene(scene: &crate::Scene) -> Option<Arc<SkyEnv>> {
     if !active(scene) {
         return None;
+    }
+    if crate::planet::scene_planet(scene).is_some() {
+        return planet_env(scene);
     }
     let f = SkyFrame::new(&scene.sky);
     let cf = CloudFrame::for_scene(scene, &f);
@@ -65,6 +76,90 @@ pub fn for_scene(scene: &crate::Scene) -> Option<Arc<SkyEnv>> {
     }
     Some(env)
 }
+
+/// The environment around a planet: baked at the camera, its place snapped to
+/// [`PLANET_REBAKE`] (cached for the last frame values and place).
+fn planet_env(scene: &crate::Scene) -> Option<Arc<SkyEnv>> {
+    let spot = crate::planet::planet_spot(scene, scene.camera.position)?;
+    let f = SkyFrame::for_scene(scene);
+    let sun = scene.sky.sun_dir();
+    let light = scene.lighting.lights.first().filter(|l| l.enabled).map_or([0.0; 3], |l| l.color.map(|c| c as f64 * l.intensity));
+    let pf = crate::planet::PlanetFrame::with_sun(scene, Some(0), sun, light)?;
+    let mut cf = CloudFrame::for_scene(scene, &f);
+    if let Some(cf) = cf.as_mut() {
+        cf.planet = Some(pf);
+    }
+    // The bake's place: over the ground under the camera, snapped so that small moves keep it.
+    let g = PLANET_REBAKE * spot.metre();
+    let q = scene.camera.position - spot.center;
+    let snapped = v3((q.x / g).round(), (q.y / g).round(), (q.z / g).round()) * g;
+    let up = if snapped.length() > 0.0 { snapped.normalize() } else { spot.up };
+    let under = crate::planet::planet_spot(scene, spot.center + up * q.length())?;
+    let surface = under.surface.max(under.ground);
+    let o = spot.center + up * ((q.length() / g).round() * g).max(surface + 2.0 * spot.metre());
+    let ground = scene.sky.ground_color.map(|c| c as f64);
+    type Key = (SkyFrame, Option<CloudFrame>, crate::planet::PlanetFrame, V3, [f64; 3]);
+    type Cache = Option<(Key, Arc<SkyEnv>)>;
+    static CACHE: Mutex<Cache> = Mutex::new(None);
+    let key = (f, cf, pf, o, ground);
+    if let Ok(c) = CACHE.lock()
+        && let Some((k, env)) = c.as_ref()
+        && *k == key
+    {
+        return Some(env.clone());
+    }
+    let env = Arc::new(bake_planet(&pf, cf.as_ref(), o, surface, ground));
+    if let Ok(mut c) = CACHE.lock() {
+        *c = Some((key, env.clone()));
+    }
+    Some(env)
+}
+
+/// Bakes the maps around a planet at `o` (world): the planet's air, the ground (a sphere of
+/// radius `surface` lit by the sun through the air, `ground` its color) and the cloud shell.
+/// Divided by the planet's daylight at `o`: the shading multiplies the ambient by the
+/// daylight at each point, so the place of the bake keeps its own light and the night side
+/// beyond it darkens.
+pub fn bake_planet(pf: &crate::planet::PlanetFrame, cf: Option<&CloudFrame>, o: V3, surface: f64, ground: [f64; 3]) -> SkyEnv {
+    use rayon::prelude::*;
+    let day = pf.daylight(o).max(0.05);
+    let oc = o - pf.center;
+    let radiance: Vec<[f32; 3]> = (0..ENV_W * ENV_H)
+        .into_par_iter()
+        .map(|i| {
+            let d = texel_dir(i % ENV_W, i / ENV_W, ENV_W, ENV_H);
+            // The ground sphere in front?
+            let b = oc.dot(d);
+            let disc = b * b - (oc.dot(oc) - surface * surface);
+            let hit = (disc > 0.0).then(|| -b - disc.sqrt()).filter(|t| *t > 0.0);
+            let (add, keep) = pf.air(o, d, hit.unwrap_or(f64::MAX), 0.5);
+            let behind = match hit {
+                Some(t) => {
+                    let p = o + d * t;
+                    let n = (p - pf.center).normalize();
+                    let pass = pf.sun_transmittance(p);
+                    let lit = n.dot(pf.sun_dir).max(0.0) * GROUND_SUN;
+                    [0, 1, 2].map(|k| ground[k] * pf.sun_light[k] / std::f64::consts::PI * pass[k] * lit)
+                }
+                None => [0.0; 3],
+            };
+            let air = [0, 1, 2].map(|k| behind[k] * keep[k] + add[k]);
+            let c = match cf {
+                Some(cf) => {
+                    let (keep, add) = crate::clouds::march(cf, o - cf.origin, d, hit.unwrap_or(f64::MAX), 0.5, air, &[]);
+                    [0, 1, 2].map(|k| air[k] * keep + add[k])
+                }
+                None => air,
+            };
+            c.map(|v| (v / day) as f32)
+        })
+        .collect();
+    SkyEnv { irradiance: irradiance_of(&radiance), radiance }
+}
+
+/// The share of the sun's light on the ground that the ground sends back into the ambient
+/// light (its color times this; the same as `sky::sync_sun`'s ground color around a planet).
+const GROUND_SUN: f64 = 0.1;
 
 /// Bakes the maps: the sky's air (ground below the horizon included) seen through the
 /// clouds from the world's origin.
@@ -85,6 +180,12 @@ pub fn bake(f: &SkyFrame, cf: Option<&CloudFrame>) -> SkyEnv {
             c.map(|v| v as f32)
         })
         .collect();
+    SkyEnv { irradiance: irradiance_of(&radiance), radiance }
+}
+
+/// The irradiance map of a radiance map (cosine-weighted mean around each normal).
+fn irradiance_of(radiance: &[[f32; 3]]) -> Vec<[f32; 3]> {
+    use rayon::prelude::*;
     // Solid angle of each radiance row (equal-angle rows: smaller toward the poles).
     let dirs: Vec<(V3, f64)> = (0..ENV_W * ENV_H)
         .map(|i| {
@@ -93,13 +194,13 @@ pub fn bake(f: &SkyFrame, cf: Option<&CloudFrame>) -> SkyEnv {
             (d, solid)
         })
         .collect();
-    let irradiance: Vec<[f32; 3]> = (0..IRR_W * IRR_H)
+    (0..IRR_W * IRR_H)
         .into_par_iter()
         .map(|i| {
             let n = texel_dir(i % IRR_W, i / IRR_W, IRR_W, IRR_H);
             let mut sum = [0.0f64; 3];
             let mut weight = 0.0;
-            for ((d, solid), l) in dirs.iter().zip(&radiance) {
+            for ((d, solid), l) in dirs.iter().zip(radiance) {
                 let c = n.dot(*d);
                 if c > 0.0 {
                     let w = c * solid;
@@ -111,8 +212,7 @@ pub fn bake(f: &SkyFrame, cf: Option<&CloudFrame>) -> SkyEnv {
             }
             sum.map(|s| (s / weight.max(1e-12)) as f32)
         })
-        .collect();
-    SkyEnv { radiance, irradiance }
+        .collect()
 }
 
 /// Bilinear lookup of a `w` × `h` map in direction `d` (wraps around, clamps at the poles).
