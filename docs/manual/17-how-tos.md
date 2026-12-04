@@ -414,6 +414,19 @@ Example scene: `forest.rmb`.
 
 ![A planet from space](images/howto-planet.jpg)
 
+## Fly down to a planet's surface
+
+1. Start with the whole planet in view (**Camera › Planet › Back to orbit**).
+2. Turn the view so the place to land on is in the middle of the image.
+3. Set **Landing height** (for example 300 m) and **Fly-down length** (for example 12 s) in
+   **Camera › Planet**, then click **Fly-down animation**. The keyframes appear in the
+   animation panel (**Animation** in the top bar); play them there.
+4. To look around down there first, click **Land here** instead. In **Fly** mode (Tab) the
+   horizon stays level while you turn and fly; the speed slows down near the ground by itself.
+   **Back to orbit** brings the whole planet back into view.
+5. Render the animation with **Export › Animation**. Clouds and a **Weather** preset make the
+   way through the air more lively.
+
 ## Render an animation on several computers
 
 1. Copy RMandelbulb3D (the same version) to the computers that should help and start

@@ -12,6 +12,11 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- Camera › Planet: **Land here** puts the camera at a chosen height over the ground in the
+  middle of the view, **Fly-down animation** adds keyframes for a steady flight from orbit down
+  to it, and **Back to orbit** shows the whole planet again. The view shows the altitude.
+- Close to a planet the navigation keeps the horizon level: turns go about the planet's up,
+  flying follows the curve of the ground, and orbiting a point on the ground stays level.
 ## [1.16.0] - 2026-12-04
 
 - Precision *Auto* switches to deep zoom only when the main fractal is in front of the camera:

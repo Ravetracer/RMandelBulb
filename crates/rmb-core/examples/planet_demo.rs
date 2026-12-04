@@ -4,8 +4,9 @@
 //! with its night side (`orbit.rmb`), its rim over the horizon from a low orbit (`limb.rmb`),
 //! the coast at sunset from a plane's height (`coast.rmb`), the other presets from space
 //! (`ocean.rmb`, `desert.rmb`, `ice.rmb`, `alien.rmb`), the clouds from space (`clouds.rmb`),
-//! the night side with city lights (`night.rmb`) and rain under the clouds (`rain.rmb`). The
-//! main fractal stays inside the planet, out of sight.
+//! the night side with city lights (`night.rmb`), rain under the clouds (`rain.rmb`) and a
+//! fly-down animation from orbit to 300 m over a coast (`flydown.rmb`). The main fractal stays
+//! inside the planet, out of sight.
 use rmb_core::compose::{ObjectMaterial, Pattern, Primitive, SceneObject, Shape, Transform};
 use rmb_core::planet::PlanetPreset;
 use rmb_core::scene::{ColorStop, Light};
@@ -127,6 +128,24 @@ fn main() {
     s.sky.weather.apply_preset("Downpour");
     view(&mut s, v3(-0.2, -0.55, 0.81), 0.0004, v3(1.0, 0.0, 0.0), 2.0, 40.0, 25.0);
     save(&s, "rain.rmb");
+
+    // A fly-down from orbit to 300 m over a coast in the afternoon (Camera › Planet ›
+    // Fly-down animation).
+    let mut s = cloudy(base(vec![planet(PlanetPreset::Earthlike), sea()], 200.0, 35.0), "Fair weather");
+    s.camera.position = v3(-11.0, -6.0, 3.0);
+    s.camera.look_at(V3::ZERO, v3(0.0, 0.0, 1.0));
+    let spot = rmb_core::planet::planet_spot(&s, v3(-0.2, -0.55, 0.81)).unwrap();
+    let cams = rmb_core::planet::fly_down(&s, &s.camera, spot.center + spot.up * spot.surface, 300.0).unwrap();
+    let n = cams.len();
+    let mut anim = rmb_core::animation::Animation { fps: 30.0, ..Default::default() };
+    let frames = (30.0 * 12.0 / (n - 1) as f64).round() as u32;
+    for (i, c) in cams.into_iter().enumerate() {
+        use rmb_core::animation::Easing;
+        let easing = if i == 0 { Easing::EaseIn } else if i + 2 == n { Easing::EaseOut } else { Easing::Linear };
+        anim.keyframes.push(rmb_core::animation::Keyframe { scene: Scene { camera: c, ..s.clone() }, frames, easing, time_s: None });
+    }
+    s.animation = Some(anim);
+    save(&s, "flydown.rmb");
 
     for (preset, name) in [(PlanetPreset::Ocean, "ocean.rmb"), (PlanetPreset::Desert, "desert.rmb"), (PlanetPreset::Ice, "ice.rmb"), (PlanetPreset::Alien, "alien.rmb")] {
         let mut objects = vec![planet(preset)];

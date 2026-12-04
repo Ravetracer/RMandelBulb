@@ -82,6 +82,11 @@ pub struct Viewport {
     nav_scale: f64,
     /// Fly speed multiplier (wheel in fly mode).
     pub fly_speed: f64,
+    /// Camera › Planet: landing height in planet metres and fly-down length in seconds.
+    pub land_m: f64,
+    pub fly_down_s: f64,
+    /// A message for the status bar (the app shows and clears it).
+    pub notice: Option<String>,
     /// Recent camera positions for the lens drops after leaving the water.
     lens: LensWet,
     /// Rendered size of the last frame.
@@ -187,6 +192,9 @@ impl Viewport {
             pivot: None,
             nav_scale: 0.1,
             fly_speed: 1.0,
+            land_m: 300.0,
+            fly_down_s: 12.0,
+            notice: None,
             lens: LensWet::default(),
             render_size: (0, 0),
             pass_start: Instant::now(),
@@ -634,6 +642,30 @@ impl Viewport {
         self.cpu_texture.as_ref().map(|t| t.id())
     }
 
+    /// Turns the view (radians). Close to a planet the yaw goes about the planet's up, so the
+    /// horizon stays level.
+    fn turn(scene: &mut Scene, yaw: f64, pitch: f64, roll: f64) {
+        match rmb_core::planet::planet_spot(scene, scene.camera.position).filter(|s| s.level()) {
+            Some(s) => {
+                scene.camera.yaw_about(s.up, yaw);
+                scene.camera.rotate_local(0.0, pitch, roll);
+            }
+            None => scene.camera.rotate_local(yaw, pitch, roll),
+        }
+    }
+
+    /// Moves the camera by `d`; close to a planet the view turns with the curve of the ground
+    /// (the horizon stays where it was in the image).
+    fn shift(scene: &mut Scene, d: V3) {
+        let before = rmb_core::planet::planet_spot(scene, scene.camera.position).filter(|s| s.level()).map(|s| s.up);
+        scene.camera.position += d;
+        if let Some(from) = before
+            && let Some(to) = rmb_core::planet::planet_spot(scene, scene.camera.position).map(|s| s.up)
+        {
+            rmb_core::planet::carry_horizon(&mut scene.camera, from, to);
+        }
+    }
+
     fn screen(rect: Rect, p: egui::Pos2) -> (f64, f64) {
         (((p.x - rect.left()) / rect.width() * 2.0 - 1.0) as f64, (1.0 - (p.y - rect.top()) / rect.height() * 2.0) as f64)
     }
@@ -709,12 +741,13 @@ impl Viewport {
             let shift = ui.input(|i| i.modifiers.shift);
             if resp.dragged_by(PointerButton::Primary) && self.mode == NavMode::Orbit && !shift {
                 if let Some(pv) = self.pivot {
-                    let up = scene.camera.up;
+                    // Around a point on a planet: about its up there, the ground stays level.
+                    let up = rmb_core::planet::planet_spot(scene, pv).filter(|s| s.level()).map_or(scene.camera.up, |s| s.up);
                     scene.camera.orbit(pv, up, dx * speed, -dy * speed);
                 }
             } else if resp.dragged_by(PointerButton::Primary) || resp.dragged_by(PointerButton::Middle) {
                 // Look around (rotate in place); with Shift in orbit mode as well.
-                scene.camera.rotate_local(dx * speed * 0.5, -dy * speed * 0.5, 0.0);
+                Self::turn(scene, dx * speed * 0.5, -dy * speed * 0.5, 0.0);
             } else if resp.dragged_by(PointerButton::Secondary) {
                 let dist = self.pivot.map(|p| (p - scene.camera.position).length()).unwrap_or_else(|| self.nav_distance(scene) * 2.0);
                 let per_px = 2.0 * scene.camera.tan_half_fov() * dist / rect.height() as f64;
@@ -775,7 +808,7 @@ impl Viewport {
             // Raw mouse motion: no limits at the window border, full turns and loops.
             let m = ui.input(|i| i.pointer.motion()).unwrap_or_default();
             if m != egui::Vec2::ZERO {
-                scene.camera.rotate_local(m.x as f64 * speed * 0.5 * fine_keys, -(m.y as f64) * speed * 0.5 * inv * fine_keys, 0.0);
+                Self::turn(scene, m.x as f64 * speed * 0.5 * fine_keys, -(m.y as f64) * speed * 0.5 * inv * fine_keys, 0.0);
                 self.nav();
             }
             ui.ctx().request_repaint();
@@ -792,12 +825,13 @@ impl Viewport {
             if fwd != 0.0 || side != 0.0 || upd != 0.0 {
                 let d = self.nav_distance(scene);
                 let v = d * 1.5 * self.fly_speed * if fast { 4.0 } else { 1.0 } * dt;
-                let c = &mut scene.camera;
-                c.position = c.position + c.forward * (fwd * v) + c.right * (side * v) + c.up * (upd * v);
+                let c = &scene.camera;
+                let d = c.forward * (fwd * v) + c.right * (side * v) + c.up * (upd * v);
+                Self::shift(scene, d);
                 self.nav();
             }
             if roll != 0.0 || yaw != 0.0 || pitch != 0.0 {
-                scene.camera.rotate_local(yaw * dt * 0.8, pitch * dt * 0.8, roll * dt * 1.2);
+                Self::turn(scene, yaw * dt * 0.8, pitch * dt * 0.8, roll * dt * 1.2);
                 self.nav();
             }
         }
@@ -862,6 +896,10 @@ impl Viewport {
         }
         if self.mouse_look {
             y += pill(format!("{}  Mouse look: move the mouse to steer  ·  Space or Esc releases the mouse", crate::icons::FLY), theme::ACCENT, y);
+        }
+        if let Some(s) = rmb_core::planet::planet_spot(&doc.scene, doc.scene.camera.position) {
+            let level = if s.level() { "  ·  horizon kept level" } else { "" };
+            y += pill(format!("{}  Altitude {}{level}", crate::icons::INFO, altitude_text(s.metres())), theme::TEXT_MUTED, y);
         }
         if self.compiling() {
             y += pill(format!("{}  Compiling shader…", crate::icons::GEAR), theme::TEXT, y);
@@ -984,4 +1022,19 @@ fn window_size(ctx: &egui::Context) -> Option<egui::Vec2> {
         return None;
     }
     ctx.input(|i| i.viewport().inner_rect.or(i.raw.screen_rect).map(|r| r.size()))
+}
+
+/// A planet altitude in metres as text: metres below 1 km, else kilometres; "below the
+/// surface" under it.
+pub fn altitude_text(m: f64) -> String {
+    if m < 0.0 {
+        return "below the surface".into();
+    }
+    if m < 1000.0 {
+        format!("{m:.0} m")
+    } else if m < 100_000.0 {
+        format!("{:.1} km", m / 1000.0)
+    } else {
+        format!("{:.0} km", m / 1000.0)
+    }
 }

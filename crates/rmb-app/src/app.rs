@@ -910,6 +910,9 @@ impl eframe::App for App {
         });
         egui::Panel::right("inspector").resizable(true).default_size(340.0).size_range(300.0..=520.0).frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::symmetric(12, 10))).show(ui, |ui| {
             self.inspector.show(ui, &mut self.doc.scene, &mut self.view);
+            if let Some(m) = self.view.notice.take() {
+                self.notify(m);
+            }
         });
         if self.explorer.open {
             let mut picked = None;

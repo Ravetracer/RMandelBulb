@@ -471,6 +471,61 @@ enum Place {
     AimCenter,
 }
 
+/// Camera › Planet: landing, the fly-down animation and back to orbit.
+fn planet_camera(ui: &mut Ui, scene: &mut Scene, view: &mut Viewport) {
+    use rmb_core::planet;
+    let spot = planet::planet_spot(scene, scene.camera.position);
+    if let Some(s) = spot {
+        ui.label(RichText::new(format!("Altitude {} above the ground or the sea.", crate::viewport::altitude_text(s.metres()))).size(theme::fs(11.0)).color(theme::TEXT_MUTED));
+    }
+    widgets::grid(ui, "planet-cam", |ui| {
+        widgets::slider_log(ui, "Landing height", "Height above the ground or the sea where Land here and the fly-down end, in metres of the planet (a 500 km world)", &mut view.land_m, 2.0..=20000.0, 300.0);
+        widgets::slider(ui, "Fly-down length", "Seconds of the fly-down animation", &mut view.fly_down_s, 2.0..=60.0, 12.0);
+    });
+    // The landing place: the ground in the middle of the view, else the ground below the camera.
+    let target = |scene: &Scene| {
+        rmb_core::render::cpu::pick_center(scene).map(|(_, h)| h).filter(|h| planet::planet_spot(scene, *h).is_some_and(|s| s.altitude.abs() < s.ground * 0.05)).or_else(|| spot.map(|s| s.center + s.up * s.surface))
+    };
+    ui.horizontal_wrapped(|ui| {
+        if ui.button("Land here").on_hover_text("Puts the camera at the landing height over the ground in the middle of the view (or below the camera when the view misses the planet), looking along the ground").clicked() {
+            match target(scene).and_then(|t| planet::landing(scene, &scene.camera, t, view.land_m)) {
+                Some(c) => {
+                    scene.camera = c;
+                    view.notice = Some(format!("Landed {} above the ground", crate::viewport::altitude_text(view.land_m)));
+                }
+                None => view.notice = Some("Nothing to land on: no planet in the scene".into()),
+            }
+        }
+        if ui.button("Fly-down animation").on_hover_text("Adds keyframes to the animation (Window › Timeline) for a flight from this view down to the landing height over the ground in the middle of the view: the altitude falls by the same factor per keyframe, so the flight feels steady from orbit to the ground").clicked() {
+            match target(scene).and_then(|t| planet::fly_down(scene, &scene.camera, t, view.land_m)) {
+                Some(cams) => {
+                    let n = cams.len();
+                    let base = Scene { animation: None, ..scene.clone() };
+                    let anim = scene.animation.get_or_insert_with(Default::default);
+                    if anim.keyframes.is_empty() {
+                        anim.timing = rmb_core::animation::Timing::Keyframes;
+                    }
+                    let frames = ((anim.fps.clamp(1.0, 240.0) * view.fly_down_s) / (n - 1).max(1) as f64).round().max(1.0) as u32;
+                    for (i, c) in cams.into_iter().enumerate() {
+                        let easing = if i == 0 { rmb_core::animation::Easing::EaseIn } else if i + 2 == n { rmb_core::animation::Easing::EaseOut } else { rmb_core::animation::Easing::Linear };
+                        anim.keyframes.push(rmb_core::animation::Keyframe { scene: Scene { camera: c, ..base.clone() }, frames, easing, time_s: None });
+                    }
+                    let timing = if anim.timing == rmb_core::animation::Timing::Keyframes { "" } else { " (the animation's timing is not \"Per keyframe\": its own times apply)" };
+                    view.notice = Some(format!("Added {n} keyframes for a {:.0} s fly-down{timing}; play it in the timeline", view.fly_down_s));
+                }
+                None => view.notice = Some("No fly-down: no planet in the scene".into()),
+            }
+        }
+        if ui.button("Back to orbit").on_hover_text("Puts the camera far out over the place below it, the whole planet in view").clicked()
+            && let Some(c) = planet::orbit_view(scene, &scene.camera)
+        {
+            scene.camera = c;
+            view.notice = Some("Back in orbit: the whole planet in view".into());
+        }
+    });
+    ui.label(RichText::new("Below 50 km the turns keep the horizon level and flying follows the curve of the ground; the fly speed follows the altitude.").size(theme::fs(11.0)).color(theme::TEXT_MUTED));
+}
+
 fn camera(ui: &mut Ui, scene: &mut Scene, view: &mut Viewport) {
     if widgets::section(ui, "Navigation", false).open {
         widgets::segmented(
@@ -490,11 +545,15 @@ fn camera(ui: &mut Ui, scene: &mut Scene, view: &mut Viewport) {
                 let up = scene.camera.up;
                 scene.camera.look_at(V3::ZERO, up);
             }
-            if ui.button("Level").on_hover_text("Remove the roll: make +z point up on screen").clicked() {
+            if ui.button("Level").on_hover_text("Remove the roll: make +z point up on screen (close to a planet: its up there)").clicked() {
                 let target = scene.camera.position + scene.camera.forward;
-                scene.camera.look_at(target, v3(0.0, 0.0, 1.0));
+                let up = rmb_core::planet::planet_spot(scene, scene.camera.position).filter(|s| s.level()).map_or(v3(0.0, 0.0, 1.0), |s| s.up);
+                scene.camera.look_at(target, up);
             }
         });
+    }
+    if rmb_core::planet::scene_planet(scene).is_some() && widgets::section(ui, "Planet", false).open {
+        planet_camera(ui, scene, view);
     }
     let d = rmb_core::scene::Camera::default();
     let c = &mut scene.camera;

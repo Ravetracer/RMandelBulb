@@ -961,6 +961,15 @@ cargo clippy -j 8 --workspace --all-targets
   `around_a_planet_*`, `city_lights_*`, `the_clouds_wrap_*`, `the_weather_works_*`, GPU
   `gpu_matches_cpu_around_a_planet_with_weather`.
 - Precision: f32 on the GPU limits ground detail to about a millionth of the radius.
+- Navigation (phase 3): `planet::planet_spot(scene, p)` (center, radial up, surface radius
+  with all octaves or the sea, altitude); `level()` below `LEVEL_ALTITUDE` (0.1 R). The
+  viewport's `turn` yaws about the radial up and `shift` calls `carry_horizon` after a move;
+  orbit drags about the up at the pivot. Speed stays the DE at the camera (~0.4 × altitude,
+  test `navigation_speed_follows_the_altitude`). Camera › Planet (`inspector::planet_camera`):
+  `landing` (heading = view projected on the ground, `LANDING_PITCH` down), `fly_down` (altitude
+  × 1/`FLY_DOWN_STEP` per key, the way along the great circle by the altitude lost, look at the
+  target then blend to the landing view; first key EaseIn, last segment EaseOut),
+  `orbit_view`. `planet_demo` writes `flydown.rmb`.
 
 ## Sea to the horizon
 

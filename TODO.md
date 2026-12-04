@@ -54,7 +54,9 @@ example before and after. Real-time features (live input, VR preview) are out of
             (`planet::PlanetFrame`, switch `PLANET`), sun through the air, dark night side
       - [x] Phase 2: clouds as a shell around the planet; weather and window lights on the
             curved ground; night sky (stars, moon) from space
-      - [ ] Phase 3: fly-down helper with altitude-scaled navigation speed; manual and how-to
+      - [x] Phase 3: fly-down helper with altitude-scaled navigation speed; manual and how-to
+            (`planet::planet_spot`, `landing`, `fly_down`, `orbit_view`, `carry_horizon`;
+            Camera › Planet; level horizon below `LEVEL_ALTITUDE`)
       - [ ] Phase 4: fractal relief on the planet; plants and flocks on it
 - [x] Breeding: pick two (or more) scenes as parents; children mix formulas, parameters,
       colors, materials and lighting (crossover per setting group plus a little mutation);

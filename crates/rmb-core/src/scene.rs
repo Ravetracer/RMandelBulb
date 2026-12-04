@@ -254,6 +254,15 @@ impl Camera {
         self.orthonormalize();
     }
 
+    /// Turns the camera about the world axis `axis` (unit vector through the camera) by `yaw`
+    /// radians, in the sense of [`Camera::rotate_local`]'s yaw.
+    pub fn yaw_about(&mut self, axis: V3, yaw: f64) {
+        self.forward = self.forward.rotate(axis, -yaw);
+        self.right = self.right.rotate(axis, -yaw);
+        self.up = self.up.rotate(axis, -yaw);
+        self.orthonormalize();
+    }
+
     /// Orbits the camera about `pivot`: yaw about the world axis `axis`, pitch about the camera's right axis.
     pub fn orbit(&mut self, pivot: V3, axis: V3, yaw: f64, pitch: f64) {
         let rel = self.position - pivot;

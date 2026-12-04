@@ -601,6 +601,165 @@ pub fn space_sky(scene: &mut crate::scene::Scene) {
     scene.lighting.ambient = 1.0;
 }
 
+/// Below this altitude (share of the ground radius: 50 km on the 500 km world) navigation
+/// keeps the horizon level: turns go about the planet's up and moves carry it along the curve.
+pub const LEVEL_ALTITUDE: f64 = 0.1;
+
+/// How far the landing view looks down from the horizon (degrees).
+pub const LANDING_PITCH: f64 = 8.0;
+
+/// A point's place over the scene's planet.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlanetSpot {
+    /// The planet's center (world).
+    pub center: V3,
+    /// Up there: away from the center (unit vector).
+    pub up: V3,
+    /// World radius of the surface below the point: the ground with all octaves, or the sea
+    /// where it lies higher.
+    pub surface: f64,
+    /// World radius of the mean ground.
+    pub ground: f64,
+    /// Height above that surface (world units; negative below it).
+    pub altitude: f64,
+}
+
+impl PlanetSpot {
+    /// One planet metre in world units.
+    pub fn metre(&self) -> f64 {
+        self.ground * PLANET_METRE
+    }
+
+    /// The altitude in planet metres.
+    pub fn metres(&self) -> f64 {
+        self.altitude / self.metre()
+    }
+
+    /// Close enough to keep the horizon level (`LEVEL_ALTITUDE`).
+    pub fn level(&self) -> bool {
+        self.altitude < LEVEL_ALTITUDE * self.ground
+    }
+}
+
+/// Where the world point `p` lies over the scene's planet (None without one).
+pub fn planet_spot(scene: &crate::scene::Scene, p: V3) -> Option<PlanetSpot> {
+    let (o, prim) = scene_planet(scene)?;
+    let a = prim.params();
+    let size = o.transform.size();
+    let scale = size.x.min(size.y).min(size.z);
+    let center = o.transform.position;
+    let rel = p - center;
+    let r = rel.length();
+    let up = if r > 0.0 { rel * (1.0 / r) } else { v3(0.0, 0.0, 1.0) };
+    let inv = o.transform.inverse_rotation();
+    let ul = v3(inv[0][0] * up.x + inv[0][1] * up.y + inv[0][2] * up.z, inv[1][0] * up.x + inv[1][1] * up.y + inv[1][2] * up.z, inv[2][0] * up.x + inv[2][1] * up.y + inv[2][2] * up.z);
+    let rg = radius(&a);
+    let mut top = rg + planet_height(&a, ul, OCTAVES as f64);
+    let sea = scene.objects.iter().any(|w| w.enabled && matches!(w.shape, crate::compose::Shape::Primitive(Primitive::Water { .. })));
+    if sea {
+        top = top.max(rg + a[7]);
+    }
+    let surface = top * scale;
+    Some(PlanetSpot { center, up, surface, ground: rg * scale, altitude: r - surface })
+}
+
+/// Turns `cam` with the rotation that carries the direction `from` to `to` (both unit
+/// vectors): moving over the curved ground, the horizon stays where it was in the image.
+pub fn carry_horizon(cam: &mut crate::scene::Camera, from: V3, to: V3) {
+    let axis = from.cross(to);
+    let s = axis.length();
+    if s < 1e-15 {
+        return;
+    }
+    let (k, angle) = (axis * (1.0 / s), s.atan2(from.dot(to)));
+    cam.right = cam.right.rotate(k, angle);
+    cam.up = cam.up.rotate(k, angle);
+    cam.forward = cam.forward.rotate(k, angle);
+    cam.orthonormalize();
+}
+
+/// The camera `metres` planet metres above the surface at the world point `target` (on or
+/// near the planet), looking along the ground in the direction the camera `from` looked, a
+/// little down (`LANDING_PITCH`). None without a planet.
+pub fn landing(scene: &crate::scene::Scene, from: &crate::scene::Camera, target: V3, metres: f64) -> Option<crate::scene::Camera> {
+    let s = planet_spot(scene, target)?;
+    let up = s.up;
+    let position = s.center + up * (s.surface + metres.max(0.0) * s.metre());
+    let flat = |v: V3| v - up * v.dot(up);
+    let mut heading = flat(from.forward);
+    if heading.length() < 1e-6 {
+        heading = flat(from.up);
+    }
+    if heading.length() < 1e-6 {
+        heading = tangents(up).0;
+    }
+    let (sp, cp) = LANDING_PITCH.to_radians().sin_cos();
+    let forward = heading.normalize() * cp - up * sp;
+    let mut cam = crate::scene::Camera { position, ..from.clone() };
+    cam.look_at(position + forward, up);
+    Some(cam)
+}
+
+/// The camera far out over the point under `from`, the planet whole in view (about three
+/// radii from its center), its image up kept. None without a planet.
+pub fn orbit_view(scene: &crate::scene::Scene, from: &crate::scene::Camera) -> Option<crate::scene::Camera> {
+    let s = planet_spot(scene, from.position)?;
+    let tan = from.tan_half_fov().max(0.05);
+    // The whole disc (and its air rim) fills about 80 % of the image height.
+    let dist = s.ground * (1.2 / (0.8 * tan)).max(1.5);
+    let position = s.center + s.up * dist;
+    let mut cam = crate::scene::Camera { position, ..from.clone() };
+    let hint = if from.forward.cross(s.up).length() > 1e-3 { s.up.cross(from.right) } else { from.up };
+    cam.look_at(s.center, if hint.length() > 1e-6 { hint } else { tangents(s.up).0 });
+    Some(cam)
+}
+
+/// Altitude factor from one fly-down keyframe to the next.
+pub const FLY_DOWN_STEP: f64 = 3.0;
+
+/// Keyframe cameras of a flight from `from` down to `metres` above the ground at the world
+/// point `target`: the altitude falls by `FLY_DOWN_STEP` per keyframe (even keyframe times give
+/// a steady feel from orbit to the ground), the way over the ground is mostly flown high up,
+/// the view looks at the landing place and rises to the horizon at the end. The first camera
+/// is `from`, the last [`landing`]. None without a planet.
+pub fn fly_down(scene: &crate::scene::Scene, from: &crate::scene::Camera, target: V3, metres: f64) -> Option<Vec<crate::scene::Camera>> {
+    let end = landing(scene, from, target, metres)?;
+    let s0 = planet_spot(scene, from.position)?;
+    let s1 = planet_spot(scene, end.position)?;
+    let (a0, a1) = (s0.altitude, s1.altitude.max(s1.metre() * 0.01));
+    if a0 <= a1 * 1.5 {
+        return Some(vec![from.clone(), end]);
+    }
+    let n = ((a0 / a1).ln() / FLY_DOWN_STEP.ln()).ceil().clamp(2.0, 40.0) as usize;
+    let heading = {
+        let f = end.forward - s1.up * end.forward.dot(s1.up);
+        if f.length() > 1e-9 { f.normalize() } else { tangents(s1.up).0 }
+    };
+    let angle = s0.up.dot(s1.up).clamp(-1.0, 1.0).acos();
+    let mut keys = vec![from.clone()];
+    for k in 1..n {
+        let t = k as f64 / n as f64;
+        let alt = a0 * (a1 / a0).powf(t);
+        let w = ((a0 - alt) / (a0 - a1)).clamp(0.0, 1.0);
+        // The up direction along the great circle from the start to the landing place.
+        let u = if angle < 1e-9 { s1.up } else { (s0.up * ((1.0 - w) * angle).sin() + s1.up * (w * angle).sin()) * (1.0 / angle.sin()) };
+        let u = u.normalize();
+        let under = planet_spot(scene, s0.center + u * s0.ground)?;
+        let position = s0.center + u * (under.surface + alt);
+        // Looking at the landing place, rising toward the landing view in the second half.
+        let e = ((t - 0.4) / 0.6).clamp(0.0, 1.0);
+        let e = e * e * (3.0 - 2.0 * e);
+        let look = (target - position).normalize();
+        let forward = (look * (1.0 - e) + end.forward * e).normalize();
+        let hint = (heading * (1.0 - e) + u * e).normalize();
+        let mut cam = crate::scene::Camera { position, ..from.clone() };
+        cam.look_at(position + forward, hint);
+        keys.push(cam);
+    }
+    keys.push(end);
+    Some(keys)
+}
+
 /// A dither per ray direction for the air's steps (antialiasing samples get others; march.wgsl
 /// the same).
 pub fn air_jitter(d: V3) -> f64 {
@@ -855,6 +1014,71 @@ mod tests {
         (scene.sky.azimuth, scene.sky.elevation) = (0.0, 30.0);
         scene.camera.position = v3(-11.0, 0.0, 0.0);
         scene
+    }
+
+    #[test]
+    fn navigation_speed_follows_the_altitude() {
+        // The fly speed comes from the distance estimate at the camera: near a planet it must
+        // shrink with the altitude, from orbit down to a few metres.
+        let scene = space_scene();
+        let s0 = planet_spot(&scene, v3(0.3, 0.8, 0.5).normalize() * 3.0).unwrap();
+        for m in [10.0, 1000.0, 100000.0] {
+            let mut sc = scene.clone();
+            sc.camera.position = s0.center + s0.up * (s0.surface + m * s0.metre());
+            let spot = planet_spot(&sc, sc.camera.position).unwrap();
+            assert!((spot.metres() - m).abs() < m * 1e-6, "{m}: {}", spot.metres());
+            let ratio = crate::render::cpu::distance_at_camera(&sc) / spot.altitude;
+            assert!((0.2..=1.0).contains(&ratio), "{m} m: {ratio}");
+        }
+    }
+
+    #[test]
+    fn moving_over_the_planet_keeps_the_horizon() {
+        let scene = space_scene();
+        let s = planet_spot(&scene, v3(0.0, -1.0, 0.0) * 3.0).unwrap();
+        let mut cam = landing(&scene, &scene.camera, s.center + s.up * s.surface, 500.0).unwrap();
+        let spot = planet_spot(&scene, cam.position).unwrap();
+        assert!(spot.level());
+        assert!((spot.metres() - 500.0).abs() < 1e-3, "{}", spot.metres());
+        // No roll; looking down by the landing pitch.
+        assert!(cam.right.dot(spot.up).abs() < 1e-9);
+        assert!((cam.forward.dot(spot.up) + LANDING_PITCH.to_radians().sin()).abs() < 1e-9);
+        // Flying 200 km along the view: carried along, the horizon stays as it was.
+        let (pitch, roll) = (cam.forward.dot(spot.up), cam.right.dot(spot.up));
+        for _ in 0..20 {
+            let before = planet_spot(&scene, cam.position).unwrap().up;
+            cam.position += cam.forward.cross(spot.up).cross(before).normalize() * (10.0 * planet_km(s.ground));
+            let after = planet_spot(&scene, cam.position).unwrap().up;
+            carry_horizon(&mut cam, before, after);
+        }
+        let up = planet_spot(&scene, cam.position).unwrap().up;
+        assert!((cam.forward.dot(up) - pitch).abs() < 1e-9 && (cam.right.dot(up) - roll).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_fly_down_descends_from_orbit_to_the_landing_place() {
+        let mut scene = space_scene();
+        scene.camera.look_at(V3::ZERO, v3(0.0, 0.0, 1.0));
+        let (_, hit) = crate::render::cpu::pick(&scene, 0.3, 0.2, 640, 360).expect("planet");
+        let keys = fly_down(&scene, &scene.camera, hit, 300.0).unwrap();
+        assert!(keys.len() >= 8 && keys.len() <= 40, "{}", keys.len());
+        assert_eq!(keys[0], scene.camera);
+        let alt = |c: &crate::scene::Camera| planet_spot(&scene, c.position).unwrap().altitude;
+        let last = keys.last().unwrap();
+        let spot = planet_spot(&scene, last.position).unwrap();
+        assert!((spot.metres() - 300.0).abs() < 1e-3);
+        assert!((spot.up - planet_spot(&scene, hit).unwrap().up).length() < 1e-9);
+        for w in keys.windows(2) {
+            // Steadily lower, never into the ground, also halfway between the keys.
+            assert!(alt(&w[1]) < alt(&w[0]));
+            let mid = (w[0].position + w[1].position) * 0.5;
+            assert!(planet_spot(&scene, mid).unwrap().altitude > 0.0);
+            assert!(w[1].right.length() > 0.99);
+        }
+        // Back up: the whole planet in view.
+        let up = orbit_view(&scene, last).unwrap();
+        assert!((up.position - spot.center).length() > 2.0 * spot.ground);
+        assert!((up.forward + planet_spot(&scene, up.position).unwrap().up).length() < 1e-9);
     }
 
     #[test]

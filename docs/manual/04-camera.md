@@ -92,7 +92,27 @@ Below them:
 |--------|--------------|
 | Reset view | Puts the camera back to the default position, looking at the origin. When the main fractal has a single formula that suggests a view (box fractals, Kleinian sets), it goes to that view. |
 | Look at origin | Turns the camera toward the point (0, 0, 0). |
-| Level | Removes the roll, so that +z points up on the screen again. |
+| Level | Removes the roll, so that +z points up on the screen again (close to a planet: the planet's up at the camera). |
+
+### Planet
+
+With a planet in the scene (see "Scene composition"), this section helps to get from orbit to
+the ground and back. Above it, the altitude over the ground or the sea is shown; the view shows
+it too, top left.
+
+| Setting or button | What it does | Default |
+|-------------------|--------------|---------|
+| Landing height | Height over the ground or the sea where **Land here** and the fly-down end, in metres of the planet (a world of 500 km radius). | 300 m (2 m – 20 km) |
+| Fly-down length | Length of the fly-down animation in seconds. | 12 s |
+| Land here | Puts the camera at the landing height over the ground in the middle of the view, looking along the ground a little down. When the view misses the planet, it lands below the camera. | |
+| Fly-down animation | Adds keyframes to the animation (**Animation** in the top bar) for a flight from the current view down to the landing height over the ground in the middle of the view. The altitude falls by the same factor (three) from keyframe to keyframe, so the flight feels steady from orbit to the ground; most of the way over the ground is flown high up, and at the end the view rises to the horizon. The keyframes come after the existing ones; with **Per keyframe** timing they share the length. | |
+| Back to orbit | Puts the camera far out over the place below it, with the whole planet in view. | |
+
+Close to the planet (below 50 km) the navigation keeps the horizon level: turning left and
+right goes about the planet's up at the camera, flying along carries the view over the curve of
+the ground, and orbiting a point on the ground turns about the up there. Higher up the camera
+turns about its own axes as usual. The fly speed follows the distance to the surface, so it
+also slows down from orbit to the ground by itself.
 
 ### Position
 
