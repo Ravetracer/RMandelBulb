@@ -45,7 +45,7 @@ example before and after. Real-time features (live input, VR preview) are out of
 - [ ] Planet mode: a landscape or fractal wrapped around a sphere with the sky's curvature,
       seen whole from orbit (atmosphere rim, clouds as a shell) and flown down to the surface
       in one camera move; level of detail by distance so the far view stays cheap
-- [ ] Breeding: pick two (or more) scenes as parents; children mix formulas, parameters,
+- [x] Breeding: pick two (or more) scenes as parents; children mix formulas, parameters,
       colors, materials and lighting (crossover per setting group plus a little mutation);
       the Explore lane shows a generation, the chosen children become the next parents
 

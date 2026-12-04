@@ -33,8 +33,8 @@ export.
   AI denoiser.
 - **Animate** with keyframes and recorded flights, smooth camera paths and motion blur, and
   export movies or image sequences.
-- **Start quickly** from presets, batches of random fractals or variants of the current scene
-  in the explore lane.
+- **Start quickly** from presets, batches of random fractals, variants of the current scene
+  or children bred from scenes you like in the explore lane.
 
 ![A quaternion Julia set](images/preset-quaternion-julia.jpg)
 

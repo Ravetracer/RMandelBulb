@@ -6,6 +6,7 @@
 pub mod animation;
 pub mod assets;
 pub mod audio;
+pub mod breed;
 pub mod compose;
 pub mod explore;
 pub mod expr;

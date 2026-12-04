@@ -77,8 +77,9 @@ IFS, a quaternion Julia set, a neon box city, a glass bulb and a hybrid.
 ![The "Menger sponge" preset](images/preset-menger.jpg)
 
 Click a thumbnail to take that scene. It replaces the current one; <kbd>Ctrl</kbd>+<kbd>Z</kbd>
-brings the previous scene back. The **Random** tab makes batches of random fractals and the
-**Mutations** tab variants of the current scene (chapter 16).
+brings the previous scene back. The **Random** tab makes batches of random fractals, the
+**Mutations** tab variants of the current scene and the **Breeding** tab children of scenes you
+pick as parents (chapter 16).
 
 ## Change a formula parameter
 

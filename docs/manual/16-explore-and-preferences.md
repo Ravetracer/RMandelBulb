@@ -5,18 +5,20 @@ This chapter covers the **explore lane**, a strip of thumbnails for finding new 
 
 ## The explore lane
 
-Click **Explore** in the top bar to open the lane at the bottom of the window. It has four
+Click **Explore** in the top bar to open the lane at the bottom of the window. It has five
 pages, chosen with the buttons next to *EXPLORE*:
 
 - **Presets**: scenes to start from.
 - **Random**: batches of random fractals with random colors.
 - **Mutations**: variants of the current scene.
 - **Snapshots**: scenes you kept with **Snapshot**.
+- **Breeding**: children of parent scenes you pick, generation by generation.
 
 ![The explore lane with a batch of random fractals](images/explore-lane.png)
 
 The thumbnails render one after another in the background (on the graphics card, or on the CPU
-without one), with a few samples each and without the denoiser and lens flares. A spinner shows
+without one), with a few samples each and without the denoiser and lens flares. Thumbnails of
+the page you look at come first. A spinner shows
 while a batch is still being made; scroll the strip sideways to see all thumbnails. Hold the
 mouse over a thumbnail to see its formulas.
 
@@ -84,6 +86,46 @@ The camera button next to the page buttons (**Snapshot**) keeps the current scen
 go back to it (one undo step, like the other thumbnails). Snapshots are saved in the
 `snapshots` folder inside the settings folder and come back at the next start. Right-click a
 snapshot and choose **Remove** to delete it; **Clear** removes them all (and their files).
+
+### Breeding
+
+Breeding mixes scenes you like into new ones. Pick two or more **parents**: right-click a
+thumbnail on any other page (a preset, a random scene, a mutation or a snapshot) and choose
+**Use as parent**, or click **Current** to add the scene you are working on. The parents
+stand at the start of the Breeding page; right-click one and choose **Remove parent** to take
+it off again.
+
+Set **Count** (children per generation, 1–48) and **Mutation**, then click **Breed**. Each child
+has two of the parents. One of them, the *shape parent*, gives the shape: the formulas, the
+camera, the ray marching settings and the scene's objects, plants and flocks. Every parent is
+the shape parent of some children in a generation. From there the child mixes:
+
+| Settings | What the child gets |
+|----------|---------------------|
+| **Formulas** | When both parents use the same formulas, their parameters are blended. Otherwise the shape parent's formulas, now and then with the other parent's main formula added as a hybrid (kept only when the result still fills the view). |
+| **Colors** | The material and palette of either parent, or a blend of both. |
+| **Lighting** | The lights and window lights of either parent, or a blend. |
+| **Sky** | Background, sky and fog of either parent, or a blend. |
+| **Post effects** | Of either parent, or a blend. |
+
+A child is never a copy of its shape parent: at least one group of settings comes from the
+other parent. **Mutation** (0–1, default 0.2) is the chance and strength of a mutation on top
+of each child (as on the Mutations page); at 0 the children only mix their parents. **Filter**
+works as on the other pages; a child made again keeps its two parents.
+
+![The Breeding page: parents on the left, two children chosen with the heart](images/explore-breeding.png)
+
+Click a child to take its scene. To go on, click the **heart** in the corner of the children
+you like (or right-click one and choose **Choose as parent**), then click **Breed** again: the
+chosen children become the parents of the next generation, and the old parents go. With no
+child chosen, **Breed** makes another generation of the same parents. The header shows the
+generation, the number of parents and how many children are chosen; **Clear** empties the
+page.
+
+!!! tip
+    Parents that differ a lot (a bulb and an IFS, warm and cold colors) give the most varied
+    children. Once you get close to what you want, choose children that are alike and lower
+    **Mutation**.
 
 ## Preferences
 

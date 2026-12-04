@@ -534,6 +534,8 @@ placement settings (Density, Clumping, Spacing, Height, Size variation, Sway, an
 the zones, heights and slope). Its colors come from its texture, so the color and L-system
 settings are hidden; **Model** shows the model and picks another one.
 
+![The model picker: trees and plants as thumbnails; the hover text names the model and its license](images/model-picker.png)
+
 ![Grass, bushes, palms and a rock from the model library on a ground plane](images/model-plants.jpg)
 
 Leaves of low-poly plants are drawn on flat cards with transparent parts. For every such

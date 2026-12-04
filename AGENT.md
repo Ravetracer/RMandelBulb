@@ -1115,7 +1115,17 @@ cargo clippy -j 8 --workspace --all-targets
   thumbnail at half and all samples (dust and grain change, detail stays; `MAX_NOISE` in
   explorer.rs, tuned with `cargo run --release -p rmb-gpu --example explore_quality -- dir`).
   Snapshots: a fourth strip, saved as `config_dir()/snapshots/snapshot-<ms>-<n>.rmb` (loaded
-  oldest first when the lane is first shown; Remove / Clear delete the files). Presets are
+  oldest first when the lane is first shown; Remove / Clear delete the files).
+  Breeding: a fifth strip with parents (`Thumb::parent`, in front) and children (`chosen` by
+  the heart). `rmb-core/src/breed.rs`: `cross(p, q, …)` takes shape, camera, march and
+  composition from the shape parent `p`; same formulas blend their float parameters, other
+  formulas sometimes become a hybrid with `q`'s main formula (dropped when `coverage` fails);
+  material, lighting+windows, background+sky+fog and post each come from a parent or a
+  serde-JSON blend (`blend_value`); never a copy of `p`; then `mutate`.
+  `generation_pairs` gives every ordered pair in turn, and the quality filter varies only the
+  seed, not the pair (else the smoothest parent wins). Parent thumbnails use their own batch
+  counter (`PARENT_JOBS`), so a new generation does not drop them. The worker's `Queue`
+  serves the page in view first. Presets are
   `crates/rmb-app/presets/*.rmb`, written by
   `cargo run --release -p rmb-core --example make_presets -- crates/rmb-app/presets`; the
   hybrid-alternating, twisted-bulb, deep-zoom, sunset-sea and island presets are copies of

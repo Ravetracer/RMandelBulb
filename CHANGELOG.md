@@ -12,6 +12,13 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- Breeding in the explore lane: pick two or more scenes as parents (right-click any thumbnail,
+  **Use as parent**, or add the current scene). **Breed** makes a generation of children that
+  take the shape of one parent and mix the formulas, parameters, colors, lighting, sky and
+  post effects of both, with a little mutation on top. Children chosen with the heart become
+  the parents of the next generation.
+- The explore lane renders the thumbnails of the page in view first.
+
 ## [1.13.0] - 2026-12-04
 
 - Flocks and swarms: birds, bats, insects and fish fly by the flocking rules, keep clear of
