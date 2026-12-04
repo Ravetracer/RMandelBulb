@@ -2687,6 +2687,15 @@ impl<'a> Shader<'a> {
                 albedo[k] = albedo[k] * keep + (1.0 - keep) * SPRAY_ALBEDO;
             }
         }
+        // The aurora around a planet's poles, behind the air in front of it (march.wgsl the
+        // same).
+        if let Some(pf) = fr.planet.as_ref().filter(|_| open_air && self.prog.aurora) {
+            let end = hit.as_ref().map_or(f64::MAX, |h| h.t - t_base);
+            let glow = pf.aurora_light(&self.sky.night, o + d * t_base, d, end);
+            for k in 0..3 {
+                c[k] += glow[k];
+            }
+        }
         // A planet's air in front of everything the ray saw (no random numbers: the steps
         // are dithered by the direction; march.wgsl the same).
         if let Some(pf) = fr.planet.as_ref().filter(|pf| open_air && pf.has_air()) {

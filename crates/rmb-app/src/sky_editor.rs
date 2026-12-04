@@ -59,9 +59,7 @@ pub fn show(ui: &mut Ui, sky: &mut Sky, planet: bool) {
         atmosphere(ui, sky, &d);
     }
     clouds(ui, &mut sky.clouds, planet);
-    if !planet {
-        storm(ui, &mut sky.storm, sky.clouds.enabled);
-    }
+    storm(ui, &mut sky.storm, sky.clouds.enabled, planet);
     weather(ui, &mut sky.weather, planet);
     sun_and_stars(ui, sky, &d, planet);
     crate::night_editor::sky(ui, sky, planet);
@@ -152,9 +150,7 @@ fn clouds(ui: &mut Ui, c: &mut rmb_core::clouds::Clouds, planet: bool) {
         widgets::slider(ui, "Detail", "How much the edges are torn into wisps and billows", &mut c.detail, 0.0..=1.0, d.detail);
         widgets::slider(ui, "Darkness", "Darker clouds: storm and rain clouds scatter less light", &mut c.darkness, 0.0..=1.0, d.darkness);
         widgets::color(ui, "Tint", "Color of the clouds' own reflection (white for Earth)", &mut c.tint);
-        if !planet {
-            widgets::slider(ui, "Cirrus", "Thin high streaks above the clouds (0: none)", &mut c.cirrus, 0.0..=1.0, d.cirrus);
-        }
+        widgets::slider(ui, "Cirrus", if planet { "Thin high streaks above the clouds, a shell of patches around the planet stretched along the latitudes (0: none)" } else { "Thin high streaks above the clouds (0: none)" }, &mut c.cirrus, 0.0..=1.0, d.cirrus);
         widgets::slider(ui, "Wind direction", "Direction the wind blows toward, in degrees from the x axis", &mut c.wind_direction, -180.0..=180.0, d.wind_direction);
         let unit = if planet { "kilometres of the planet" } else { "world units" };
         widgets::slider_log(ui, "Wind speed", &format!("How fast the clouds drift in animations ({unit} per second)"), &mut c.wind_speed, 0.0..=10.0, d.wind_speed);
@@ -168,7 +164,7 @@ fn clouds(ui: &mut Ui, c: &mut rmb_core::clouds::Clouds, planet: bool) {
 }
 
 /// The thunderstorm's settings (part of the sky editor).
-fn storm(ui: &mut Ui, s: &mut rmb_core::storm::Storm, clouds: bool) {
+fn storm(ui: &mut Ui, s: &mut rmb_core::storm::Storm, clouds: bool, planet: bool) {
     use rmb_core::storm::{Storm, StrikeMode};
     let d = Storm::default();
     sub(ui, "Thunderstorm");
@@ -177,6 +173,13 @@ fn storm(ui: &mut Ui, s: &mut rmb_core::storm::Storm, clouds: bool) {
     });
     if !s.enabled {
         return;
+    }
+    // Around a planet the lengths are kilometres of the planet, the strikes lie around the
+    // ground near the camera and end on the ground or the sea under them.
+    let unit = if planet { "kilometres of the planet" } else { "world units" };
+    let center = if planet { "the ground near the camera" } else { "the scene's center" };
+    if planet {
+        note(ui, "On the planet the strikes fall around the ground near the camera and end on the ground or the sea under them.");
     }
     widgets::segmented(
         ui,
@@ -190,23 +193,25 @@ fn storm(ui: &mut Ui, s: &mut rmb_core::storm::Storm, clouds: bool) {
         if s.mode == StrikeMode::Random {
             widgets::slider_log(ui, "Strikes", "Strikes per minute in animations", &mut s.rate, 0.5..=120.0, d.rate);
             widgets::slider_u32(ui, "Sequence", "Number of the random sequence of strikes", &mut s.seed, 0..=999, d.seed);
-            widgets::slider_log(ui, "Nearest", "Nearest distance of strikes from the scene's center (world units)", &mut s.distance_min, 0.5..=500.0, d.distance_min);
-            widgets::slider_log(ui, "Farthest", "Farthest distance of strikes from the scene's center (world units)", &mut s.distance_max, 1.0..=2000.0, d.distance_max);
+            widgets::slider_log(ui, "Nearest", &format!("Nearest distance of strikes from {center} ({unit})"), &mut s.distance_min, 0.5..=500.0, d.distance_min);
+            widgets::slider_log(ui, "Farthest", &format!("Farthest distance of strikes from {center} ({unit})"), &mut s.distance_max, 1.0..=2000.0, d.distance_max);
             widgets::slider(ui, "Cloud flashes", "Share of strikes that only light the clouds from inside, without a bolt", &mut s.cloud_flashes, 0.0..=1.0, d.cloud_flashes);
         } else {
-            widgets::slider(ui, "Direction", "Where the bolt strikes: degrees from the x axis around the scene's center", &mut s.direction, -180.0..=180.0, d.direction);
-            widgets::slider_log(ui, "Distance", "How far from the scene's center the bolt strikes (world units)", &mut s.distance, 0.5..=1000.0, d.distance);
+            widgets::slider(ui, "Direction", if planet { "Where the bolt strikes: degrees from east, around the ground under the camera" } else { "Where the bolt strikes: degrees from the x axis around the scene's center" }, &mut s.direction, -180.0..=180.0, d.direction);
+            widgets::slider_log(ui, "Distance", &format!("How far from {} the bolt strikes ({unit})", if planet { "the ground under the camera" } else { center }), &mut s.distance, 0.5..=1000.0, d.distance);
             widgets::slider_u32(ui, "Variant", "Shape of the bolt: every number gives another path and branches", &mut s.variant, 0..=999, d.variant);
             widgets::slider(ui, "Moment", "The moment of the flash: 0 the first, brightest stroke; later the bolt flickers with further strokes and fades", &mut s.stage, 0.0..=1.0, d.stage);
         }
         widgets::slider_log(ui, "Brightness", "Brightness of the bolts and flashes", &mut s.brightness, 0.05..=10.0, d.brightness);
         widgets::color(ui, "Color", "Color of the lightning (bluish white on Earth)", &mut s.color);
         widgets::slider(ui, "Branches", "How much the bolts branch", &mut s.branches, 0.0..=1.0, d.branches);
-        widgets::slider_log(ui, "Width", "Width of a bolt's channel (world units); far bolts are drawn at least a pixel wide", &mut s.width, 0.001..=2.0, d.width);
+        widgets::slider_log(ui, "Width", &format!("Width of a bolt's channel ({unit}); far bolts are drawn at least a pixel wide"), &mut s.width, 0.001..=2.0, d.width);
         if !clouds {
-            widgets::slider_log(ui, "Bolt top", "Where the bolts start without clouds (world height; with clouds they start at the cloud base)", &mut s.top, 0.1..=200.0, d.top);
+            widgets::slider_log(ui, "Bolt top", &format!("Where the bolts start without clouds ({unit} of height; with clouds they start at the cloud base)"), &mut s.top, 0.1..=200.0, d.top);
         }
-        widgets::slider(ui, "Strike height", "Where the bolts end: the height of the ground or the sea level (world units)", &mut s.ground, -50.0..=50.0, d.ground);
+        if !planet {
+            widgets::slider(ui, "Strike height", "Where the bolts end: the height of the ground or the sea level (world units)", &mut s.ground, -50.0..=50.0, d.ground);
+        }
         widgets::slider_log(ui, "Scene light", "How strongly a strike lights the scene (direct light with shadows; with the sky lighting the scene also a flash of the ambient light)", &mut s.scene_light, 0.0..=10.0, d.scene_light);
     });
 }

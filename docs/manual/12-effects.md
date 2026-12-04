@@ -228,7 +228,9 @@ purple above. **Aurora direction** is measured from north (the sun settings' **N
 curtains hang low over the horizon, 0 puts them overhead. **Aurora spread**, **Curtain
 height** and **Fold size** set its extent and shape, **Lower color** and **Upper color** its
 colors. Animations move the curtains (**Aurora speed**); **Aurora seed** gives others and
-**Aurora time** picks the moment for a still.
+**Aurora time** picks the moment for a still. Around a planet the aurora rings its poles
+instead (see Composition › Planet: **Ring size** and **Ring width** replace the direction,
+distance and spread).
 
 !!! tip
     For a night scene pick a time after dusk (or a manual sun below -18°), switch on the moon

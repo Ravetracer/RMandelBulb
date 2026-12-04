@@ -197,7 +197,7 @@ impl Default for WindowLights {
     }
 }
 
-fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
+pub(crate) fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -257,7 +257,7 @@ const EARTHSHINE: f64 = 0.025;
 /// Milky Way radiance per unit of amount.
 const MILKY: f64 = 0.04;
 /// Aurora radiance per unit of amount, samples along a ray.
-const AURORA: f64 = 0.8;
+pub const AURORA: f64 = 0.8;
 pub const AURORA_STEPS: u32 = 32;
 /// Second star layer along the Milky Way: cells per unit of direction.
 pub const FAINT_STAR_CELLS: f64 = 330.0;
@@ -305,6 +305,8 @@ pub struct NightFrame {
     pub aurora_low: [f64; 3],
     pub aurora_high: [f64; 3],
     pub aurora_time: f64,
+    /// Around a planet the aurora rings its poles (`PlanetFrame::aurora_light`), not the sky.
+    pub aurora_planet: bool,
 }
 
 impl NightFrame {
@@ -365,7 +367,8 @@ impl NightFrame {
             f.milky_color = mw.color.map(|c| c as f64);
         }
         let au = &sky.aurora;
-        if au.amount > 0.0 && !space {
+        if au.amount > 0.0 {
+            f.aurora_planet = space;
             let a = (sky.north + au.direction).to_radians();
             f.aurora = au.amount * scale / crate::sky::SUN_SCALE;
             f.aurora_n = [a.cos(), a.sin()];
@@ -442,7 +445,7 @@ pub fn milky(f: &NightFrame, d: V3) -> ([f64; 3], f64) {
 
 /// The aurora's light along `d` (above the horizon) (mirrors march.wgsl `night_aurora`).
 pub fn aurora(f: &NightFrame, d: V3) -> [f64; 3] {
-    if f.aurora <= 0.0 || d.z <= 0.0 {
+    if f.aurora <= 0.0 || f.aurora_planet || d.z <= 0.0 {
         return [0.0; 3];
     }
     let horizon = smoothstep(0.0, 0.06, d.z);

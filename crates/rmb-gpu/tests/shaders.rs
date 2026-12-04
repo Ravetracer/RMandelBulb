@@ -935,9 +935,10 @@ fn gpu_matches_cpu_with_a_planet() {
 
 #[test]
 fn gpu_matches_cpu_around_a_planet_with_weather() {
-    // Space around the planet: the cloud shell from orbit, city lights on the night side, rain
-    // under the clouds near the ground.
-    for case in 0..3 {
+    // Space around the planet: the cloud shell and the cirrus from orbit, city lights and the
+    // aurora on the night side, rain under the clouds near the ground, a lightning bolt on the
+    // ground.
+    for case in 0..4 {
         let mut scene = planet_scene(0.0, 0.0);
         rmb_core::planet::space_sky(&mut scene);
         scene.sky.placement = rmb_core::sky::SunPlacement::Manual;
@@ -948,12 +949,14 @@ fn gpu_matches_cpu_around_a_planet_with_weather() {
                 (sky.azimuth, sky.elevation) = (140.0, 20.0);
                 sky.clouds.enabled = true;
                 sky.clouds.apply_preset("Fair weather");
+                sky.clouds.cirrus = 0.8;
                 scene.camera.position = rmb_core::v3(-11.0, -6.0, 3.0);
                 scene.camera.look_at(rmb_core::V3::ZERO, rmb_core::v3(0.0, 0.0, 1.0));
             }
             1 => {
                 (sky.azimuth, sky.elevation) = (160.0, 10.0);
                 scene.windows.enabled = true;
+                sky.aurora.amount = 2.0;
                 scene.camera.position = rmb_core::v3(5.5, 4.0, 2.5);
                 scene.camera.look_at(rmb_core::V3::ZERO, rmb_core::v3(0.0, 0.0, 1.0));
             }
@@ -962,13 +965,24 @@ fn gpu_matches_cpu_around_a_planet_with_weather() {
                 sky.clouds.enabled = true;
                 sky.clouds.apply_preset("Overcast");
                 sky.clouds.base = 3.0;
-                sky.weather.apply_preset("Downpour");
-                sky.weather.lens_drops = 0.0;
+                if case == 2 {
+                    sky.weather.apply_preset("Downpour");
+                    sky.weather.lens_drops = 0.0;
+                } else {
+                    sky.storm.enabled = true;
+                    sky.storm.mode = rmb_core::storm::StrikeMode::Fixed;
+                    sky.storm.distance = 6.0;
+                }
                 let ground = rmb_core::planet::planet_height(&rmb_core::planet::PlanetPreset::Earthlike.primitive().params(), up, 16.0).max(0.002);
                 scene.camera.position = up * (3.0 * (1.0 + ground) + 0.002);
                 let fwd = rmb_core::v3(1.0, 0.0, 0.0);
                 let fwd = (fwd - up * fwd.dot(up)).normalize();
                 scene.camera.look_at(scene.camera.position + fwd - up * 0.05, up);
+                if case == 3 {
+                    // The bolt straight ahead (its direction in the storm's frame on the ground).
+                    let a = rmb_core::planet::Anchor::for_scene(&scene).unwrap();
+                    scene.sky.storm.direction = fwd.dot(a.basis[1]).atan2(fwd.dot(a.basis[0])).to_degrees();
+                }
             }
         }
         rmb_core::sky::sync_sun(&mut scene);

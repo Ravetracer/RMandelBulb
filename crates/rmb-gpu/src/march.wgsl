@@ -127,12 +127,14 @@ struct U {
     // evolution offset, coverage; [3] type, detail, cirrus, cirrus height; [4] sun, w: the
     // clouds shade light 1; [5] sun light, w: cloud size; [6] ambient above; [7] below;
     // [8] tint × albedo; [9] world position of the origin (deep zoom), w: curvature
-    // 1 / (2 × planet radius).
+    // 1 / (2 × planet radius); around a planet [10] its center, w: radius; [11] its axis, w:
+    // the far clouds' density per unit of column depth (CloudFrame::far_col).
     cloud: array<vec4<f32>, 12>,
     // Lightning (storm::StormFrame, switch LIGHTNING): [0] LUT index of the bolt chunks,
     // chunk count, cloud base (bolt parts above glow behind the clouds), halo width; [1] color
-    // × brightness, w: lights inside the clouds; [2], [4] their positions; [3], [5] colors.
-    storm: array<vec4<f32>, 6>,
+    // × brightness, w: lights inside the clouds; [2], [4] their positions; [3], [5] colors;
+    // [6] around a planet its center, w: mean ground radius (0: heights are z).
+    storm: array<vec4<f32>, 7>,
     // [0] the sky's environment light: on, LUT index of the radiance map (64 × 32), of the
     // irradiance map (16 × 8); [1] a point of the open sea's mean plane, w: there is one;
     // [2] its up axis, w: the water object's number (Orbit.obj).
@@ -163,7 +165,8 @@ struct U {
     // axis, w: Milky Way amount; [6] its pole, w: half width; [7] axis toward its core, w:
     // dust; [8] the other axis, w: faint stars; [9] its color, w: aurora amount; [10] aurora
     // axis toward its middle (xy) and across (zw); [11] distance, spread, height, fold size;
-    // [12] lower color, w: time; [13] upper color. Window lights (switch WINDOWS): [14] size,
+    // [12] lower color, w: time; [13] upper color, w: 1 around a planet (its poles carry the
+    // aurora, planet_aurora). Window lights (switch WINDOWS): [14] size,
     // aspect, glass share, lit share; [15] warm color, w: warm share; [16] cold color, w:
     // brightness; [17] variation, flicker, switches per second, time; [18] seed, objects.
     night: array<vec4<f32>, 19>,
@@ -174,8 +177,10 @@ struct U {
     // pixel angle (level of detail; 0: full detail); [2] top of the air, gas and haze scale
     // heights, steps; [3] gas scattering per channel, haze scattering; [4] direction toward
     // the sun, w: its light index (-1: none); [5] the sun's light (× π × brightness), w: night
-    // light.
-    planet: array<vec4<f32>, 6>,
+    // light. The aurora (planet::AuroraShell): [6] axis, ring (radians from the pole); [7]
+    // a unit vector across the axis, width (radians); [8] lower and upper radius, the
+    // pattern's unit, w: 1 with an aurora.
+    planet: array<vec4<f32>, 9>,
 }
 
 @group(0) @binding(0) var<uniform> u: U;
@@ -4450,9 +4455,89 @@ fn night_milky(d: vec3<f32>) -> vec4<f32> {
 }
 
 // Mirrors night::aurora.
+// Mirrors PlanetFrame::aurora_light: the aurora rings around a planet's poles along the ray
+// part from `o` (unit direction `d`) up to `end`.
+fn planet_aurora(o: vec3<f32>, d: vec3<f32>, end: f32) -> vec3<f32> {
+    var c = vec3<f32>(0.0);
+    let amount = u.night[9].w;
+    if (amount <= 0.0 || u.planet[8].w <= 0.0) {
+        return c;
+    }
+    let lo = u.planet[8].x;
+    let hi = u.planet[8].y;
+    let unit = u.planet[8].z;
+    let axis = u.planet[6].xyz;
+    let e1 = u.planet[7].xyz;
+    let ring = u.planet[6].w;
+    let ground = u.planet[0].w;
+    let oc = o - u.planet[0].xyz;
+    let b = dot(oc, d);
+    let cc = dot(oc, oc);
+    let disc = b * b - (cc - hi * hi);
+    if (disc <= 0.0) {
+        return c;
+    }
+    let t_in = -b - sqrt(disc);
+    let t_out = -b + sqrt(disc);
+    let inner = b * b - (cc - lo * lo);
+    var l_in = t_out;
+    var l_out = t_out;
+    if (inner > 0.0) {
+        l_in = -b - sqrt(inner);
+        l_out = -b + sqrt(inner);
+    }
+    let e2 = cross(axis, e1);
+    let s = 1.0 / max(u.night[11].w, 0.05);
+    let tm = u.night[12].w;
+    let spread = u.planet[7].w * ground / unit;
+    let j = hash3(i32(floor(d.x * 20000.0)), i32(floor(d.y * 20000.0)), i32(floor(d.z * 20000.0)) ^ 0x2c41);
+    for (var part = 0u; part < 2u; part++) {
+        var t0 = t_in;
+        var t1 = l_in;
+        if (part == 1u) {
+            t0 = l_out;
+            t1 = t_out;
+        }
+        t0 = max(t0, 0.0);
+        t1 = min(t1, end);
+        if (t1 <= t0) {
+            continue;
+        }
+        let dt = (t1 - t0) / f32(NIGHT_AURORA_STEPS);
+        for (var i = 0u; i < NIGHT_AURORA_STEPS; i++) {
+            let p = oc + d * (t0 + dt * (f32(i) + j));
+            let r = length(p);
+            let up = dot(p, axis) / max(r, 1.0e-30);
+            let across = (acos(clamp(abs(up), 0.0, 1.0)) - ring) * ground / unit;
+            let mask = exp(-(across / spread) * (across / spread));
+            if (mask < 1e-3) {
+                continue;
+            }
+            let z = clamp((r - lo) / (hi - lo), 0.0, 1.0);
+            var south = 0.0;
+            if (up < 0.0) {
+                south = 61.0;
+            }
+            let px = dot(p, e1) / unit + south;
+            let py = dot(p, e2) / unit;
+            let bend = value_noise(vec3<f32>(px * 0.35 * s, py * 0.35 * s, tm * 0.03 + 7.1)) * 3.0;
+            let v = value_noise(vec3<f32>(px * 0.25 * s + tm * 0.05, py * 0.25 * s, (across + bend) * 1.6 * s));
+            let rv = 1.0 - abs(2.0 * v - 1.0);
+            let ridge = rv * rv * rv * rv * rv;
+            let rr = value_noise(vec3<f32>(px * 9.0 * s, py * 9.0 * s, across * 4.0 * s + tm * 0.3));
+            let rays = 0.2 + 0.8 * rr * rr;
+            let profile = smoothstep(0.0, 0.08, z) * exp(-2.5 * z);
+            let w = ridge * rays * mask * profile * dt / unit;
+            let high = smoothstep(0.15, 0.85, z);
+            c += w * mix(u.night[12].xyz, u.night[13].xyz, high);
+        }
+    }
+    return c * amount * NIGHT_AURORA;
+}
+
 fn night_aurora(d: vec3<f32>) -> vec3<f32> {
     let amount = u.night[9].w;
-    if (amount <= 0.0 || d.z <= 0.0) {
+    if (amount <= 0.0 || u.night[13].w > 0.0 || d.z <= 0.0) {
         return vec3<f32>(0.0);
     }
     let an = u.night[10].xy;
@@ -4635,24 +4720,52 @@ fn cloud_footprint(p: vec3<f32>) -> f32 {
 }
 
 // Mirrors clouds::cover_shell: x the coverage map around a planet, yz the shape tile's shift.
-fn cloud_cover_shell(uu: vec3<f32>, dir: vec3<f32>, fp: f32) -> vec3<f32> {
+const CLOUD_SHELL_F = array<f32, 5>(3.0, 6.3, 13.2, 27.8, 58.3);
+const CLOUD_SHELL_A = array<f32, 5>(0.45, 0.25, 0.15, 0.1, 0.07);
+
+// Mirrors clouds::cover_shell (`rs`: the planet's radius in cloud sizes).
+fn cloud_cover_shell(uu: vec3<f32>, dir: vec3<f32>, fp: f32, rs: f32) -> vec3<f32> {
+    let axis = u.cloud[11].xyz;
     let g = planet_noise(dir * 1.5, 501).yzw;
-    let w = dir * 3.0 + g * 0.35;
-    let systems = 0.5 + 0.5 * (0.7 * planet_noise(w, 502).x + 0.3 * planet_noise(dir * 7.0, 503).x);
-    let lat = abs(dot(dir, u.cloud[11].xyz));
+    let w0 = dir * 3.0 + cross(dir, g) * 0.5 + g * 0.1;
+    let along = axis * dot(w0, axis);
+    let w = along + (w0 - along) * 0.55;
+    var sum = 0.0;
+    for (var k = 0; k < 5; k++) {
+        let f = CLOUD_SHELL_F[k];
+        let period = rs / f;
+        let wk = 1.0 - smoothstep(0.4 * period, 0.8 * period, fp);
+        if (wk <= 0.0) {
+            break;
+        }
+        let o = f32(k) * 7.13;
+        sum += CLOUD_SHELL_A[k] * wk * planet_noise(w * (f / 3.0) + vec3<f32>(o, -o, 0.5 * o), 520 + k).x;
+    }
+    let systems = 0.5 + 2.2 * sum;
+    let lat = abs(dot(dir, axis));
     let b0 = lat / 0.1;
     let b1 = (lat - 0.8) / 0.15;
     let b2 = (lat - 0.45) / 0.12;
     let bands = 0.25 * exp(-b0 * b0) + 0.2 * exp(-b1 * b1) - 0.2 * exp(-b2 * b2);
     let regional = clamp(systems + bands, 0.0, 1.0);
-    let v1 = 0.5 + 0.5 * planet_noise(uu * 4.0 + vec3<f32>(11.3, 2.9, 0.0), 504).x;
-    let v2 = 0.5 + 0.5 * planet_noise(uu * 10.0 + vec3<f32>(5.5, 19.1, 0.0), 505).x;
-    let p1 = 0.5 + (v1 - 0.5) * (1.0 - smoothstep(1.2, 2.4, fp));
-    let p2 = 0.5 + (v2 - 0.5) * (1.0 - smoothstep(0.48, 0.96, fp));
+    var p1 = 0.5;
+    let k1 = 1.0 - smoothstep(1.2, 2.4, fp);
+    if (k1 > 0.0) {
+        p1 = 0.5 + 0.5 * planet_noise(uu * 4.0 + vec3<f32>(11.3, 2.9, 0.0), 504).x * k1;
+    }
+    var p2 = 0.5;
+    let k2 = 1.0 - smoothstep(0.48, 0.96, fp);
+    if (k2 > 0.0) {
+        p2 = 0.5 + 0.5 * planet_noise(uu * 10.0 + vec3<f32>(5.5, 19.1, 0.0), 505).x * k2;
+    }
     let place = p1 * 0.65 + p2 * 0.35;
     let cn = clamp(0.5 + (regional * 0.45 + place * 0.55 - 0.5) * 2.2, 0.0, 1.0);
-    let s1 = (0.5 + 0.5 * planet_noise(uu * 1.7 + vec3<f32>(31.0, 3.0, 0.0), 506).x) * 10.0;
-    let s2 = (0.5 + 0.5 * planet_noise(uu * 1.7 + vec3<f32>(8.0, 41.0, 0.0), 507).x) * 10.0;
+    var s1 = 0.0;
+    var s2 = 0.0;
+    if (fp < 0.75) {
+        s1 = (0.5 + 0.5 * planet_noise(uu * 1.7 + vec3<f32>(31.0, 3.0, 0.0), 506).x) * 10.0;
+        s2 = (0.5 + 0.5 * planet_noise(uu * 1.7 + vec3<f32>(8.0, 41.0, 0.0), 507).x) * 10.0;
+    }
     return vec3<f32>(cn, s1, s2);
 }
 
@@ -4681,7 +4794,7 @@ fn cloud_density(vb: u32, pl: vec3<f32>, fine: bool, fp: f32) -> f32 {
     if (cloud_shell()) {
         let q0 = p - u.cloud[10].xyz;
         q = q0 - vec3<f32>(u.cloud[2].xy, 0.0);
-        cm = cloud_cover_shell(q * (cs / 64.0), normalize(q0), fp);
+        cm = cloud_cover_shell(q * (cs / 64.0), normalize(q0), fp, u.cloud[10].w * cs * 12.0 / 64.0);
     } else {
         cm = cloud_cover_map(q.x * cs / 64.0, q.y * cs / 64.0);
     }
@@ -4700,7 +4813,10 @@ fn cloud_density(vb: u32, pl: vec3<f32>, fine: bool, fp: f32) -> f32 {
     let prof = cloud_profile(h, kind);
     let far = smoothstep(0.25, 0.75, fp);
     var mean = 0.0;
-    if (prof > lo) {
+    if (cloud_shell()) {
+        // As opaque as the share of the sky the clouds cover (mirrors clouds::density).
+        mean = -log(1.0 - 0.97 * cov) * prof * u.cloud[11].w / cov;
+    } else if (prof > lo) {
         mean = 0.4 * (prof - lo) * (prof - lo) / (2.0 * prof * max(1.0 - lo, 1.0e-6));
     }
     var near = 0.0;
@@ -4842,6 +4958,26 @@ fn cloud_march(o: vec3<f32>, d: vec3<f32>, t_end: f32, jitter: f32, air_in: vec3
             add = (sun_light * cloud_phase(mu, 0.6) * 0.5 + u.cloud[6].xyz) * tint * a;
         }
     }
+    // Around a planet the cirrus is a shell over the clouds (mirrors clouds::march).
+    var front = false;
+    if (cirrus > 0.0 && cloud_shell()) {
+        let oc = o + u.cloud[9].xyz - u.cloud[10].xyz;
+        let rc = u.cloud[10].w + u.cloud[3].w;
+        let rr = cloud_roots(dot(d, d), 2.0 * dot(oc, d), dot(oc, oc) - rc * rc);
+        var t = CLOUD_OPEN;
+        if (rr.x > 0.0) {
+            t = rr.x;
+        }
+        if (rr.y > 0.0) {
+            t = min(t, rr.y);
+        }
+        if (t < t_end) {
+            front = length(oc) > rc;
+            let ci = cirrus_shell(vb, oc + d * t, mu, cloud_footprint(o + d * t));
+            keep = 1.0 - ci.w;
+            add = ci.xyz * ci.w;
+        }
+    }
     let open = t_end >= CLOUD_OPEN;
     let deck = clamp((u.cloud[2].w - 0.15) / 0.85, 0.0, 1.0);
     let air = air_in * (1.0 - 0.7 * deck);
@@ -4925,7 +5061,31 @@ fn cloud_march(o: vec3<f32>, d: vec3<f32>, t_end: f32, jitter: f32, air_in: vec3
     }
     let fade = exp(-(tsum / wsum) / (u.cloud[0].z * 0.35));
     light = light * fade + air * (1.0 - trans) * (1.0 - fade);
+    if (front) {
+        return vec4<f32>(add + light * keep, keep * trans);
+    }
     return vec4<f32>(light + add * trans, keep * trans);
+}
+
+const CIRRUS_MEAN: f32 = 0.25;
+
+// Mirrors clouds::cirrus_shell: light (rgb) and opacity (w) of the cirrus shell at `q0`
+// (relative to the planet's center).
+fn cirrus_shell(vb: u32, q0: vec3<f32>, mu: f32, fp: f32) -> vec4<f32> {
+    let q = q0 - vec3<f32>(u.cloud[2].xy, 0.0) * 2.0;
+    let dir = normalize(q);
+    let axis = u.cloud[11].xyz;
+    let along = axis * dot(q, axis);
+    let s = u.cloud[1].x * 0.35;
+    let p = along * (s * 1.6) + (q - along) * (s * 0.4);
+    let n = cloud_noise(vb, p + vec3<f32>(0.0, 0.0, 3.5 + u.cloud[2].z * 0.3));
+    var streak = smoothstep(0.45, 0.8, n.y * 0.7 + n.z * 0.3);
+    streak = streak + (CIRRUS_MEAN - streak) * smoothstep(0.08, 0.3, fp);
+    let patch_c = smoothstep(0.35, 0.65, 0.5 + 0.5 * planet_noise(dir * 4.0, 530).x);
+    let a = clamp(streak * patch_c * u.cloud[3].z * 0.6, 0.0, 1.0);
+    let pw = u.cloud[10].xyz + q0 - u.cloud[9].xyz;
+    let light = (u.cloud[5].xyz * planet_sun_transmittance(pw) * cloud_phase(mu, 0.6) * 0.5 + u.cloud[6].xyz * planet_daylight(u.cloud[10].xyz + dir * u.cloud[10].w - u.cloud[9].xyz)) * u.cloud[8].xyz;
+    return vec4<f32>(light, a);
 }
 
 // ---- Lightning (mirror storm.rs; only used with LIGHTNING) ----
@@ -4947,7 +5107,7 @@ fn storm_cloud_light(p: vec3<f32>, r0: f32, sigma: f32) -> vec3<f32> {
 }
 
 // Mirrors storm::ray_segment: (distance, ray parameter).
-fn bolt_ray_segment(o: vec3<f32>, d: vec3<f32>, t_end: f32, a: vec3<f32>, b: vec3<f32>) -> vec2<f32> {
+fn bolt_ray_segment(o: vec3<f32>, d: vec3<f32>, t_end: f32, a: vec3<f32>, b: vec3<f32>) -> vec3<f32> {
     let e = b - a;
     let w = o - a;
     let dd = dot(d, d);
@@ -4961,9 +5121,10 @@ fn bolt_ray_segment(o: vec3<f32>, d: vec3<f32>, t_end: f32, a: vec3<f32>, b: vec
         s = clamp((de * ew - ee * dw) / den, 0.0, t_end);
     }
     var uu = clamp((de * s + ew) / max(ee, 1.0e-12), 0.0, 1.0);
-    s = clamp((de * uu - dw) / max(dd, 1.0e-12), 0.0, t_end);
+    let free = (de * uu - dw) / max(dd, 1.0e-12);
+    s = clamp(free, 0.0, t_end);
     uu = clamp((de * s + ew) / max(ee, 1.0e-12), 0.0, 1.0);
-    return vec2<f32>(length(o + d * s - (a + e * uu)), s);
+    return vec3<f32>(length(o + d * s - (a + e * uu)), s, free);
 }
 
 struct BoltGlow {
@@ -4995,8 +5156,14 @@ fn bolt_glow(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> BoltGlow {
             let wc = max(ga.w, pixel * rs.y * 0.75);
             let core = ga.w / wc * exp(-(rs.x / wc) * (rs.x / wc)) * BOLT_CORE;
             let halo = BOLT_HALO / (1.0 + (rs.x / hw) * (rs.x / hw));
-            let v = (core + halo) * gb.w;
-            if (o.z + d.z * rs.y > split_c) {
+            let hidden = max((rs.z - t_end) / hw, 0.0);
+            let v = (core + halo) * gb.w * exp(-hidden * hidden);
+            let ps = o + d * rs.y;
+            var hs = ps.z;
+            if (u.storm[6].w > 0.0) {
+                hs = length(ps - u.storm[6].xyz) - u.storm[6].w;
+            }
+            if (hs > split_c) {
                 above = max(above, v);
             } else {
                 below = max(below, v);
@@ -7432,6 +7599,15 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
         c = c * spray_keep + spray_light + spray_sun * spray_sh;
         tr.emission *= spray_keep;
         tr.albedo = tr.albedo * spray_keep + vec3<f32>((1.0 - spray_keep) * 0.9);
+    }
+    // The aurora around a planet's poles, behind the air in front of it (mirrors
+    // Shader::trace).
+    if (PLANET && AURORA && !inside && !water) {
+        var aend = 3.0e38;
+        if (h.hit) {
+            aend = h.t - t_base;
+        }
+        c += planet_aurora(o + d * t_base, d, aend);
     }
     // A planet's air in front of everything the ray saw (mirrors Shader::trace).
     if (PLANET && !inside && !water) {

@@ -12,7 +12,8 @@ use rmb_core::sky::{Sky, SunPlacement};
 use crate::{theme, widgets};
 
 /// The moon, the Milky Way and the aurora (sky editor, after the sun and stars).
-/// `planet`: the sky is space around a planet (no aurora, no air around the moon).
+/// `planet`: the sky is space around a planet (the aurora rings its poles, no air around the
+/// moon).
 pub fn sky(ui: &mut Ui, sky: &mut Sky, planet: bool) {
     sub(ui, "Night sky");
     let d = Moon::default();
@@ -56,18 +57,26 @@ pub fn sky(ui: &mut Ui, sky: &mut Sky, planet: bool) {
             widgets::color(ui, "Band color", "Tint of the band (its core is warmer)", &mut w.color);
         }
     });
-    if planet {
-        return;
-    }
     let d = Aurora::default();
     let a = &mut sky.aurora;
     widgets::grid(ui, "sky-aurora", |ui| {
-        widgets::slider_log(ui, "Aurora", "Brightness of the aurora: curtains of light high above the ground, with rays along the magnetic field lines, green below and red above (0 = none). Animations move them", &mut a.amount, 0.0..=10.0, d.amount);
+        let what = if planet {
+            "Brightness of the aurora: rings of light curtains around both poles of the planet, 20 km up, with rays along the magnetic field lines, green below and red above (0 = none). Animations move them"
+        } else {
+            "Brightness of the aurora: curtains of light high above the ground, with rays along the magnetic field lines, green below and red above (0 = none). Animations move them"
+        };
+        widgets::slider_log(ui, "Aurora", what, &mut a.amount, 0.0..=10.0, d.amount);
         if a.amount > 0.0 {
-            widgets::slider(ui, "Aurora direction", "Where the aurora's middle lies, in degrees from north (North in the sun settings)", &mut a.direction, -180.0..=180.0, d.direction);
-            widgets::slider_log(ui, "Aurora distance", "How far away its middle is, in heights of its lower edge: far lies low above the horizon, 0 is overhead", &mut a.distance, 0.0..=20.0, d.distance);
-            widgets::slider_log(ui, "Aurora spread", "Width of the area with curtains (same units)", &mut a.spread, 0.1..=20.0, d.spread);
-            widgets::slider_log(ui, "Curtain height", "Height of the curtains over their lower edge (same units)", &mut a.height, 0.1..=5.0, d.height);
+            if planet {
+                widgets::slider_log(ui, "Ring size", "How far the rings lie from the poles: 1 = 7° (Earth's: about 3)", &mut a.distance, 0.0..=12.0, d.distance);
+                widgets::slider_log(ui, "Ring width", "Width of the rings: 1 = 2°", &mut a.spread, 0.1..=20.0, d.spread);
+                widgets::slider_log(ui, "Curtain height", "Height of the curtains over their lower edge (20 km up), in 20 km", &mut a.height, 0.1..=5.0, d.height);
+            } else {
+                widgets::slider(ui, "Aurora direction", "Where the aurora's middle lies, in degrees from north (North in the sun settings)", &mut a.direction, -180.0..=180.0, d.direction);
+                widgets::slider_log(ui, "Aurora distance", "How far away its middle is, in heights of its lower edge: far lies low above the horizon, 0 is overhead", &mut a.distance, 0.0..=20.0, d.distance);
+                widgets::slider_log(ui, "Aurora spread", "Width of the area with curtains (same units)", &mut a.spread, 0.1..=20.0, d.spread);
+                widgets::slider_log(ui, "Curtain height", "Height of the curtains over their lower edge (same units)", &mut a.height, 0.1..=5.0, d.height);
+            }
             widgets::slider_log(ui, "Fold size", "Size of the curtains' folds", &mut a.scale, 0.1..=10.0, d.scale);
             widgets::color(ui, "Lower color", "Color at the curtains' lower edge (oxygen green on Earth)", &mut a.color_low);
             widgets::color(ui, "Upper color", "Color toward the top (red and purple on Earth)", &mut a.color_high);

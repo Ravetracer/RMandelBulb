@@ -253,7 +253,7 @@ pub struct WeatherFrame {
 /// origin): `part` in particle cells (after the fallen way), `patch` in snow patch noise cells,
 /// `ring` in rain ring cells. Without a planet the basis is the world's axes and the origin
 /// the world's; around a planet the frame of the ground at an anchor snapped to
-/// `LATTICE_GRID` and the planet's center.
+/// `planet::ANCHOR_GRID` and the planet's center.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lattice {
     pub basis: [V3; 3],
@@ -331,10 +331,6 @@ pub fn light_level(scene: &crate::Scene, lights: &[crate::render::FrameLight]) -
     out
 }
 
-/// Grid of the anchor of the lattice's frame around a planet (metres): its axes turn only
-/// when the camera crosses it.
-const LATTICE_GRID: f64 = 50_000.0;
-
 /// How far the rain rings tilt the water's normal.
 pub const RIPPLE_TILT: f64 = 0.5;
 
@@ -372,11 +368,7 @@ impl WeatherFrame {
         let origin = V3::from_array(w.origin);
         // The lattice: its axes and the camera's position in it (f64).
         let (mut basis, mut cam_lat) = ([v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, 0.0, 1.0)], cam + origin);
-        let ground_frame = |up: V3| {
-            let axis = if up.z.abs() < 0.9 { v3(0.0, 0.0, 1.0) } else { v3(1.0, 0.0, 0.0) };
-            let east = axis.cross(up).normalize();
-            [east, up.cross(east), up]
-        };
+        let ground_frame = crate::planet::ground_frame;
         if let Some((o, p)) = crate::planet::scene_planet(scene) {
             let crate::compose::Primitive::Planet { atmosphere: air, .. } = p else { return None };
             let size = o.transform.size();
@@ -387,7 +379,7 @@ impl WeatherFrame {
                 return None;
             }
             local = Some((ground_frame(q.normalize()), cam, q.length() - ground));
-            let g = LATTICE_GRID * m;
+            let g = crate::planet::ANCHOR_GRID * m;
             let a = v3((q.x / g).round(), (q.y / g).round(), (q.z / g).round()) * g;
             basis = ground_frame(if a.length() > 0.0 { a.normalize() } else { q.normalize() });
             cam_lat = v3(q.dot(basis[0]), q.dot(basis[1]), q.dot(basis[2]));

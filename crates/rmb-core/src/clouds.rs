@@ -288,6 +288,10 @@ pub struct CloudFrame {
     pub lod: f64,
     /// The planet's air (sunset light and night side on the clouds; set by the renderer).
     pub planet: Option<crate::planet::PlanetFrame>,
+    /// Around a planet, clouds smaller than a pixel: the density per unit of a column's
+    /// optical depth at the profile's height (1 / (sigma × thickness × mean profile); 0
+    /// without extinction).
+    pub far_col: f64,
 }
 
 impl CloudFrame {
@@ -362,6 +366,12 @@ impl CloudFrame {
             camera: V3::ZERO,
             lod: 0.0,
             planet: None,
+            far_col: {
+                let k = c.kind.clamp(0.0, 2.0);
+                let mean = (0..64).map(|i| profile((i as f64 + 0.5) / 64.0, k)).sum::<f64>() / 64.0;
+                let sigma = c.density.max(0.0) * EXTINCTION / size;
+                if sigma > 0.0 && mean > 0.0 { 1.0 / (sigma * thick * mean) } else { 0.0 }
+            },
         }
     }
 
@@ -380,6 +390,9 @@ impl CloudFrame {
 /// gaps lets more light through than a haze of the same mean (estimated for coverages
 /// 0.2..0.8).
 const FAR_THIN: f64 = 0.4;
+
+/// Around a planet the far clouds pass at least this share less than the sky they cover.
+const FAR_COVER: f64 = 0.97;
 
 /// Reach of the clouds around a planet (the shell ends by itself).
 const PLANET_REACH: f64 = 1.0e30;
@@ -405,26 +418,50 @@ fn cover_map(ux: f64, uy: f64) -> (f64, [f64; 2]) {
     (cn, shift)
 }
 
+/// Octaves of the weather systems around a planet: their frequencies on the unit sphere (the
+/// largest about a sixth of the radius) and weights.
+const SHELL_OCTAVES: [(f64, f64); 5] = [(3.0, 0.45), (6.3, 0.25), (13.2, 0.15), (27.8, 0.1), (58.3, 0.07)];
+
 /// The coverage map around a planet (march.wgsl `cloud_cover_shell`): weather systems on the
-/// planet's scale (swirled noise on the direction `dir`, latitude bands along `axis`) and the
-/// places of single clouds at `u` (3D, units of 12 cloud sizes) as in [`cover_map`], which
-/// fade into their mean where a pixel (`fp`, cloud sizes) covers them.
-fn cover_shell(u: V3, dir: V3, axis: V3, fp: f64) -> (f64, [f64; 2]) {
+/// planet's scale (octaves of noise on the direction `dir`, swirled by a slow flow and
+/// stretched along the latitude circles around `axis`, plus latitude bands) and the places of
+/// single clouds at `u` (3D, units of 12 cloud sizes) as in [`cover_map`]. Every octave fades
+/// into its mean where a pixel (`fp`, cloud sizes) covers it (`rs`: the radius in cloud
+/// sizes), and is left out then; the shape tile's shift only where the shapes show.
+fn cover_shell(u: V3, dir: V3, axis: V3, fp: f64, rs: f64) -> (f64, [f64; 2]) {
     let n = crate::planet::noise3_d;
+    let fade = |period: f64| 1.0 - smoothstep(0.4 * period, 0.8 * period, fp);
+    // The flow: turned gradient of a slow field (swirls), a little of the gradient itself.
     let (_, g) = n(dir * 1.5, 501);
-    let w = dir * 3.0 + g * 0.35;
-    let systems = 0.5 + 0.5 * (0.7 * n(w, 502).0 + 0.3 * n(dir * 7.0, 503).0);
+    let w = dir * 3.0 + dir.cross(g) * 0.5 + g * 0.1;
+    // Along the latitude circles the systems are longer.
+    let along = axis * w.dot(axis);
+    let w = along + (w - along) * 0.55;
+    let mut sum = 0.0;
+    for (k, (f, a)) in SHELL_OCTAVES.iter().enumerate() {
+        let wk = fade(rs / f);
+        if wk <= 0.0 {
+            break;
+        }
+        let o = k as f64 * 7.13;
+        sum += a * wk * n(w * (f / 3.0) + v3(o, -o, 0.5 * o), 520 + k as i32).0;
+    }
+    let systems = 0.5 + 2.2 * sum;
     // More clouds over the equator and the middle latitudes, fewer in the dry belts between.
     let lat = dir.dot(axis).abs();
     let g2 = |x: f64, w: f64| (-(x / w) * (x / w)).exp();
     let bands = 0.25 * g2(lat, 0.1) + 0.2 * g2(lat - 0.8, 0.15) - 0.2 * g2(lat - 0.45, 0.12);
     let regional = (systems + bands).clamp(0.0, 1.0);
-    let near = |f: f64, v: f64| 0.5 + (v - 0.5) * (1.0 - smoothstep(0.4 * f, 0.8 * f, fp));
-    let p1 = near(3.0, 0.5 + 0.5 * n(u * 4.0 + v3(11.3, 2.9, 0.0), 504).0);
-    let p2 = near(1.2, 0.5 + 0.5 * n(u * 10.0 + v3(5.5, 19.1, 0.0), 505).0);
+    let place_at = |f: f64, s: V3, salt: i32| {
+        let k = fade(f);
+        if k <= 0.0 { 0.5 } else { 0.5 + 0.5 * n(u * (12.0 / f) + s, salt).0 * k }
+    };
+    let p1 = place_at(3.0, v3(11.3, 2.9, 0.0), 504);
+    let p2 = place_at(1.2, v3(5.5, 19.1, 0.0), 505);
     let place = p1 * 0.65 + p2 * 0.35;
     let cn = (0.5 + (regional * 0.45 + place * 0.55 - 0.5) * 2.2).clamp(0.0, 1.0);
-    let shift = [(0.5 + 0.5 * n(u * 1.7 + v3(31.0, 3.0, 0.0), 506).0) * 10.0, (0.5 + 0.5 * n(u * 1.7 + v3(8.0, 41.0, 0.0), 507).0) * 10.0];
+    // The shape tile's shift: only where the shapes are not yet their mean (`density`'s far).
+    let shift = if fp < 0.75 { [(0.5 + 0.5 * n(u * 1.7 + v3(31.0, 3.0, 0.0), 506).0) * 10.0, (0.5 + 0.5 * n(u * 1.7 + v3(8.0, 41.0, 0.0), 507).0) * 10.0] } else { [0.0; 2] };
     (cn, shift)
 }
 
@@ -451,7 +488,8 @@ pub fn density(cf: &CloudFrame, p: V3, fine: bool, fp: f64) -> f64 {
     let (q, (cn, shift)) = if cf.shell() {
         let q0 = p - cf.center;
         let q = q0 - v3(cf.wind[0], cf.wind[1], 0.0);
-        (q, cover_shell(q * (cf.cover_scale / NOISE_N as f64), q0.normalize(), cf.axis, fp))
+        let rs = cf.radius * cf.cover_scale * 12.0 / NOISE_N as f64;
+        (q, cover_shell(q * (cf.cover_scale / NOISE_N as f64), q0.normalize(), cf.axis, fp, rs))
     } else {
         let q = v3(p.x - cf.wind[0], p.y - cf.wind[1], hz);
         (q, cover_map(q.x * cf.cover_scale / NOISE_N as f64, q.y * cf.cover_scale / NOISE_N as f64))
@@ -469,8 +507,17 @@ pub fn density(cf: &CloudFrame, p: V3, fine: bool, fp: f64) -> f64 {
     let prof = profile(h, cf.kind);
     // Far away the shapes are smaller than a pixel: their mean density (for shape values
     // spread evenly over 0..1), thinned so its opacity matches the clouds' with their gaps.
+    // Around a planet the clouds seen from far are as opaque as the share of the sky they
+    // cover (a column through a cloud is opaque, one through a gap clear): a column's optical
+    // depth -ln(1 - cover), spread over the height by the profile.
     let far = smoothstep(0.25, 0.75, fp);
-    let mean = if prof > lo { FAR_THIN * (prof - lo) * (prof - lo) / (2.0 * prof * (1.0 - lo).max(1e-6)) } else { 0.0 };
+    let mean = if cf.shell() {
+        -(1.0 - FAR_COVER * cov).ln() * prof * cf.far_col / cov
+    } else if prof > lo {
+        FAR_THIN * (prof - lo) * (prof - lo) / (2.0 * prof * (1.0 - lo).max(1e-6))
+    } else {
+        0.0
+    };
     let near = if far < 1.0 {
         // The shape tile, shifted a little by slow noise so its repeats differ.
         let shape = noise(q * cf.shape_scale + v3(shift[0], shift[1], 0.0))[0];
@@ -582,6 +629,22 @@ pub fn march(cf: &CloudFrame, o: V3, d: V3, t_end: f64, jitter: f64, air: [f64; 
             add = light.map(|l| l * a);
         }
     }
+    // Around a planet the cirrus is a thin shell over the clouds: behind them seen from below,
+    // in front of them seen from above.
+    let mut front = false;
+    if cf.cirrus > 0.0 && cf.shell() {
+        let oc = o + cf.origin - cf.center;
+        let rc = cf.radius + cf.cirrus_height;
+        let [r0, r1] = roots(d.dot(d), 2.0 * oc.dot(d), oc.dot(oc) - rc * rc);
+        let t = [r0, r1].into_iter().filter(|r| *r > 0.0).fold(f64::MAX, f64::min);
+        if t < t_end {
+            front = oc.length() > rc;
+            let q = oc + d * t;
+            let (a, light) = cirrus_shell(cf, q, mu, cf.footprint(o + d * t));
+            keep = 1.0 - a;
+            add = light.map(|l| l * a);
+        }
+    }
     // Beyond the reach (rays to the open sky): a far deck as opaque as the coverage, in
     // the color of distant hazy clouds; below the horizon the ground lies in their shade.
     let open = t_end == f64::MAX;
@@ -662,9 +725,43 @@ pub fn march(cf: &CloudFrame, o: V3, d: V3, t_end: f64, jitter: f64, air: [f64; 
     // Far clouds melt into the horizon's air.
     let fade = (-(tsum / wsum) / (cf.reach * 0.35)).exp();
     let light = [0, 1, 2].map(|k| light[k] * fade + air[k] * (1.0 - trans) * (1.0 - fade));
+    if front {
+        // The cirrus in front of the cumulus layer.
+        return (keep * trans, [0, 1, 2].map(|k| add[k] + light[k] * keep));
+    }
     // The cumulus layer in front of the cirrus.
     (keep * trans, [0, 1, 2].map(|k| light[k] + add[k] * trans))
 }
+
+/// The cirrus shell around a planet at `q` (relative to the planet's center, on the shell):
+/// its opacity and light. Streaks along the latitude circles (the noise tile squeezed across
+/// them), in patches on the planet's scale (which also hide the tile's repeats); far away
+/// (`fp`, cloud sizes) the streaks blend into their mean. march.wgsl `cirrus_shell`.
+fn cirrus_shell(cf: &CloudFrame, q0: V3, mu: f64, fp: f64) -> (f64, [f64; 3]) {
+    let q = q0 - v3(cf.wind[0], cf.wind[1], 0.0) * 2.0;
+    let dir = q.normalize();
+    let along = cf.axis * q.dot(cf.axis);
+    let s = cf.shape_scale * 0.35;
+    let p = along * (s * 1.6) + (q - along) * (s * 0.4);
+    let n = noise(p + v3(0.0, 0.0, 3.5 + cf.evolve * 0.3));
+    let streak = smoothstep(0.45, 0.8, n[1] * 0.7 + n[2] * 0.3);
+    // The streaks are about a tenth of a cloud size across: blend them out from there on.
+    let streak = streak + (CIRRUS_MEAN - streak) * smoothstep(0.08, 0.3, fp);
+    let patch = smoothstep(0.35, 0.65, 0.5 + 0.5 * crate::planet::noise3_d(dir * 4.0, 530).0);
+    let a = (streak * patch * cf.cirrus * 0.6).clamp(0.0, 1.0);
+    let p_world = cf.center + q0 - cf.origin;
+    // The shell may lie above the air's top, where `daylight` is 1: take the ground's.
+    let p_ground = cf.center + dir * cf.radius - cf.origin;
+    let (pass, day) = match cf.planet.as_ref() {
+        Some(pf) => (pf.sun_transmittance(p_world), pf.daylight(p_ground)),
+        None => ([1.0; 3], 1.0),
+    };
+    let light = [0, 1, 2].map(|k| (cf.sun_light[k] * pass[k] * phase(mu, 0.6) * 0.5 + cf.amb_up[k] * AMBIENT * day) * cf.tint[k]);
+    (a, light)
+}
+
+/// The mean of the cirrus streaks (their noise spread over its range).
+const CIRRUS_MEAN: f64 = 0.25;
 
 /// The sky's average light above and below seen through the clouds from the scene's center
 /// (the skylight of `sky::sync_sun`): the same 48 cosine-weighted directions as

@@ -623,11 +623,9 @@ impl Program {
             || p.flocks.as_ref().is_some_and(|f| f.looks.iter().any(|l| l.model.is_some()));
         p.clouds = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.clouds.enabled;
         p.volumetric = crate::render::volumetric_on(scene);
-        // Around a planet the sky is space: no lightning and no aurora (both need the flat sky).
-        let flat_sky = p.planet.is_none();
-        p.lightning = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.storm.enabled && flat_sky;
+        p.lightning = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.storm.enabled;
         p.weather = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.weather.active();
-        p.aurora = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.aurora.amount > 0.0 && flat_sky;
+        p.aurora = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.aurora.amount > 0.0;
         p.windows = scene.windows.enabled;
         p
     }

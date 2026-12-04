@@ -343,6 +343,10 @@ const MIE_EXTINCTION: f64 = 1.1;
 const MIE_G: f64 = 0.76;
 /// Scale heights as shares of the air's thickness (gas, haze).
 const GAS_SCALE: f64 = 1.0 / 8.0;
+
+/// Under the day sky the stars show only where the air above is thinner than 1 / this of the
+/// air at the ground of an Earthlike planet.
+const STAR_HIDE: f64 = 10.0;
 const HAZE_SCALE: f64 = 1.0 / 40.0;
 /// Most steps along a ray through the air.
 pub const MAX_AIR_STEPS: u32 = 64;
@@ -370,7 +374,32 @@ pub struct PlanetFrame {
     pub sun_light: [f64; 3],
     pub night: f64,
     pub steps: u32,
+    /// The aurora's rings around the poles (`Sky::aurora` on the sky background).
+    pub aurora: Option<AuroraShell>,
 }
+
+/// The aurora around a planet: curtains in a shell from `lo` to `hi` (radii, world units)
+/// along a ring around each pole of `axis`, `ring` radians from it, `width` radians wide
+/// (Gaussian), with `e1` a unit vector across the axis. `unit` is the world length of the
+/// lower edge's height ([`AURORA_LOW`]), the unit of the curtains' pattern (the flat sky's
+/// aurora measures in heights of its lower edge too).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AuroraShell {
+    pub axis: V3,
+    pub e1: V3,
+    pub ring: f64,
+    pub width: f64,
+    pub lo: f64,
+    pub hi: f64,
+    pub unit: f64,
+}
+
+/// Height of the aurora's lower edge over a planet's mean ground (planet kilometres).
+pub const AURORA_LOW: f64 = 20.0;
+/// Degrees from the pole to the aurora's ring per unit of `Aurora::distance`, and of the
+/// ring's width per unit of `Aurora::spread`.
+pub const AURORA_RING: f64 = 7.0;
+pub const AURORA_WIDTH: f64 = 2.0;
 
 /// The scene's planet (the first enabled one): its object and primitive.
 pub fn scene_planet(scene: &crate::scene::Scene) -> Option<(&crate::compose::SceneObject, &Primitive)> {
@@ -395,7 +424,8 @@ pub fn star_visibility(scene: &crate::scene::Scene) -> Option<f64> {
     let up = if q.length() > 0.0 { q.normalize() } else { v3(0.0, 0.0, 1.0) };
     let t = ((up.dot(scene.sky.sun_dir()) + 0.1) / 0.15).clamp(0.0, 1.0);
     let day = t * t * (3.0 - 2.0 * t);
-    Some(1.0 - day * (-above / GAS_SCALE).exp() * air.density.min(1.0))
+    // The bright day sky hides them until little air is left above (a tenth of the ground's).
+    Some(1.0 - day * (STAR_HIDE * air.density * (-above / GAS_SCALE).exp()).min(1.0))
 }
 
 impl PlanetFrame {
@@ -420,6 +450,21 @@ impl PlanetFrame {
         let thick = if air { atmosphere.thickness.clamp(0.001, 1.0) * ground } else { 0.0 };
         let (gas_h, haze_h) = ((thick * GAS_SCALE).max(1e-12), (thick * HAZE_SCALE).max(1e-12));
         let k = std::f64::consts::PI * atmosphere.brightness.max(0.0);
+        let au = &scene.sky.aurora;
+        let aurora = (scene.background.mode == crate::scene::BackgroundMode::Sky && au.amount > 0.0).then(|| {
+            let r = o.transform.rotation_matrix();
+            let axis = v3(r[0][2], r[1][2], r[2][2]).normalize();
+            let unit = AURORA_LOW * planet_km(ground);
+            AuroraShell {
+                axis,
+                e1: ground_frame(axis)[0],
+                ring: (au.distance.max(0.0) * AURORA_RING).clamp(1.0, 80.0).to_radians(),
+                width: (au.spread.max(0.05) * AURORA_WIDTH).to_radians(),
+                lo: ground + unit,
+                hi: ground + unit * (1.0 + au.height.max(0.05)),
+                unit,
+            }
+        });
         Some(PlanetFrame {
             center: o.transform.position,
             ground,
@@ -433,7 +478,70 @@ impl PlanetFrame {
             sun_light: light.map(|c| c * k),
             night: atmosphere.night_light.clamp(0.0, 1.0),
             steps: atmosphere.steps.clamp(1, MAX_AIR_STEPS),
+            aurora,
         })
+    }
+
+    /// The aurora's light along the ray part from `o` in the unit direction `d` up to `end`
+    /// (march.wgsl `planet_aurora`): the shell's one or two stretches (the lower edge's sphere
+    /// cuts it), [`crate::night::AURORA_STEPS`] dithered samples each. The curtains fold along
+    /// the rings: ridges across them, slow changes along them (noise over the plane across
+    /// the axis, so there is no seam), rays along the field lines independent of the height.
+    pub fn aurora_light(&self, nf: &crate::night::NightFrame, o: V3, d: V3, end: f64) -> [f64; 3] {
+        let mut c = [0.0; 3];
+        let Some(a) = self.aurora.as_ref() else { return c };
+        if nf.aurora <= 0.0 {
+            return c;
+        }
+        let oc = o - self.center;
+        let b = oc.dot(d);
+        let cc = oc.dot(oc);
+        let disc = b * b - (cc - a.hi * a.hi);
+        if disc <= 0.0 {
+            return c;
+        }
+        let (t_in, t_out) = (-b - disc.sqrt(), -b + disc.sqrt());
+        let inner = b * b - (cc - a.lo * a.lo);
+        let (l_in, l_out) = if inner > 0.0 { (-b - inner.sqrt(), -b + inner.sqrt()) } else { (t_out, t_out) };
+        let e2 = a.axis.cross(a.e1);
+        let s = 1.0 / nf.aurora_scale;
+        let tm = nf.aurora_time;
+        let spread = a.width * self.ground / a.unit;
+        let j = crate::render::hash3((d.x * 20000.0).floor() as i32, (d.y * 20000.0).floor() as i32, (d.z * 20000.0).floor() as i32 ^ 0x2c41) as f64;
+        let n = crate::night::AURORA_STEPS;
+        for (t0, t1) in [(t_in, l_in), (l_out, t_out)] {
+            let (t0, t1) = (t0.max(0.0), t1.min(end));
+            if t1 <= t0 {
+                continue;
+            }
+            let dt = (t1 - t0) / n as f64;
+            for i in 0..n {
+                let p = oc + d * (t0 + dt * (i as f64 + j));
+                let r = p.length();
+                let up = p.dot(a.axis) / r.max(1e-30);
+                // Across the nearer ring, in units of the lower edge's height.
+                let across = (up.abs().clamp(0.0, 1.0).acos() - a.ring) * self.ground / a.unit;
+                let mask = (-(across / spread) * (across / spread)).exp();
+                if mask < 1e-3 {
+                    continue;
+                }
+                let z = ((r - a.lo) / (a.hi - a.lo)).clamp(0.0, 1.0);
+                let south = if up < 0.0 { 61.0 } else { 0.0 };
+                let (px, py) = (p.dot(a.e1) / a.unit + south, p.dot(e2) / a.unit);
+                let bend = crate::render::value_noise([px * 0.35 * s, py * 0.35 * s, tm * 0.03 + 7.1]) * 3.0;
+                let v = crate::render::value_noise([px * 0.25 * s + tm * 0.05, py * 0.25 * s, (across + bend) * 1.6 * s]);
+                let ridge = (1.0 - (2.0 * v - 1.0).abs()).powi(5);
+                let rv = crate::render::value_noise([px * 9.0 * s, py * 9.0 * s, across * 4.0 * s + tm * 0.3]);
+                let rays = 0.2 + 0.8 * rv * rv;
+                let profile = crate::night::smoothstep(0.0, 0.08, z) * (-2.5 * z).exp();
+                let w = ridge * rays * mask * profile * dt / a.unit;
+                let high = crate::night::smoothstep(0.15, 0.85, z);
+                for (k, ck) in c.iter_mut().enumerate() {
+                    *ck += w * (nf.aurora_low[k] + (nf.aurora_high[k] - nf.aurora_low[k]) * high);
+                }
+            }
+        }
+        c.map(|v| v * nf.aurora * crate::night::AURORA)
     }
 
     /// The planet has air.
@@ -661,6 +769,67 @@ pub fn planet_spot(scene: &crate::scene::Scene, p: V3) -> Option<PlanetSpot> {
     }
     let surface = top * scale;
     Some(PlanetSpot { center, up, surface, ground: rg * scale, altitude: r - surface })
+}
+
+/// Grid of the anchor of local frames on the planet (weather lattice, storm), in planet
+/// metres: their axes turn only when the camera crosses it.
+pub const ANCHOR_GRID: f64 = 50_000.0;
+
+/// The frame of the ground (rows east, north, up) at the unit vector `up`.
+pub fn ground_frame(up: V3) -> [V3; 3] {
+    let axis = if up.z.abs() < 0.9 { v3(0.0, 0.0, 1.0) } else { v3(1.0, 0.0, 0.0) };
+    let east = axis.cross(up).normalize();
+    [east, up.cross(east), up]
+}
+
+/// A flat frame laid on the planet near the camera, which stays in place while the camera
+/// moves (its anchor snaps to `ANCHOR_GRID`): center and mean ground radius (world), the
+/// frame of the ground at the anchor and one planet kilometre in world units.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Anchor {
+    pub center: V3,
+    pub ground: f64,
+    pub basis: [V3; 3],
+    pub km: f64,
+}
+
+impl Anchor {
+    /// The scene's anchor (None without a planet).
+    pub fn for_scene(scene: &crate::scene::Scene) -> Option<Anchor> {
+        let ground = ground_radius(scene)?;
+        let (o, _) = scene_planet(scene)?;
+        let center = o.transform.position;
+        let q = scene.camera.position - center;
+        let g = ANCHOR_GRID * ground * PLANET_METRE;
+        let a = v3((q.x / g).round(), (q.y / g).round(), (q.z / g).round()) * g;
+        let up = if a.length() > 0.0 { a.normalize() } else if q.length() > 0.0 { q.normalize() } else { v3(0.0, 0.0, 1.0) };
+        Some(Anchor { center, ground, basis: ground_frame(up), km: planet_km(ground) })
+    }
+
+    /// The world point at (`x` east, `y` north) planet kilometres from the anchor along the
+    /// ground, `z` kilometres over the mean ground (the flat frame bent onto the sphere).
+    pub fn world(&self, p: V3) -> V3 {
+        let [e, n, u] = self.basis;
+        let dir = (u * self.ground + e * (p.x * self.km) + n * (p.y * self.km)).normalize();
+        self.center + dir * (self.ground + p.z * self.km)
+    }
+
+    /// The flat frame's (`x` east, `y` north) kilometres of the ground under the world point
+    /// `p` (the inverse of [`Anchor::world`] on the ground).
+    pub fn flat(&self, p: V3) -> (f64, f64) {
+        let [e, n, u] = self.basis;
+        let q = p - self.center;
+        let up = q.dot(u).max(1e-30);
+        let k = self.ground / self.km / up;
+        (q.dot(e) * k, q.dot(n) * k)
+    }
+
+    /// Height of the surface (ground, or the sea where it lies higher) over the mean ground
+    /// at (`x`, `y`) kilometres from the anchor, in kilometres.
+    pub fn surface(&self, scene: &crate::scene::Scene, x: f64, y: f64) -> f64 {
+        let p = self.world(v3(x, y, 0.0));
+        planet_spot(scene, p).map_or(0.0, |s| (s.surface - s.ground) / self.km)
+    }
 }
 
 /// Turns `cam` with the rotation that carries the direction `from` to `to` (both unit
@@ -962,6 +1131,7 @@ mod tests {
             sun_light: [std::f64::consts::PI; 3],
             night: air.night_light,
             steps: 32,
+            aurora: None,
         }
     }
 
@@ -1082,6 +1252,79 @@ mod tests {
     }
 
     #[test]
+    fn lightning_strikes_the_planet_ground_and_stays_in_place() {
+        let mut scene = space_scene();
+        scene.sky.clouds.enabled = true;
+        scene.sky.clouds.base = 3.0;
+        let st = &mut scene.sky.storm;
+        st.enabled = true;
+        st.mode = crate::storm::StrikeMode::Fixed;
+        (st.direction, st.distance) = (30.0, 6.0);
+        let up = v3(0.3, -0.5, 0.8).normalize();
+        let s = planet_spot(&scene, up * 3.0).unwrap();
+        scene.camera.position = s.center + s.up * (s.surface + 300.0 * s.metre());
+        let f = crate::storm::StormFrame::for_scene(&scene).expect("a strike");
+        let km = planet_km(3.0);
+        // The bolt ends on the ground (or the sea) under it and starts at the cloud base.
+        let (top, ground, _) = f.scene_light.expect("bolt light");
+        let end = planet_spot(&scene, ground).unwrap();
+        assert!(end.altitude.abs() < 1e-9, "{}", end.metres());
+        assert!((f.height(top) - 3.0 * km).abs() < 0.2 * km, "{}", f.height(top) / km);
+        assert!(f.chunks.iter().all(|c| (c.split - 3.0 * km).abs() < 1e-12));
+        // A fixed bolt stands 6 km from the ground under the camera, in its direction (degrees
+        // from east).
+        let a = Anchor::for_scene(&scene).unwrap();
+        let foot = s.center + s.up * s.ground;
+        let along = s.up.dot((ground - s.center).normalize()).clamp(-1.0, 1.0).acos() * s.ground / km;
+        assert!((along - 6.0).abs() < 0.3, "{along}");
+        let [e, n, _] = a.basis;
+        let way = (ground - s.center).normalize() * s.ground - (foot - s.center);
+        let way = way.normalize();
+        let angle = way.dot(n).atan2(way.dot(e)).to_degrees();
+        assert!((angle - 30.0).abs() < 3.0, "{angle}");
+        // Random strikes stay where they are while the camera flies 2 km on.
+        scene.sky.storm.mode = crate::storm::StrikeMode::Random;
+        scene.sky.storm.rate = 30.0;
+        let time = (0..400).map(|k| k as f64 * 0.25).find(|t| {
+            scene.sky.storm.time = *t;
+            crate::storm::StormFrame::for_scene(&scene).is_some_and(|f| !f.chunks.is_empty())
+        });
+        scene.sky.storm.time = time.expect("an active strike");
+        let f = crate::storm::StormFrame::for_scene(&scene);
+        let mut moved = scene.clone();
+        moved.camera.position = s.center + (s.up + tangents(s.up).0 * (2.0 * km / 3.0)).normalize() * (s.surface + 300.0 * s.metre());
+        assert_eq!(crate::storm::StormFrame::for_scene(&moved), f);
+    }
+
+    #[test]
+    fn the_aurora_rings_the_poles() {
+        let mut scene = space_scene();
+        scene.sky.aurora.amount = 1.0;
+        assert!(crate::Program::for_scene(&scene).aurora);
+        let sky = crate::sky::SkyFrame::for_scene(&scene);
+        // Not in the sky behind the planet: the rings carry it.
+        assert!(sky.night.aurora_planet);
+        assert_eq!(crate::night::aurora(&sky.night, v3(0.0, 0.0, 1.0)), [0.0; 3]);
+        let pf = PlanetFrame::for_scene(&scene, &[]).unwrap();
+        let a = pf.aurora.unwrap();
+        // Looking straight down onto the rings (both poles) from above: light; onto the
+        // equator: none.
+        let look = |colat: f64, lon: f64| {
+            let (s, c) = colat.to_radians().sin_cos();
+            let (sl, cl) = lon.to_radians().sin_cos();
+            let dir = v3(s * cl, s * sl, c);
+            pf.aurora_light(&sky.night, pf.center + dir * (pf.ground * 1.5), -dir, f64::MAX)
+        };
+        let ring = a.ring.to_degrees();
+        let brightest = |colat: f64| (0..36).map(|k| look(colat, k as f64 * 10.0)[1]).fold(0.0, f64::max);
+        assert!(brightest(ring) > 0.0 && brightest(180.0 - ring) > 0.0);
+        assert_eq!(brightest(90.0), 0.0);
+        // The ground in front of the shell hides it.
+        let dir = v3(a.ring.sin(), 0.0, a.ring.cos());
+        assert_eq!(pf.aurora_light(&sky.night, pf.center + dir * (pf.ground * 1.5), -dir, pf.ground * 0.4), [0.0; 3]);
+    }
+
+    #[test]
     fn close_to_a_planet_auto_stays_in_single_precision() {
         // Double precision only refines the main fractal: near the planet ground (a composed
         // object) Auto must not switch the shader, neither looking at the ground nor at the sky.
@@ -1106,11 +1349,16 @@ mod tests {
         // No flat air and no ground below the horizon: only the sources remain.
         assert_eq!(crate::sky::air(&f, v3(0.3, 0.2, 0.5).normalize()), [0.0; 3]);
         assert_eq!(crate::sky::air(&f, v3(0.3, 0.2, -0.5).normalize()), [0.0; 3]);
-        // All stars from space; few under the day sky on the ground under the sun.
+        // All stars from space; none under the day sky on the ground under the sun, nor a few
+        // kilometres up; some again high up in thin air.
         assert_eq!(star_visibility(&scene), Some(1.0));
         let sun = scene.sky.sun_dir();
-        scene.camera.position = sun * 3.0 * (1.0 + 1e-4);
-        assert!(star_visibility(&scene).unwrap() < 0.2);
+        let km = planet_km(3.0);
+        for (alt, lo, hi) in [(0.3, 0.0, 0.0), (3.0, 0.0, 0.0), (14.0, 0.5, 1.0)] {
+            scene.camera.position = sun * (3.0 + alt * km);
+            let v = star_visibility(&scene).unwrap();
+            assert!((lo..=hi).contains(&v), "{alt} km: {v}");
+        }
         // The sun lights the scene unreddened, the ambient light is the planet's blue day sky.
         assert!(crate::sky::sync_sun(&mut scene));
         let l = &scene.lighting;
@@ -1182,6 +1430,39 @@ mod tests {
         let p = random_dir(1, 4) * (3.0 + 0.4 * cf.base + 0.6 * cf.top);
         let e = random_dir(2, 5).cross(p).normalize() * (cf.size * 0.05);
         let (a, b) = (crate::clouds::density(&cf, p, true, 5.0), crate::clouds::density(&cf, p + e, true, 5.0));
+        assert!((a - b).abs() < 0.05, "{a} {b}");
+    }
+
+    #[test]
+    fn the_cirrus_forms_a_shell_seen_from_orbit_and_from_the_ground() {
+        let mut scene = space_scene();
+        scene.sky.clouds.enabled = true;
+        scene.sky.clouds.coverage = 0.0;
+        scene.sky.clouds.cirrus = 1.0;
+        let f = crate::sky::SkyFrame::for_scene(&scene);
+        let mut cf = crate::clouds::CloudFrame::for_scene(&scene, &f).expect("clouds");
+        let rc = 3.0 + cf.cirrus_height;
+        // Patches of streaks: some rays from orbit and from the ground meet them, others not.
+        let (mut orbit, mut ground) = (Vec::new(), Vec::new());
+        for i in 0..300 {
+            let u = random_dir(i, 7);
+            let o = u * 12.0;
+            orbit.push(crate::clouds::march(&cf, o, (u * rc - o).normalize(), f64::MAX, 0.5, [0.0; 3], &[]).0);
+            let g = u * 3.01;
+            ground.push(crate::clouds::march(&cf, g, (u + random_dir(i, 8) * 0.3).normalize(), f64::MAX, 0.5, [0.0; 3], &[]).0);
+        }
+        for keeps in [&orbit, &ground] {
+            let hit = keeps.iter().filter(|k| **k < 0.95).count();
+            assert!(hit > 15 && hit < 285, "{hit} of 300");
+        }
+        // A ray that ends before the shell (on the ground, from below) does not meet it.
+        assert_eq!(crate::clouds::march(&cf, v3(0.0, 0.0, 3.01), v3(0.0, 0.0, 1.0), 0.001, 0.5, [0.0; 3], &[]).0, 1.0);
+        // Far away the streaks blend into their mean.
+        cf.camera = v3(0.0, 0.0, 30.0);
+        cf.lod = 1e-2;
+        let p = random_dir(3, 9) * rc;
+        let e = random_dir(4, 9).cross(p).normalize() * (cf.size * 0.1);
+        let (a, b) = [p, p + e].map(|p| crate::clouds::march(&cf, p * 1.001 + p.normalize() * 0.01, -p.normalize(), 0.02, 0.5, [0.0; 3], &[]).0).into();
         assert!((a - b).abs() < 0.05, "{a} {b}");
     }
 

@@ -458,17 +458,30 @@ stars, the moon and the Milky Way, without the flat sky's air and ground. The pl
 air colors the sky instead, and the stars fade under the day sky when the camera is low in
 the air. **Sun lights the scene** places light 1 on the sky's sun (its **Manual** direction is
 the easiest to work with) and takes the ambient light from the planet's day sky, dimmed on
-the night side. The flat sky's atmosphere settings, the environment light, the thunderstorm,
-the aurora and the cirrus do not apply around a planet.
+the night side. The flat sky's atmosphere settings and the environment light do not apply
+around a planet.
 
 - **Clouds** form a shell around the planet. Their **Height**, **Thickness**, **Size** and
   **Wind speed** are kilometres of the planet (its radius counts as 500 km, which matches the
   relief's heights), so the presets keep their look on a planet of any size. From space the
-  clouds gather into weather systems: more over the equator and the middle latitudes, fewer
-  in the dry belts between them. Where a cloud is smaller than a pixel, the clouds blend into
-  their mean, so a planet seen whole stays calm. The sun reaches them through the air: they
+  clouds gather into swirling weather systems, stretched along the latitudes: more over the
+  equator and the middle latitudes, fewer in the dry belts between them. Where a cloud is
+  smaller than a pixel, the clouds blend into white areas as dense as the share of the sky
+  they cover, so a planet seen whole stays calm. The sun reaches them through the air: they
   turn golden and red along the night side's edge and dark beyond it, and they cast their
   shadows on the ground.
+- **Cirrus** forms a thin shell of streaks above the clouds, in patches stretched along the
+  latitudes: in front of the clouds seen from space, behind them seen from the ground. From
+  far away the streaks blend into a faint veil.
+- **Aurora** (sky › Night) rings both poles: curtains from 20 km up, glowing over the night
+  side seen from space and overhead from the ground near the poles. **Ring size** sets how
+  far the rings lie from the poles (1 = 7°), **Ring width** their width (1 = 2°) and
+  **Curtain height** the curtains' height in 20 km.
+- **Lightning** (sky › Thunderstorm) strikes around the ground near the camera: its
+  distances, width and bolt top are kilometres of the planet, and every bolt ends on the
+  ground or the sea under it. Random strikes stay in place while the camera flies; a
+  **Fixed** bolt is placed from the ground under the camera (**Direction** in degrees from
+  east).
 - **Weather** falls around the camera on the ground under it, when the camera is below the
   clouds (without clouds: in the lower quarter of the air). Its lengths are metres of the
   planet; the mist's **Mist base** is measured from the sea level. Wet ground, snow cover and

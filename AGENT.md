@@ -741,7 +741,8 @@ cargo clippy -j 8 --workspace --all-targets
   after the user's lights when there is room (all renderers, shadows, water get it). The
   ambient flash: `sky::sync_sun` adds `StormFrame::fill` to the ambient sky / ground colors.
 - `glow` in `trace` (CPU and GPU, no random numbers): per segment the closest distance to
-  the ray part (`ray_segment`), core at least 0.75 px wide (`pixel_angle`, energy kept) +
+  the ray part (`ray_segment`; faded by a Gaussian of how far the unclamped closest point lies
+  behind the hit, in halo widths, so surfaces in front hide it), core at least 0.75 px wide (`pixel_angle`, energy kept) +
   halo; maximum per side of the cloud base (above: added before the cloud composite, below:
   after). `cloud_light` adds the strikes' light per cloud sample in `clouds::march`.
 - GPU: segments in `lut` from `LUT_BOLTS` (`renderer::bolts_gpu`, `BOLT_CHUNK` = 34 entries
@@ -935,24 +936,45 @@ cargo clippy -j 8 --workspace --all-targets
   × visibility, no moon halo / moonlit air / aurora; GPU unchanged, the uniform values do it).
   `sync_sun` in space: light 1 unreddened, ambient sky = `PlanetFrame::noon_sky` (day sky over
   the subsolar ground), shaded × `daylight`; the ambient's up axis is radial (CPU and GPU).
-  No `sky_env`, lightning or aurora around a planet (`Program::lightning` / `aurora`,
-  `StormFrame::for_scene`). `space_sky` sets a scene up (app Add › Planet, demo, tests).
+  No `sky_env` around a planet. Aurora around a planet: `PlanetFrame::aurora`
+  (`AuroraShell`: rings `AURORA_RING`° × distance from both poles of the planet's axis,
+  `AURORA_WIDTH`° × spread wide, shell from `AURORA_LOW` km to × (1 + height); uniform
+  `planet[6..8]`), `aurora_light` in `trace` before the air (two stretches cut by the lower
+  sphere, `AURORA_STEPS` each, noise over the plane across the axis: no seam; WGSL
+  `planet_aurora`); `NightFrame::aurora_planet` (night[13].w) turns the sky's aurora off. `space_sky` sets a scene up (app Add › Planet, demo, tests).
 - One planet metre = `PLANET_METRE` (2e-6) of the radius (a 500 km world): clouds' base,
   thickness, size and wind are kilometres (`CloudFrame::for_scene` scales a copy), the
   weather's lengths metres, its mist base over the sea level (`WeatherFrame::for_scene`).
 - Clouds shell (`CloudFrame::center/radius/axis`, `shell()`; uniform `cloud[10..11]`, WGSL
   `cloud_shell()` = PLANET && radius > 0): height = |p − c| − R, `slab` on squared radii,
-  coverage `cover_shell` (weather systems from 3D noise on the direction swirled by a
-  gradient, latitude bands along the planet's axis, place terms faded by the footprint), wind
-  = 3D offset. LOD: `footprint` (camera, pixel angle from the frame, GPU `u.planet[1]`) in
-  cloud sizes; shape → its mean (shape spread evenly) × `FAR_THIN` 0.4 over fp 0.25..0.75,
-  detail out over 0.05..0.15. Per sample `sun_transmittance` and `daylight` of the planet's
-  air (CPU: `cf.planet` from `Frame::planet`). No cirrus, deck or reach on a shell.
+  coverage `cover_shell` (weather systems: `SHELL_OCTAVES` 5 octaves of noise on the
+  direction, warped by the turned gradient of a slow field (swirls) and stretched along the
+  latitude circles, each faded and skipped once smaller than a pixel (`rs` = radius in cloud
+  sizes); latitude bands along the planet's axis; place terms and the shape tile's shift
+  skipped when faded), wind = 3D offset. LOD: `footprint` (camera, pixel angle from the
+  frame, GPU `u.planet[1]`) in cloud sizes; over fp 0.25..0.75 the shape turns into the far
+  model: a column as opaque as the covered share (optical depth -ln(1 - `FAR_COVER` cov),
+  spread by the profile; `CloudFrame::far_col`, uniform `cloud[11].w`); flat skies keep the
+  mean × `FAR_THIN`. Detail out over 0.05..0.15. Per sample `sun_transmittance` and `daylight` of the planet's
+  air (CPU: `cf.planet` from `Frame::planet`). No deck or reach on a shell. Cirrus shell
+  (`cirrus_shell`, radius R + `cirrus_height`): in front of the cumulus when the camera is
+  outside it, streaks squeezed along the axis, patches `noise3_d(dir × 4, 530)`, blended to
+  `CIRRUS_MEAN` over fp 0.08..0.3; its `daylight` is taken on the ground under it (the shell
+  may lie above the air's top, where `daylight` is 1).
+- `planet::Anchor` (`for_scene`: center, ground, ground frame at the camera snapped to
+  `ANCHOR_GRID` 50 km, km): a flat frame in planet km bent onto the sphere (`world`), with
+  `surface(x, y)`, `flat(p)` (inverse on the ground). Lightning around a planet:
+  `StormFrame::for_scene` lays the strikes out in it (lengths in km, bolts end at `surface`;
+  Fixed bolts offset by the camera's `flat` position, Random ones stay on the anchor; scene
+  light × km², as lights fall off by world distance²), `StormFrame::planet` (center, ground) makes
+  `height` radial for the splits (GPU `storm[6]`). Test
+  `lightning_strikes_the_planet_ground_and_stays_in_place`, GPU case 3 of
+  `gpu_matches_cpu_around_a_planet_with_weather`.
 - Weather: `WeatherFrame::local` = frame of the ground at the camera (east, north, up; exact,
   not snapped) for the haze, the mist and the faces' tilt (`to_local` / `dir_local`; WGSL
   `weather_local` / `weather_dir`, uniform `weather[10..13]`). Particles, snow patches and
   rain rings use `WeatherFrame::lat` (`Lattice`, also without a planet): fixed in the world,
-  axes = ground frame at an anchor snapped to `LATTICE_GRID` (50 km; world axes without a
+  axes = ground frame at an anchor snapped to `planet::ANCHOR_GRID` (50 km; world axes without a
   planet), positions `basis · (p − cam)` plus the camera's integer cell + fraction per use
   (`part` after the fallen way, `patch`, `ring`; i32 bits in `weather[14..20]`), so nothing
   jumps as the camera flies and f32 stays exact. `render::value_noise_at` / WGSL

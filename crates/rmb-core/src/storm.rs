@@ -293,52 +293,76 @@ pub struct StormFrame {
     /// The brightest strike's light on the scene: line from `a` to `b` (bolt) or point `a`
     /// (`b` = `a`), color × strength.
     pub scene_light: Option<(V3, V3, [f64; 3])>,
+    /// Around a planet: its center (scene coordinates) and mean ground radius; heights (the
+    /// splits) are then measured from the mean ground.
+    pub planet: Option<(V3, f64)>,
 }
 
 impl StormFrame {
     /// `None` without lightning, outside the sky background or when no strike is active.
     pub fn for_scene(scene: &crate::Scene) -> Option<StormFrame> {
         let s = &scene.sky.storm;
-        // Around a planet the sky is space: no lightning (it needs the flat sky).
-        if scene.background.mode != crate::scene::BackgroundMode::Sky || !s.enabled || crate::planet::scene_planet(scene).is_some() {
+        if scene.background.mode != crate::scene::BackgroundMode::Sky || !s.enabled {
             return None;
         }
+        // Around a planet the storm's lengths are planet kilometres, laid out on a flat frame
+        // near the camera (`planet::Anchor`) and bent onto the sphere; bolts end on the ground
+        // or the sea under them.
+        let anchor = crate::planet::Anchor::for_scene(scene);
         let c = &scene.sky.clouds;
         let (top, thick) = if c.enabled { (c.base, c.thickness.max(0.1)) } else { (s.top, 1.0) };
         // The cloud base curves down with the planet (clouds::height).
-        let curve = if c.enabled && c.planet_radius > 0.0 { 0.5 / c.planet_radius } else { 0.0 };
+        let curve = if c.enabled && c.planet_radius > 0.0 && anchor.is_none() { 0.5 / c.planet_radius } else { 0.0 };
         let origin = V3::from_array(s.origin);
+        // Lights fall off by the squared distance: around a planet their strength is scaled
+        // by km² so a strike lights the ground as much as it would at the same distance in
+        // scene units.
+        let km = anchor.map_or(1.0, |a| a.km);
+        let place = |p: V3| anchor.map_or(p, |a| a.world(p)) - origin;
         let color = s.color.map(|v| v as f64 * s.brightness.max(0.0));
-        let mut f = StormFrame { chunks: Vec::new(), color, split: top - origin.z, halo_width: s.width.max(1e-4) * HALO_WIDTHS, cloud_lights: Vec::new(), scene_light: None };
+        let split = if anchor.is_some() { top * km } else { top - origin.z };
+        let planet = anchor.map(|a| (a.center - origin, a.ground));
+        let mut f = StormFrame { chunks: Vec::new(), color, split, halo_width: s.width.max(1e-4) * HALO_WIDTHS * km, cloud_lights: Vec::new(), scene_light: None, planet };
+        // A fixed bolt is placed from the ground under the camera; random strikes stay tied
+        // to the anchor, so they keep their places while the camera flies.
+        let (sx, sy) = match anchor {
+            Some(a) if s.mode == StrikeMode::Fixed => a.flat(scene.camera.position),
+            _ => (0.0, 0.0),
+        };
         let mut best = 0.0;
-        for st in strikes(s) {
+        for mut st in strikes(s) {
+            (st.x, st.y) = (st.x + sx, st.y + sy);
             let (main, branch) = envelope(st.seed, st.age);
             if main <= 1e-4 {
                 continue;
             }
             let glow = |k: f64| color.map(|v| v * main * k);
             let top = top - curve * (st.x * st.x + st.y * st.y);
+            // Where the bolt ends: the ground or the sea under the strike around a planet.
+            let ground = anchor.map_or(s.ground, |a| a.surface(scene, st.x, st.y));
+            let local = Storm { ground, ..s.clone() };
             if st.bolt {
-                let segs: Vec<Segment> = bolt(s, &st, top).iter().map(|g| Segment { a: g.a - origin, b: g.b - origin, ..*g }).collect();
+                let shape = bolt(&local, &st, top);
+                let segs: Vec<Segment> = shape.iter().map(|g| Segment { a: place(g.a), b: place(g.b), r: g.r * km, ..*g }).collect();
                 let lit: Vec<Segment> = segs.iter().map(|g| Segment { w: g.w * if g.branch { branch } else { main }, ..*g }).collect();
                 for part in lit.chunks(CHUNK) {
                     let center = part.iter().fold(V3::ZERO, |acc, g| acc + g.a + g.b) * (0.5 / part.len() as f64);
                     let radius = part.iter().map(|g| (g.a - center).length().max((g.b - center).length())).fold(0.0, f64::max) + f.halo_width * 4.0;
-                    f.chunks.push(Chunk { center, radius, split: top - origin.z, segs: part.to_vec() });
+                    f.chunks.push(Chunk { center, radius, split, segs: part.to_vec() });
                 }
-                let (a, b) = (segs[0].a, v3(st.x, st.y, s.ground) - origin);
-                f.cloud_lights.push(CloudLight { pos: a + v3(0.0, 0.0, thick * 0.3), color: glow(CLOUD_K) });
+                let (a, b) = (segs[0].a, place(v3(st.x, st.y, ground)));
+                f.cloud_lights.push(CloudLight { pos: place(shape[0].a + v3(0.0, 0.0, thick * 0.3)), color: glow(CLOUD_K) });
                 if main > best {
                     best = main;
-                    f.scene_light = Some((a, b, glow(SCENE_K * s.scene_light.max(0.0))));
+                    f.scene_light = Some((a, b, glow(SCENE_K * s.scene_light.max(0.0) * km * km)));
                 }
             } else {
-                let p = v3(st.x, st.y, top + thick * 0.5) - origin;
+                let p = place(v3(st.x, st.y, top + thick * 0.5));
                 f.cloud_lights.push(CloudLight { pos: p, color: glow(CLOUD_K * 1.5) });
                 if main > best {
                     best = main;
                     // Diffused by the clouds: weaker than a bolt.
-                    f.scene_light = Some((p, p, glow(SCENE_K * 0.4 * s.scene_light.max(0.0))));
+                    f.scene_light = Some((p, p, glow(SCENE_K * 0.4 * s.scene_light.max(0.0) * km * km)));
                 }
             }
         }
@@ -347,6 +371,14 @@ impl StormFrame {
 }
 
 impl StormFrame {
+    /// Height of the scene point `p` for the splits: z, around a planet over its mean ground.
+    pub fn height(&self, p: V3) -> f64 {
+        match self.planet {
+            Some((c, g)) => (p - c).length() - g,
+            None => p.z,
+        }
+    }
+
     /// Diffuse light of the flashing clouds on the scene (added to the ambient colors by
     /// `sky::sync_sun`): the brightest light inside the clouds × [`FILL_K`].
     pub fn fill(&self) -> [f64; 3] {
@@ -356,8 +388,8 @@ impl StormFrame {
 }
 
 /// Closest points of the ray part `o + d s` (s in 0..`t_end`) and the segment `a`..`b`:
-/// (distance, s).
-fn ray_segment(o: V3, d: V3, t_end: f64, a: V3, b: V3) -> (f64, f64) {
+/// (distance, s, s before clamping it to the ray part).
+fn ray_segment(o: V3, d: V3, t_end: f64, a: V3, b: V3) -> (f64, f64, f64) {
     let e = b - a;
     let w = o - a;
     let (dd, de, ee) = (d.dot(d), d.dot(e), e.dot(e));
@@ -366,9 +398,10 @@ fn ray_segment(o: V3, d: V3, t_end: f64, a: V3, b: V3) -> (f64, f64) {
     let mut s = if den > 1e-12 { ((de * ew - ee * dw) / den).clamp(0.0, t_end) } else { 0.0 };
     let mut u = ((de * s + ew) / ee.max(1e-12)).clamp(0.0, 1.0);
     // Re-project once after clamping the segment parameter.
-    s = ((e.dot(d) * u - dw) / dd.max(1e-12)).clamp(0.0, t_end);
+    let free = (de * u - dw) / dd.max(1e-12);
+    s = free.clamp(0.0, t_end);
     u = ((de * s + ew) / ee.max(1e-12)).clamp(0.0, 1.0);
-    ((o + d * s - (a + e * u)).length(), s)
+    ((o + d * s - (a + e * u)).length(), s, free)
 }
 
 /// The bolts' light along the ray from `o` (scene coordinates) in direction `d` up to
@@ -382,12 +415,15 @@ pub fn glow(f: &StormFrame, o: V3, d: V3, t_end: f64, pixel: f64) -> ([f64; 3], 
             continue;
         }
         for g in &c.segs {
-            let (dist, s) = ray_segment(o, d, t_end, g.a, g.b);
+            let (dist, s, free) = ray_segment(o, d, t_end, g.a, g.b);
             let wc = g.r.max(pixel * s * 0.75);
             let core = g.r / wc * (-(dist / wc) * (dist / wc)).exp() * CORE;
             let halo = HALO / (1.0 + (dist / f.halo_width) * (dist / f.halo_width));
-            let v = (core + halo) * g.w;
-            if o.z + d.z * s > c.split {
+            // A surface in front of the bolt hides its glow: only the glowing air within
+            // about a halo width of the hit stays.
+            let hidden = ((free - t_end) / f.halo_width).max(0.0);
+            let v = (core + halo) * g.w * (-hidden * hidden).exp();
+            if f.height(o + d * s) > c.split {
                 above = above.max(v);
             } else {
                 below = below.max(v);

@@ -12,6 +12,19 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- Lightning around a planet: the thunderstorm strikes around the ground near the camera (its
+  lengths in kilometres of the planet), every bolt ending on the ground or the sea under it.
+- The aurora around a planet: rings of curtains around both poles, glowing over the night side
+  from space and overhead near the poles (sky › Night: Ring size, Ring width).
+- Cirrus around a planet: a thin shell of streaks above the clouds, in front of them from
+  space and behind them from the ground.
+- A surface in front of a lightning bolt now hides its glow; before, the halo shone through
+  the ground in front of the bolt's foot.
+- Clouds seen from space: swirling weather systems stretched along the latitudes with finer
+  structure down to the pixel, white where they cover the sky and clear between, instead of a
+  grey, even speckle.
+- Stars no longer show in the day sky near a planet's ground; they appear only high up where
+  little air is left.
 - Around a planet, rain, snow, the snow patches and the rain rings stay in place while the camera
   flies; before, they jumped every 2 km in animations.
 - Camera › Planet: **Land here** puts the camera at a chosen height over the ground in the

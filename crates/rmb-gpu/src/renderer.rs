@@ -167,7 +167,7 @@ struct Uniforms {
     /// The clouds (`clouds_gpu`).
     cloud: [[f32; 4]; 12],
     /// The storm (`storm_gpu`).
-    storm: [[f32; 4]; 6],
+    storm: [[f32; 4]; 7],
     /// Environment light and the open sea (`env_gpu`).
     env: [[f32; 4]; 4],
     /// Weather (`weather_gpu`).
@@ -182,13 +182,15 @@ struct Uniforms {
     night: [[f32; 4]; 19],
     vol: [[f32; 4]; 2],
     /// The planet and its air (`planet_gpu`).
-    planet: [[f32; 4]; 6],
+    planet: [[f32; 4]; 9],
 }
 
 /// The planet (march.wgsl `u.planet`, mirrors `planet::PlanetFrame`; zeros without one).
-fn planet_gpu(scene: &Scene, fr: &rmb_core::render::Frame) -> [[f32; 4]; 6] {
-    let Some(p) = &fr.planet else { return [[0.0; 4]; 6] };
+fn planet_gpu(scene: &Scene, fr: &rmb_core::render::Frame) -> [[f32; 4]; 9] {
+    let Some(p) = &fr.planet else { return [[0.0; 4]; 9] };
     let c = scene.camera.position;
+    let a = p.aurora.unwrap_or(rmb_core::planet::AuroraShell { axis: rmb_core::v3(0.0, 0.0, 1.0), e1: rmb_core::v3(1.0, 0.0, 0.0), ring: 0.0, width: 1.0, lo: 0.0, hi: 1.0, unit: 1.0 });
+    let on = if p.aurora.is_some() { 1.0 } else { 0.0 };
     [
         [p.center.x as f32, p.center.y as f32, p.center.z as f32, p.ground as f32],
         [c.x as f32, c.y as f32, c.z as f32, fr.pixel_angle as f32],
@@ -196,6 +198,9 @@ fn planet_gpu(scene: &Scene, fr: &rmb_core::render::Frame) -> [[f32; 4]; 6] {
         [p.gas[0] as f32, p.gas[1] as f32, p.gas[2] as f32, p.haze as f32],
         [p.sun_dir.x as f32, p.sun_dir.y as f32, p.sun_dir.z as f32, p.sun.map_or(-1.0, |i| i as f32)],
         [p.sun_light[0] as f32, p.sun_light[1] as f32, p.sun_light[2] as f32, p.night as f32],
+        [a.axis.x as f32, a.axis.y as f32, a.axis.z as f32, a.ring as f32],
+        [a.e1.x as f32, a.e1.y as f32, a.e1.z as f32, a.width as f32],
+        [a.lo as f32, a.hi as f32, a.unit as f32, on],
     ]
 }
 
@@ -244,7 +249,7 @@ fn night_gpu(scene: &Scene, f: &rmb_core::sky::SkyFrame) -> [[f32; 4]; 19] {
         [n.aurora_n[0] as f32, n.aurora_n[1] as f32, n.aurora_e[0] as f32, n.aurora_e[1] as f32],
         [n.aurora_distance as f32, n.aurora_spread as f32, n.aurora_height as f32, n.aurora_scale as f32],
         v(n.aurora_low, n.aurora_time),
-        v(n.aurora_high, 0.0),
+        v(n.aurora_high, if n.aurora_planet { 1.0 } else { 0.0 }),
         [0.0; 4],
         [0.0; 4],
         [0.0; 4],
@@ -279,7 +284,7 @@ fn clouds_gpu(scene: &Scene) -> [[f32; 4]; 12] {
         v(c.tint, 0.0),
         v(c.origin.to_array(), c.curve),
         v(c.center.to_array(), c.radius),
-        v(c.axis.to_array(), 0.0),
+        v(c.axis.to_array(), c.far_col),
     ]
 }
 
@@ -734,10 +739,13 @@ fn bolts_gpu(scene: &Scene, lut: &mut Vec<[f32; 4]>) {
 }
 
 /// The storm for march.wgsl (layout in the `storm` field of `U`; zero without lightning).
-fn storm_gpu(scene: &Scene) -> [[f32; 4]; 6] {
-    let Some(f) = rmb_core::storm::StormFrame::for_scene(scene) else { return [[0.0; 4]; 6] };
+fn storm_gpu(scene: &Scene) -> [[f32; 4]; 7] {
+    let Some(f) = rmb_core::storm::StormFrame::for_scene(scene) else { return [[0.0; 4]; 7] };
     let v = |a: [f64; 3], w: f64| [a[0] as f32, a[1] as f32, a[2] as f32, w as f32];
-    let mut out = [[0.0f32; 4]; 6];
+    let mut out = [[0.0f32; 4]; 7];
+    if let Some((c, g)) = f.planet {
+        out[6] = v(c.to_array(), g);
+    }
     out[0] = [LUT_BOLTS as f32, f.chunks.len() as f32, f.split as f32, f.halo_width as f32];
     out[1] = v(f.color, f.cloud_lights.len().min(2) as f64);
     for (i, l) in f.cloud_lights.iter().take(2).enumerate() {

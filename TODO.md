@@ -57,7 +57,11 @@ example before and after. Real-time features (live input, VR preview) are out of
       - [x] Phase 3: fly-down helper with altitude-scaled navigation speed; manual and how-to
             (`planet::planet_spot`, `landing`, `fly_down`, `orbit_view`, `carry_horizon`;
             Camera › Planet; level horizon below `LEVEL_ALTITUDE`)
-      - [ ] Phase 4: fractal relief on the planet; plants and flocks on it
+      - [x] Limits of phases 1-2: weather fixed in the world (no 2 km jumps), weather
+            systems from orbit, lightning, cirrus and aurora around a planet
+      - [ ] Environment light around a planet (baked at the ground under the camera)
+      - [ ] Phase 4: fractal relief on the planet (and ground detail below the f32 limit of
+            about a millionth of the radius); plants and flocks on it
 - [x] Breeding: pick two (or more) scenes as parents; children mix formulas, parameters,
       colors, materials and lighting (crossover per setting group plus a little mutation);
       the Explore lane shows a generation, the chosen children become the next parents
