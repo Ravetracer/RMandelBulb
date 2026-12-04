@@ -1727,6 +1727,10 @@ impl<'a> Shader<'a> {
                 crate::fractal::ObjectShape::Primitive(crate::compose::LANDSCAPE_KIND, a) if mat.pattern == crate::compose::Pattern::Landscape.index() => {
                     return crate::compose::landscape_color(a, ob.local(hit.pos), mat.pattern_size);
                 }
+                crate::fractal::ObjectShape::Primitive(crate::compose::PLANET_KIND, a) if mat.pattern == crate::compose::Pattern::Landscape.index() => {
+                    let detail = crate::planet::planet_detail(a, self.prog.planet_footprint(hit.pos, ob.scale));
+                    return crate::planet::planet_color(a, ob.local(hit.pos), mat.pattern_size, detail);
+                }
                 crate::fractal::ObjectShape::Primitive(..) | crate::fractal::ObjectShape::Model(_) => {
                     let q = ob.local(hit.pos);
                     return crate::compose::pattern_value(mat.pattern, mat.pattern_size, q);
@@ -2404,6 +2408,8 @@ impl<'a> Shader<'a> {
                 // Under the water: less light from above with depth, red first.
                 let wet = self.medium.as_ref().map(|m| (m, self.water_depth(p))).filter(|w| w.1 > 0.0);
                 let amb_keep = wet.map_or([1.0; 3], |(m, depth)| m.fade.map(|f| (-f * depth).exp()));
+                // A planet's night side gets only its night light.
+                let ambient = ambient * fr.planet.as_ref().map_or(1.0, |pf| pf.daylight(p));
                 let mut diffuse = [0, 1, 2].map(|k| amb[k] * ambient * ao * amb_keep[k] + emitted[k]);
                 // Light maps: the image's light around the normal (path tracing: the bounces
                 // see the images instead).
@@ -2450,6 +2456,11 @@ impl<'a> Shader<'a> {
                     if li_index == 0 {
                         let cs = self.cloud_shadow(p, ldir);
                         sh = sh.map(|v| v * cs);
+                    }
+                    // A planet's sun shines through its air (red at dusk).
+                    if let Some(pf) = fr.planet.as_ref().filter(|pf| pf.sun == Some(li_index)) {
+                        let t = pf.sun_transmittance(p);
+                        sh = [0, 1, 2].map(|k| sh[k] * t[k]);
                     }
                     if let Some((m, depth)) = wet {
                         let pass = self.water_light(m, li_index, depth, ldir, max_t);
@@ -2651,6 +2662,17 @@ impl<'a> Shader<'a> {
                 albedo[k] = albedo[k] * keep + (1.0 - keep) * SPRAY_ALBEDO;
             }
         }
+        // A planet's air in front of everything the ray saw (no random numbers: the steps
+        // are dithered by the direction; march.wgsl the same).
+        if let Some(pf) = fr.planet.as_ref().filter(|pf| open_air && pf.has_air()) {
+            let end = hit.as_ref().map_or(f64::MAX, |h| h.t - t_base);
+            let (add, keep) = pf.air(o + d * t_base, d, end, crate::planet::air_jitter(d));
+            for k in 0..3 {
+                c[k] = c[k] * keep[k] + add[k];
+                emission[k] *= keep[k];
+                albedo[k] = albedo[k] * keep[k] + (1.0 - keep[k]) * (add[k] / (1.0 - keep[k]).max(1e-9)).clamp(0.0, 1.0);
+            }
+        }
         if inside {
             // Inside glass: no glow and no visible lights.
             return Traced { color: c, albedo, emission, normal, surface };
@@ -2805,6 +2827,13 @@ pub fn plant_lod(scene: &Scene, width: u32, height: u32) -> Option<(V3, f64)> {
     (k > 0.0).then_some((scene.camera.position, k))
 }
 
+/// The level of detail of a planet for a render of `scene` at `width` × `height`
+/// (`Program::planet_lod`: the camera and the pixel angle; GPU uniform `planet[1].w`).
+pub fn planet_lod(scene: &Scene, width: u32, height: u32) -> Option<(V3, f64)> {
+    let has = scene.objects.iter().any(|o| o.enabled && matches!(o.shape, crate::compose::Shape::Primitive(crate::compose::Primitive::Planet { .. })));
+    has.then(|| (scene.camera.position, crate::render::Frame::new(scene, width, height).pixel_angle))
+}
+
 /// The far plants of a render of `scene` at `width` × `height` (`Program::plant_far`; GPU:
 /// uniform `cover[2].z`).
 pub fn plant_far(scene: &Scene, width: u32, height: u32) -> Option<(V3, f64)> {
@@ -2834,6 +2863,7 @@ impl CpuRenderer {
         let mut prog = Program::for_scene(&scene);
         prog.plant_lod = plant_lod(&scene, width, height);
         prog.plant_far = plant_far(&scene, width, height);
+        prog.planet_lod = planet_lod(&scene, width, height);
         let n = (width * height) as usize;
         CpuRenderer { scene, prog, width, height, accum: vec![[0.0; 3]; n], aux: vec![[0.0; 11]; n], samples: 0, first: 0, tile: None }
     }
@@ -2858,6 +2888,7 @@ impl CpuRenderer {
         let (w, h) = tile.map_or((self.width, self.height), |t| (t[2], t[3]));
         self.prog.plant_lod = plant_lod(&self.scene, w, h);
         self.prog.plant_far = plant_far(&self.scene, w, h);
+        self.prog.planet_lod = planet_lod(&self.scene, w, h);
         self.start_at_sample(0);
     }
 
@@ -2869,6 +2900,7 @@ impl CpuRenderer {
         let (w, h) = self.tile.map_or((self.width, self.height), |t| (t[2], t[3]));
         self.prog.plant_lod = plant_lod(&scene, w, h);
         self.prog.plant_far = plant_far(&scene, w, h);
+        self.prog.planet_lod = planet_lod(&scene, w, h);
         self.scene = scene;
     }
 

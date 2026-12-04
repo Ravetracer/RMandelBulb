@@ -209,21 +209,29 @@ pub fn landscape_zone(a: &[f64; 16], q: V3, h0: f64, size: f64) -> (u32, f64, f6
     let ps = size.abs().max(1e-6);
     let n1 = 0.5 + 0.5 * noise_d(q.x / ps, q.y / ps, 77).0;
     let n2 = 0.5 + 0.5 * noise_d(q.x / ps * 4.0 + 11.0, q.y / ps * 4.0, 78).0;
+    let (zone, value) = zone_rules(a, q.z, a[9], slope, n1, n2);
+    (zone, value, slope)
+}
+
+/// The color rules of the landscape and the planet (march.wgsl `land_rules`): the zone and
+/// color value of ground `z` high (in the sea level's units) with the snow line `line`, the
+/// slope `slope` and two noise values 0..1 that fray the zones' edges.
+pub(crate) fn zone_rules(a: &[f64; 16], z: f64, line: f64, slope: f64, n1: f64, n2: f64) -> (u32, f64) {
     let height = a[0].abs().max(1e-6);
-    let (z, sea, sand, line, rock, snow) = (q.z, a[7], a[8].max(0.0), a[9], a[10].abs().max(1e-6), a[11].clamp(0.0, 1.0));
+    let (sea, sand, rock, snow) = (a[7], a[8].max(0.0), a[10].abs().max(1e-6), a[11].clamp(0.0, 1.0));
     if snow > 0.0 && z > line - (n1 - 0.5) * 0.2 * height && slope < rock * (0.4 + 1.2 * snow) * (0.8 + 0.4 * n2) {
-        return (ZONE_SNOW, 0.82 + 0.16 * n2, slope);
+        return (ZONE_SNOW, 0.82 + 0.16 * n2);
     }
     if slope > rock * (0.8 + 0.4 * n1) {
         let strata = 0.5 + 0.5 * ((z / (height * 0.035) + 3.0 * n1) * std::f64::consts::TAU).sin();
-        return (ZONE_ROCK, 0.55 + 0.2 * (0.35 * strata + 0.65 * n2), slope);
+        return (ZONE_ROCK, 0.55 + 0.2 * (0.35 * strata + 0.65 * n2));
     }
     if z < sea + sand * (0.6 + 0.8 * n1) {
         let t = ((z - sea + sand) / (2.0 * sand + 1e-9)).clamp(0.0, 1.0);
-        return (ZONE_SAND, 0.02 + 0.16 * (0.7 * t + 0.3 * n2), slope);
+        return (ZONE_SAND, 0.02 + 0.16 * (0.7 * t + 0.3 * n2));
     }
     let t = ((z - sea) / (line - sea).max(1e-6)).clamp(0.0, 1.0);
-    (ZONE_GRASS, 0.25 + 0.25 * (0.55 * t + 0.45 * n1), slope)
+    (ZONE_GRASS, 0.25 + 0.25 * (0.55 * t + 0.45 * n1))
 }
 
 fn stops(list: &[(f64, [f32; 3])]) -> Vec<ColorStop> {

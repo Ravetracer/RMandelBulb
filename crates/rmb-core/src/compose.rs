@@ -378,14 +378,41 @@ pub enum Primitive {
         #[serde(default)]
         phase: f64,
     },
+    /// A whole planet: a sphere of `radius` with eroded value-noise relief on 3D noise
+    /// (`planet::planet_height`), `height` from the deepest to the highest point, its widest
+    /// features `size` across; fewer noise octaves where a pixel covers more ground. Colors as
+    /// the landscape's (`Pattern::Landscape`), heights measured from the radius; polar caps
+    /// lower the snow line toward the poles (local z). The scene's water becomes its sea, at
+    /// `sea_level` above the radius. Its air: `atmosphere`.
+    Planet {
+        radius: f64,
+        height: f64,
+        size: f64,
+        /// Most noise octaves (1..16; fractions blend the last one in).
+        detail: f64,
+        erosion: f64,
+        ridges: f64,
+        warp: f64,
+        seed: f64,
+        sea_level: f64,
+        sand: f64,
+        snow_line: f64,
+        rock_slope: f64,
+        snow: f64,
+        /// Snow toward the poles (0 = none, 1 = down to 30° latitude).
+        polar_caps: f64,
+        /// How strong the fine detail is against the large shapes (0.35..0.65).
+        roughness: f64,
+        atmosphere: crate::planet::Atmosphere,
+    },
 }
 
 impl Primitive {
     /// Names by [`Primitive::index`].
-    pub const NAMES: [&'static str; 12] = ["Plane", "Box", "Sphere", "Cylinder", "Torus", "Water", "Capsule", "Cone", "Hexagonal prism", "Triangular prism", "Seabed", "Landscape"];
+    pub const NAMES: [&'static str; 13] = ["Plane", "Box", "Sphere", "Cylinder", "Torus", "Water", "Capsule", "Cone", "Hexagonal prism", "Triangular prism", "Seabed", "Landscape", "Planet"];
 
     /// The primitives with sensible start values (in menu order).
-    pub fn defaults() -> [Primitive; 12] {
+    pub fn defaults() -> [Primitive; 13] {
         [
             Primitive::Plane,
             Primitive::Box { size: [1.0, 1.0, 1.0], rounding: 0.0 },
@@ -399,6 +426,7 @@ impl Primitive {
             Primitive::water(),
             Primitive::seabed(),
             Primitive::landscape(),
+            Primitive::planet(),
         ]
     }
 
@@ -416,6 +444,7 @@ impl Primitive {
             Primitive::TriPrism { .. } => 9,
             Primitive::Seabed { .. } => SEABED_KIND,
             Primitive::Landscape { .. } => LANDSCAPE_KIND,
+            Primitive::Planet { .. } => PLANET_KIND,
         }
     }
 
@@ -467,9 +496,15 @@ impl Primitive {
         LandscapePreset::Mountains.primitive()
     }
 
-    /// Water, the seabed and the landscape exist once per scene (the app offers no second one).
+    /// An Earthlike planet (see [`crate::planet::PlanetPreset`]).
+    pub fn planet() -> Primitive {
+        crate::planet::PlanetPreset::Earthlike.primitive()
+    }
+
+    /// Water, the seabed, the landscape and the planet exist once per scene (the app offers no
+    /// second one).
     pub fn single(&self) -> bool {
-        matches!(self, Primitive::Water { .. } | Primitive::Seabed { .. } | Primitive::Landscape { .. })
+        matches!(self, Primitive::Water { .. } | Primitive::Seabed { .. } | Primitive::Landscape { .. } | Primitive::Planet { .. })
     }
 
     /// The medium settings of water (None for other primitives).
@@ -506,6 +541,9 @@ impl Primitive {
             Primitive::Seabed { hills, hill_size, ripples, ripple_length, angle, rocks, rock_size, pebbles, seaweed, weed_height, sway, phase, .. } => p12([hills, hill_size, ripples, ripple_length, angle, rocks, rock_size, pebbles, seaweed, weed_height, sway, phase]),
             Primitive::Landscape { height, size, detail, erosion, ridges, warp, seed, sea_level, sand, snow_line, rock_slope, snow, island, coast, terraces, terrace_sharpness, .. } => {
                 [height, size, detail, erosion, ridges, warp, seed, sea_level, sand, snow_line, rock_slope, snow, island, coast, terraces, terrace_sharpness]
+            }
+            Primitive::Planet { radius, height, size, detail, erosion, ridges, warp, seed, sea_level, sand, snow_line, rock_slope, snow, polar_caps, roughness, .. } => {
+                [height, size, detail, erosion, ridges, warp, seed, sea_level, sand, snow_line, rock_slope, snow, radius, polar_caps, roughness, 0.0]
             }
         }
     }
@@ -779,6 +817,7 @@ pub fn primitive_distance(kind: u32, a: [f64; 16], q: V3) -> f64 {
         }
         SEABED_KIND => seabed_distance(&a, q),
         LANDSCAPE_KIND => landscape_distance(&a, q),
+        PLANET_KIND => crate::planet::planet_distance(&a, q, 0.0),
         _ => water_distance(&a, q, NO_SHORE),
     }
 }
@@ -787,6 +826,8 @@ pub fn primitive_distance(kind: u32, a: [f64; 16], q: V3) -> f64 {
 pub const SEABED_KIND: u32 = 10;
 /// `Primitive::index` of the landscape.
 pub const LANDSCAPE_KIND: u32 = 11;
+/// `Primitive::index` of the planet.
+pub const PLANET_KIND: u32 = 12;
 pub use crate::landscape::{LandscapePreset, landscape_color, landscape_distance, landscape_gradient, landscape_height};
 
 /// Height of the seabed at (`x`, `y`) (mirrors march.wgsl `seabed_height`): four octaves of
@@ -1206,6 +1247,61 @@ fn water_wave01(a: &[f64; 16], x: f64, y: f64, s: f64) -> f64 {
     (water_sea01(a, x, y) + water_shore(a, x, y, s).0).clamp(0.0, 1.0)
 }
 
+/// Radius of curved water (a sea around a planet, `a[12]`, centered on the local origin; set by
+/// `Program::for_scene` from the planet); 0 for flat water.
+pub fn water_curve(a: &[f64; 16]) -> f64 {
+    a[12].max(0.0)
+}
+
+/// Curved water: the flat-water coordinates of the direction `u` on the cube faces around the
+/// x, y and z axes (scaled by the radius `r`; on a face its coordinates stretch distances by
+/// at most 1) and their blend weights (the main face's always > 0, the others only within
+/// about 3° of an edge; mirrors march.wgsl `water_faces`).
+fn water_faces(r: f64, u: V3) -> ([(f64, f64); 3], [f64; 3]) {
+    let m = u.x.abs().max(u.y.abs()).max(u.z.abs());
+    let w = [u.x.abs(), u.y.abs(), u.z.abs()].map(|v| (v - WATER_FACE_BAND * m).max(0.0));
+    ([(u.y * r, u.z * r), (u.z * r, u.x * r), (u.x * r, u.y * r)], w)
+}
+
+/// Where the cube faces of curved water blend: weights grow from this share of the largest
+/// direction component.
+const WATER_FACE_BAND: f64 = 0.9;
+
+/// The local point of a water as flat-water coordinates (mirrors march.wgsl `water_point`):
+/// curved water gives x, y on the cube face of its direction and z the height above the
+/// sphere; flat water the point itself.
+pub fn water_point(a: &[f64; 16], q: V3) -> V3 {
+    let r = water_curve(a);
+    if r <= 0.0 {
+        return q;
+    }
+    let len = q.length().max(1e-12);
+    let u = q * (1.0 / len);
+    let (c, w) = water_faces(r, u);
+    let i = if w[0] >= w[1] && w[0] >= w[2] { 0 } else if w[1] >= w[2] { 1 } else { 2 };
+    v3(c[i].0, c[i].1, len - r)
+}
+
+/// The 0..1 height of the water at the local point `q` (`water_wave01`; curved water blends
+/// the cube faces keeping the waves' spread; mirrors march.wgsl `water_level01`).
+fn water_level01(a: &[f64; 16], q: V3, s: f64) -> f64 {
+    let r = water_curve(a);
+    if r <= 0.0 {
+        return water_wave01(a, q.x, q.y, s);
+    }
+    let (c, w) = water_faces(r, q.normalize());
+    let sum = w[0] + w[1] + w[2];
+    let (mut dev, mut sq) = (0.0, 0.0);
+    for i in 0..3 {
+        if w[i] > 0.0 {
+            let wi = w[i] / sum;
+            dev += wi * (water_wave01(a, c[i].0, c[i].1, s) - 0.46);
+            sq += wi * wi;
+        }
+    }
+    (0.46 + dev / sq.sqrt()).clamp(0.0, 1.0)
+}
+
 /// Height of the waves at (`x`, `y`) (mirrors march.wgsl `water_height`): `a` = wave height,
 /// wave length, phase (time), wind direction (degrees), choppiness, detail, foam, reflection,
 /// shore waves, spray; `s` the distance to the rest of the scene (`NO_SHORE`: none). -1..1
@@ -1242,13 +1338,21 @@ pub fn water_distance(a: &[f64; 16], q: V3, s: f64) -> f64 {
 /// it).
 pub fn water_body_distance(a: &[f64; 16], q: V3, s: f64) -> f64 {
     let amp = a[0].abs();
-    let above = q.z - amp;
+    let r = water_curve(a);
+    let z = if r > 0.0 { q.length() - r } else { q.z };
+    let above = z - amp;
     if above > amp {
         return above;
     }
     let range = a[1].max(1e-6) * SHORE_RANGE;
-    let open = (1.0 + water_steepness(a).powi(2)).sqrt();
-    let dz = q.z - water_height(a, q.x, q.y, s);
+    let mut steep = water_steepness(a);
+    if r > 0.0 {
+        // The face blend changes the height by up to the wave height over a few degrees, and
+        // inside the sphere the face coordinates stretch by r / |q|.
+        steep = (steep + amp * WATER_FACE_SLOPE / r) * r / (r - 2.0 * amp).max(r * 0.5);
+    }
+    let open = (1.0 + steep * steep).sqrt();
+    let dz = z - (water_level01(a, q, s) * 2.0 - 1.0) * a[0];
     // The same bound above and below the surface (by the height difference's size): the
     // water medium seen from inside negates it.
     let h = dz.abs();
@@ -1265,6 +1369,10 @@ pub fn water_body_distance(a: &[f64; 16], q: V3, s: f64) -> f64 {
     let d = d.copysign(dz);
     if above > 0.0 { d.max(above) } else { d }
 }
+
+/// Slope of the face blend of curved water per wave height and inverse radius (bound;
+/// test `curved_water_stays_a_distance_bound`).
+const WATER_FACE_SLOPE: f64 = 400.0;
 
 /// Share of a wave cycle in which the spray drift moves out (it moves back in the rest, while
 /// no drop flies).
@@ -1482,9 +1590,11 @@ pub(crate) fn water_noise(x: f64, y: f64) -> f64 {
 /// through them) and the foam share. Foam: on the highest crests by `a[6]`, along the coast
 /// and where the shore waves break (by the shore strength), broken up by noise that drifts
 /// with the wind.
-pub fn water_look(a: &[f64; 16], q: V3, s: f64) -> (f64, f64) {
-    let (sea, (lift, breaking)) = (water_sea01(a, q.x, q.y), water_shore(a, q.x, q.y, s));
-    let h = (sea + lift).clamp(0.0, 1.0);
+pub fn water_look(a: &[f64; 16], q_in: V3, s: f64) -> (f64, f64) {
+    // Curved water: foam from the main cube face.
+    let q = water_point(a, q_in);
+    let breaking = water_shore(a, q.x, q.y, s).1;
+    let h = water_level01(a, q_in, s);
     let len = a[1].max(1e-6);
     // The top ~5 % of the heights (90 % lie below 0.61, 98 % below 0.70).
     let crest = ((h - 0.62) / 0.16).clamp(0.0, 1.0);
@@ -1975,6 +2085,35 @@ mod tests {
         }
     }
 
+    #[test]
+    fn curved_water_stays_a_distance_bound() {
+        // A sea around a planet: the slope along the sphere, also where the cube faces blend
+        // (directions near the edges and corners), stays below the curved bound.
+        for (amp, len, choppy, detail, r) in [(0.05, 0.3, 1.0, 24.0, 20.0), (0.1, 1.0, 0.0, 8.0, 60.0), (0.02, 0.5, 2.0, 64.0, 5.0)] {
+            let mut a = [amp, len, 0.7, 25.0, choppy, detail, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+            a[12] = r;
+            let steep = water_steepness(&a) + amp * WATER_FACE_SLOPE / r;
+            let e = len * 1e-5 / r;
+            let mut worst: f64 = 0.0;
+            for i in 0..20000 {
+                let (s, t) = ((i as f64 * 0.6180339) % 1.0, (i as f64 * 0.7548776) % 1.0);
+                // Near an edge (x = y) or a corner (x = y = z), on every side.
+                let u = if i % 2 == 0 { v3(1.0, 0.85 + 0.15 * s, t * 2.0 - 1.0) } else { v3(1.0, 0.85 + 0.15 * s, 0.85 + 0.15 * t) };
+                let u = v3(u.x * if i % 3 == 0 { -1.0 } else { 1.0 }, u.y, u.z).normalize();
+                let tx = u.cross(v3(0.0, 0.0, 1.0)).normalize();
+                let ty = u.cross(tx);
+                let h = |d: V3| (water_level01(&a, d.normalize() * r, NO_SHORE) * 2.0 - 1.0) * amp;
+                let gx = (h(u + tx * e) - h(u - tx * e)) / (2.0 * e * r);
+                let gy = (h(u + ty * e) - h(u - ty * e)) / (2.0 * e * r);
+                worst = worst.max((gx * gx + gy * gy).sqrt());
+            }
+            assert!(worst < steep, "slope {worst} above the bound {steep} (r {r})");
+            // Above the crests the distance is the height above them; the sea's distance
+            // changes sign at the surface.
+            assert!((water_body_distance(&a, v3(0.0, 0.0, r + 3.0 * amp), NO_SHORE) - 2.0 * amp).abs() < 1e-9);
+            assert!(water_body_distance(&a, v3(0.0, r * 0.5, 0.0), NO_SHORE) < 0.0);
+        }
+    }
 
     #[test]
     fn seabed_stays_a_distance_bound() {

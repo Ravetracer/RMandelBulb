@@ -165,6 +165,12 @@ struct U {
     // Volumetric light (render::VolumetricFrame, switch VOLUMETRIC): [0] steps, reach,
     // forward anisotropy, dust; [1] dust size, number of lights with volumetric light.
     vol: array<vec4<f32>, 2>,
+    // The planet (planet::PlanetFrame, switch PLANET): [0] center, ground radius; [1] camera,
+    // pixel angle (level of detail; 0: full detail); [2] top of the air, gas and haze scale
+    // heights, steps; [3] gas scattering per channel, haze scattering; [4] direction toward
+    // the sun, w: its light index (-1: none); [5] the sun's light (× π × brightness), w: night
+    // light.
+    planet: array<vec4<f32>, 6>,
 }
 
 @group(0) @binding(0) var<uniform> u: U;
@@ -839,7 +845,10 @@ fn prim_de(kind: u32, a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>,
     if (kind == 11u) {
         return landscape_distance(a, a2, a3, a4, q);
     }
-    return water_distance(a, a2, vec4<f32>(0.0), q, 1.0e30);
+    if (PLANET && kind == 12u) {
+        return planet_distance(a, a2, a3, a4, q, 0.0);
+    }
+    return water_distance(a, a2, vec4<f32>(0.0), a4, q, 1.0e30);
 }
 
 // Mirrors compose::seabed_height: hills from four octaves of value noise, sand ripples.
@@ -1031,26 +1040,336 @@ fn landscape_zone(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, q: 
     let ps = max(abs(size), 1.0e-6);
     let n1 = 0.5 + 0.5 * land_noise(q.x / ps, q.y / ps, 77).x;
     let n2 = 0.5 + 0.5 * land_noise(q.x / ps * 4.0 + 11.0, q.y / ps * 4.0, 78).x;
+    let r = land_rules(a, a2, a3, q.z, a3.y, slope, n1, n2);
+    return vec3<f32>(r.x, r.y, slope);
+}
+
+// Mirrors landscape::zone_rules: x the zone (0 sand, 1 grass, 2 rock, 3 snow), y the color
+// value of ground z high with the snow line `line`.
+fn land_rules(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, z: f32, line: f32, slope: f32, n1: f32, n2: f32) -> vec2<f32> {
     let height = max(abs(a.x), 1.0e-6);
-    let z = q.z;
     let sea = a2.w;
     let sand = max(a3.x, 0.0);
-    let line = a3.y;
     let rock = max(abs(a3.z), 1.0e-6);
     let snow = clamp(a3.w, 0.0, 1.0);
     if (snow > 0.0 && z > line - (n1 - 0.5) * 0.2 * height && slope < rock * (0.4 + 1.2 * snow) * (0.8 + 0.4 * n2)) {
-        return vec3<f32>(3.0, 0.82 + 0.16 * n2, slope);
+        return vec2<f32>(3.0, 0.82 + 0.16 * n2);
     }
     if (slope > rock * (0.8 + 0.4 * n1)) {
         let strata = 0.5 + 0.5 * sin((z / (height * 0.035) + 3.0 * n1) * 6.283185307179586);
-        return vec3<f32>(2.0, 0.55 + 0.2 * (0.35 * strata + 0.65 * n2), slope);
+        return vec2<f32>(2.0, 0.55 + 0.2 * (0.35 * strata + 0.65 * n2));
     }
     if (z < sea + sand * (0.6 + 0.8 * n1)) {
         let t = clamp((z - sea + sand) / (2.0 * sand + 1.0e-9), 0.0, 1.0);
-        return vec3<f32>(0.0, 0.02 + 0.16 * (0.7 * t + 0.3 * n2), slope);
+        return vec2<f32>(0.0, 0.02 + 0.16 * (0.7 * t + 0.3 * n2));
     }
     let t = clamp((z - sea) / max(line - sea, 1.0e-6), 0.0, 1.0);
-    return vec3<f32>(1.0, 0.25 + 0.25 * (0.55 * t + 0.45 * n1), slope);
+    return vec2<f32>(1.0, 0.25 + 0.25 * (0.55 * t + 0.45 * n1));
+}
+
+// Mirrors planet::noise3_d: x the value -1..1, yzw its gradient.
+fn planet_noise(p: vec3<f32>, salt: i32) -> vec4<f32> {
+    let i = floor(p);
+    let f = p - i;
+    let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    let du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+    let ix = i32(i.x);
+    let iy = i32(i.y);
+    let iz = i32(i.z) + salt;
+    let c000 = hash3(ix, iy, iz);
+    let c100 = hash3(ix + 1, iy, iz);
+    let c010 = hash3(ix, iy + 1, iz);
+    let c110 = hash3(ix + 1, iy + 1, iz);
+    let c001 = hash3(ix, iy, iz + 1);
+    let c101 = hash3(ix + 1, iy, iz + 1);
+    let c011 = hash3(ix, iy + 1, iz + 1);
+    let c111 = hash3(ix + 1, iy + 1, iz + 1);
+    let k1 = c100 - c000;
+    let k2 = c010 - c000;
+    let k3 = c001 - c000;
+    let k4 = c000 - c100 - c010 + c110;
+    let k5 = c000 - c010 - c001 + c011;
+    let k6 = c000 - c100 - c001 + c101;
+    let k7 = -c000 + c100 + c010 - c110 + c001 - c101 - c011 + c111;
+    let n = c000 + k1 * u.x + k2 * u.y + k3 * u.z + k4 * u.x * u.y + k5 * u.y * u.z + k6 * u.z * u.x + k7 * u.x * u.y * u.z;
+    let g = du * vec3<f32>(k1 + k4 * u.y + k6 * u.z + k7 * u.y * u.z, k2 + k5 * u.z + k4 * u.x + k7 * u.z * u.x, k3 + k6 * u.x + k5 * u.y + k7 * u.x * u.y);
+    return vec4<f32>(2.0 * n - 1.0, 2.0 * g);
+}
+
+// Mirrors planet::salt.
+fn planet_salt(a2: vec4<f32>) -> i32 {
+    return 31 + i32(round(clamp(a2.z, -1.0e5, 1.0e5))) * 1009;
+}
+
+// Mirrors planet::TURN (rows) applied to p.
+fn planet_turn(p: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(0.8 * p.y + 0.6 * p.z, -0.8 * p.x + 0.36 * p.y - 0.48 * p.z, -0.6 * p.x - 0.48 * p.y + 0.64 * p.z);
+}
+
+// Mirrors planet::planet_detail: octaves where a pixel covers `footprint`.
+fn planet_detail(a: vec4<f32>, footprint: f32) -> f32 {
+    let d = clamp(a.z, 1.0, 16.0);
+    if (footprint <= 0.0) {
+        return d;
+    }
+    let size = max(abs(a.y), 1.0e-6);
+    return max(min(d, log2(size / (2.0 * footprint)) + 1.0), 1.0);
+}
+
+// Mirrors planet::relief (a4: radius, polar caps, roughness).
+fn planet_relief(a: vec4<f32>, a2: vec4<f32>, a4: vec4<f32>, p: vec3<f32>, up: vec3<f32>, detail: f32) -> f32 {
+    let erosion = clamp(a.w, 0.0, 1.0) * 0.35;
+    let ridges = clamp(a2.x, 0.0, 1.0);
+    let salt = planet_salt(a2);
+    let gain = clamp(a4.z, 0.35, 0.65);
+    var sum = 0.0;
+    var amp = 1.0;
+    var g = vec3<f32>(0.0);
+    var o = p;
+    var b0 = vec3<f32>(1.0, 0.0, 0.0);
+    var b1 = vec3<f32>(0.0, 1.0, 0.0);
+    var b2 = vec3<f32>(0.0, 0.0, 1.0);
+    for (var k = 0; k < 16; k++) {
+        let w = clamp(detail - f32(k), 0.0, 1.0);
+        if (w <= 0.0) {
+            break;
+        }
+        let off = f32(k) * 17.31;
+        let nd = planet_noise(o + vec3<f32>(off, -off, 0.5 * off), salt);
+        let v = nd.x + ridges * (1.0 - 2.0 * abs(nd.x) - nd.x);
+        g += b0 * nd.y + b1 * nd.z + b2 * nd.w;
+        let gt = g - up * dot(g, up);
+        sum += w * amp * v / (1.0 + erosion * dot(gt, gt));
+        amp *= gain;
+        o = planet_turn(o) * 2.0;
+        let n0 = 0.8 * b1 + 0.6 * b2;
+        let n1 = -0.8 * b0 + 0.36 * b1 - 0.48 * b2;
+        let n2 = -0.6 * b0 - 0.48 * b1 + 0.64 * b2;
+        b0 = n0;
+        b1 = n1;
+        b2 = n2;
+    }
+    return sum;
+}
+
+// Mirrors planet::planet_height: the ground above the radius in the direction u.
+fn planet_height(a: vec4<f32>, a2: vec4<f32>, a4: vec4<f32>, u: vec3<f32>, detail: f32) -> f32 {
+    let size = max(abs(a.y), 1.0e-6);
+    var p = u * (max(abs(a4.x), 1.0e-6) / size);
+    let warp = clamp(a2.y, 0.0, 1.0);
+    if (warp > 0.0) {
+        let s = planet_salt(a2);
+        let hh = p * 0.5;
+        let w = vec3<f32>(planet_noise(hh + vec3<f32>(5.2, 1.3, 7.7), s + 5).x, planet_noise(hh + vec3<f32>(1.7, 9.2, 3.4), s + 6).x, planet_noise(hh + vec3<f32>(8.3, 2.8, 6.1), s + 7).x);
+        p += w * (warp * 0.5);
+    }
+    return abs(a.x) * 0.5 * planet_relief(a, a2, a4, p, u, detail);
+}
+
+// Mirrors planet::bounds: x the steepest slope, y the highest point above the radius.
+fn planet_bounds(a: vec4<f32>, a2: vec4<f32>, a4: vec4<f32>, detail: f32) -> vec2<f32> {
+    let size = max(abs(a.y), 1.0e-6);
+    let height = abs(a.x);
+    let ridges = clamp(a2.x, 0.0, 1.0);
+    let gain = clamp(a4.z, 0.35, 0.65);
+    var top = 0.0;
+    var slope = 0.0;
+    var amp = 1.0;
+    var f = 1.0;
+    for (var o = 0; o < 16; o++) {
+        let w = clamp(detail - f32(o), 0.0, 1.0);
+        top += w * amp;
+        slope += w * amp * f;
+        amp *= gain;
+        f *= 2.0;
+    }
+    let ns = 3.75 * 1.7320508075688772;
+    let warp = 1.0 + clamp(a2.y, 0.0, 1.0) * 0.25 * ns * 1.7320508075688772;
+    return vec2<f32>(height * 0.5 / size * slope * ns * (1.0 + ridges) * warp * 0.2, height * 0.5 * top);
+}
+
+// Mirrors Program::planet_footprint: the ground one pixel covers (planet units).
+fn planet_footprint(p: vec3<f32>, sc: f32) -> f32 {
+    return u.planet[1].w * length(p - u.planet[1].xyz) / sc;
+}
+
+// Mirrors planet::planet_distance.
+fn planet_distance(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, q: vec3<f32>, footprint: f32) -> f32 {
+    let rg = max(abs(a4.x), 1.0e-6);
+    let r = length(q);
+    let detail = planet_detail(a, footprint);
+    let b = planet_bounds(a, a2, a4, detail);
+    let above = r - (rg + b.y);
+    if (above > max(b.y, rg * 1.0e-4)) {
+        return above;
+    }
+    let below = r - (rg - b.y);
+    if (r < rg * 1.0e-6) {
+        return below;
+    }
+    let h = planet_height(a, a2, a4, q / r, detail);
+    let k = b.x * rg / max(max(r, rg - b.y), rg * 1.0e-3);
+    let d = (r - rg - h) / sqrt(1.0 + k * k);
+    if (above > 0.0) {
+        return max(d, above);
+    }
+    if (below < 0.0) {
+        return min(d, below);
+    }
+    return d;
+}
+
+// Mirrors planet::polar_line.
+fn planet_line(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, uz: f32, n: f32) -> f32 {
+    let caps = clamp(a4.y, 0.0, 1.0);
+    if (caps <= 0.0) {
+        return a3.y;
+    }
+    let edge = cos(radians(caps * 60.0));
+    var t = clamp((abs(uz) - edge) / 0.08 + (n - 0.5) * 1.6, 0.0, 1.0);
+    t = t * t * (3.0 - 2.0 * t);
+    return a3.y + (a2.w - abs(a.x) - a3.y) * t;
+}
+
+// Mirrors planet::planet_zone: x the zone, y the color value, z the large-scale slope.
+fn planet_zone(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, q: vec3<f32>, h0: f32, size: f32, detail: f32) -> vec3<f32> {
+    let rg = max(abs(a4.x), 1.0e-6);
+    let r = max(length(q), rg * 1.0e-6);
+    let uu = q / r;
+    let e = max(abs(a.y), 1.0e-6) * 0.01;
+    var axis = vec3<f32>(1.0, 0.0, 0.0);
+    if (abs(uu.z) < 0.9) {
+        axis = vec3<f32>(0.0, 0.0, 1.0);
+    }
+    let t1 = normalize(cross(uu, axis));
+    let t2 = cross(uu, t1);
+    let hx = planet_height(a, a2, a4, normalize(uu + t1 * (e / rg)), detail) - h0;
+    let hy = planet_height(a, a2, a4, normalize(uu + t2 * (e / rg)), detail) - h0;
+    let slope = length(vec2<f32>(hx, hy)) / e;
+    let ps = max(abs(size), 1.0e-6);
+    let n1 = 0.5 + 0.5 * planet_noise(q / ps, 77).x;
+    let n2 = 0.5 + 0.5 * planet_noise(q * (4.0 / ps) + vec3<f32>(11.0, 0.0, 0.0), 78).x;
+    let line = planet_line(a, a2, a3, a4, uu.z, n1);
+    let z = land_rules(a, a2, a3, h0, line, slope, n1, n2);
+    return vec3<f32>(z.x, z.y, slope);
+}
+
+// Mirrors planet::planet_color.
+fn planet_color(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, q: vec3<f32>, size: f32, detail: f32) -> f32 {
+    return planet_zone(a, a2, a3, a4, q, planet_height(a, a2, a4, normalize(q), detail), size, detail).y;
+}
+
+// Mirrors PlanetFrame::density: gas and haze density at p (relative to the center).
+fn planet_density(p: vec3<f32>) -> vec2<f32> {
+    let hh = max(length(p) - u.planet[0].w, 0.0);
+    return exp(-hh / max(u.planet[2].yz, vec2<f32>(1.0e-20)));
+}
+
+// Mirrors PlanetFrame::sun_depth: x gas, y haze along the way to the top, z 0 where the
+// planet is in the way.
+fn planet_sun_depth(p: vec3<f32>) -> vec3<f32> {
+    let s = u.planet[4].xyz;
+    let b = dot(p, s);
+    let len = length(p);
+    let cg = (len - u.planet[0].w) * (len + u.planet[0].w);
+    if (b < 0.0 && b * b > cg) {
+        return vec3<f32>(0.0);
+    }
+    let ct = (len - u.planet[2].x) * (len + u.planet[2].x);
+    let exit = max(-b + sqrt(max(b * b - ct, 0.0)), 0.0);
+    var gh = vec2<f32>(0.0);
+    for (var k = 0; k < 6; k++) {
+        let x0 = f32(k) / 6.0;
+        let x1 = f32(k + 1) / 6.0;
+        let x = 0.5 * (x0 + x1);
+        gh += planet_density(p + s * (exit * x * x)) * (exit * (x1 * x1 - x0 * x0));
+    }
+    return vec3<f32>(gh, 1.0);
+}
+
+// Mirrors PlanetFrame::extinction.
+fn planet_extinction(gh: vec2<f32>) -> vec3<f32> {
+    return exp(-(u.planet[3].xyz * gh.x + u.planet[3].w * 1.1 * gh.y));
+}
+
+// Mirrors PlanetFrame::sun_transmittance at the world point p.
+fn planet_sun_transmittance(p: vec3<f32>) -> vec3<f32> {
+    let q = p - u.planet[0].xyz;
+    if (u.planet[2].x <= u.planet[0].w || length(q) >= u.planet[2].x) {
+        return vec3<f32>(1.0);
+    }
+    let sd = planet_sun_depth(q);
+    if (sd.z <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    return planet_extinction(sd.xy);
+}
+
+// Mirrors PlanetFrame::daylight.
+fn planet_daylight(p: vec3<f32>) -> f32 {
+    let q = p - u.planet[0].xyz;
+    if (u.planet[2].x <= u.planet[0].w || u.planet[4].w < 0.0 || length(q) >= u.planet[2].x) {
+        return 1.0;
+    }
+    let up = dot(normalize(q), u.planet[4].xyz);
+    let t = clamp((up + 0.15) / 0.35, 0.0, 1.0);
+    return u.planet[5].w + (1.0 - u.planet[5].w) * t * t * (3.0 - 2.0 * t);
+}
+
+// Mirrors planet::air_jitter.
+fn planet_jitter(d: vec3<f32>) -> f32 {
+    let k = vec3<i32>(floor(d * 20000.0));
+    return hash3(k.x, k.y, k.z ^ 0x5bd1);
+}
+
+struct PlanetAir {
+    add: vec3<f32>,
+    keep: vec3<f32>,
+}
+
+// Mirrors PlanetFrame::air: the light the air scatters toward o along d up to `end`, and the
+// share of the light behind that passes.
+fn planet_air(o: vec3<f32>, d: vec3<f32>, end: f32, jitter: f32) -> PlanetAir {
+    var r = PlanetAir(vec3<f32>(0.0), vec3<f32>(1.0));
+    let top = u.planet[2].x;
+    if (top <= u.planet[0].w) {
+        return r;
+    }
+    let oc = o - u.planet[0].xyz;
+    let b = dot(oc, d);
+    let len = length(oc);
+    let c = (len - top) * (len + top);
+    let disc = b * b - c;
+    if (disc <= 0.0) {
+        return r;
+    }
+    let sq = sqrt(disc);
+    let t0 = max(-b - sq, 0.0);
+    let t1 = min(-b + sq, end);
+    if (t1 <= t0) {
+        return r;
+    }
+    let n = clamp(u32(u.planet[2].w + 0.5), 1u, 64u);
+    let dt = (t1 - t0) / f32(n);
+    let mu = dot(d, u.planet[4].xyz);
+    let gas_phase = 3.0 / (16.0 * 3.141592653589793) * (1.0 + mu * mu);
+    let haze_phase = hg_phase(0.76, mu) / (4.0 * 3.141592653589793);
+    var gh = vec2<f32>(0.0);
+    var light = vec3<f32>(0.0);
+    for (var i = 0u; i < n; i++) {
+        let p = oc + d * (t0 + (f32(i) + jitter) * dt);
+        let dens = planet_density(p);
+        let v = gh + 0.5 * dens * dt;
+        gh += dens * dt;
+        let sd = planet_sun_depth(p);
+        if (sd.z > 0.0) {
+            let t = planet_extinction(v + sd.xy);
+            light += t * (u.planet[3].xyz * dens.x * gas_phase + u.planet[3].w * dens.y * haze_phase) * dt;
+        }
+    }
+    r.add = light * u.planet[5].xyz;
+    r.keep = planet_extinction(gh);
+    return r;
 }
 
 // Mirrors compose::ROCK_CELL and the other seabed part constants.
@@ -2193,24 +2512,85 @@ fn water_height(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, x: f32, y: f32, s: f
     return (water_wave01(a, a2, a3, x, y, s) * 2.0 - 1.0) * a.x;
 }
 
+// Mirrors compose::water_faces: the flat-water coordinates of the direction u on the cube
+// faces around x, y and z (times the radius r) and their blend weights.
+struct WaterFaces {
+    c0: vec2<f32>,
+    c1: vec2<f32>,
+    c2: vec2<f32>,
+    w: vec3<f32>,
+}
+
+fn water_faces(r: f32, uu: vec3<f32>) -> WaterFaces {
+    let m = max(abs(uu.x), max(abs(uu.y), abs(uu.z)));
+    let w = max(abs(uu) - vec3<f32>(0.9 * m), vec3<f32>(0.0));
+    return WaterFaces(vec2<f32>(uu.y, uu.z) * r, vec2<f32>(uu.z, uu.x) * r, vec2<f32>(uu.x, uu.y) * r, w);
+}
+
+// Mirrors compose::water_point (a4.x: the radius of curved water, 0 flat).
+fn water_point(a4: vec4<f32>, q: vec3<f32>) -> vec3<f32> {
+    let r = max(a4.x, 0.0);
+    if (r <= 0.0) {
+        return q;
+    }
+    let len = max(length(q), 1.0e-30);
+    let f = water_faces(r, q / len);
+    var c = f.c2;
+    if (f.w.x >= f.w.y && f.w.x >= f.w.z) {
+        c = f.c0;
+    } else if (f.w.y >= f.w.z) {
+        c = f.c1;
+    }
+    return vec3<f32>(c, len - r);
+}
+
+// Mirrors compose::water_level01 (one call site of the waves: a loop over the faces).
+fn water_level01(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, q: vec3<f32>, s: f32) -> f32 {
+    let r = max(a4.x, 0.0);
+    var f = WaterFaces(q.xy, q.xy, q.xy, vec3<f32>(1.0, 0.0, 0.0));
+    if (r > 0.0) {
+        f = water_faces(r, normalize(q));
+    }
+    let sum = f.w.x + f.w.y + f.w.z;
+    var dev = 0.0;
+    var sq = 0.0;
+    for (var i = 0u; i < 3u; i++) {
+        let wi = f.w[i] / sum;
+        if (wi > 0.0) {
+            let c = select(select(f.c2, f.c1, i == 1u), f.c0, i == 0u);
+            dev += wi * (water_wave01(a, a2, a3, c.x, c.y, s) - 0.46);
+            sq += wi * wi;
+        }
+    }
+    return clamp(0.46 + dev / sqrt(sq), 0.0, 1.0);
+}
+
 // Mirrors compose::water_distance.
-fn water_distance(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, q: vec3<f32>, s: f32) -> f32 {
-    return water_body_distance(a, a2, a3, q, s);
+fn water_distance(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, q: vec3<f32>, s: f32) -> f32 {
+    return water_body_distance(a, a2, a3, a4, q, s);
 }
 
 // Mirrors compose::water_body_distance.
-fn water_body_distance(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, q: vec3<f32>, s: f32) -> f32 {
+fn water_body_distance(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, q: vec3<f32>, s: f32) -> f32 {
     let amp = abs(a.x);
-    let above = q.z - amp;
+    let r = max(a4.x, 0.0);
+    var z = q.z;
+    if (r > 0.0) {
+        z = length(q) - r;
+    }
+    let above = z - amp;
     if (above > amp) {
         return above;
     }
     let len = max(a.y, 1.0e-6);
     let range = len * 0.6;
     let c = max(a2.x, 0.0);
-    let steep = amp * 6.283185307179586 / len * (1.6 + c * c * f32(clamp(i32(round(a2.y)), 4, 64)) / 40.0);
+    var steep = amp * 6.283185307179586 / len * (1.6 + c * c * f32(clamp(i32(round(a2.y)), 4, 64)) / 40.0);
+    if (r > 0.0) {
+        steep = (steep + amp * 400.0 / r) * r / max(r - 2.0 * amp, r * 0.5);
+    }
     let open = sqrt(1.0 + steep * steep);
-    let dz = q.z - water_height(a, a2, a3, q.x, q.y, s);
+    let dz = z - (water_level01(a, a2, a3, a4, q, s) * 2.0 - 1.0) * a.x;
     let hd = abs(dz);
     var d = hd / open;
     let x = s - range;
@@ -2356,9 +2736,11 @@ fn water_noise(x: f32, y: f32) -> f32 {
 }
 
 // Mirrors compose::water_look: x the height 0..1, y the foam share.
-fn water_look(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, q: vec3<f32>, s: f32) -> vec2<f32> {
+fn water_look(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, q_in: vec3<f32>, s: f32) -> vec2<f32> {
+    // Curved water: foam from the main cube face.
+    let q = water_point(a4, q_in);
     let sh = water_shore(a, a3, q.x, q.y, s);
-    let h = clamp(water_sea01(a, a2, q.x, q.y) + sh.x, 0.0, 1.0);
+    let h = water_level01(a, a2, a3, a4, q_in, s);
     let len = max(a.y, 1.0e-6);
     let crest = clamp((h - 0.62) / 0.16, 0.0, 1.0);
     let crest_foam = crest * crest * max(a2.z, 0.0);
@@ -4775,6 +5157,10 @@ fn color_value(h: Hit, n: vec3<f32>, pos: vec3<f32>) -> f32 {
             if (ms.pattern == 6u && ob.misc.w < 1.5 && ob.frac.x == 11.0) {
                 return landscape_color(ob.prim, ob.prim2, ob.prim3, ob.julia, obj_local(o.obj - 1u, pos), ms.psize);
             }
+            if (PLANET && ms.pattern == 6u && ob.misc.w < 1.5 && ob.frac.x == 12.0) {
+                let detail = planet_detail(ob.prim, planet_footprint(pos, ob.inv0.w));
+                return planet_color(ob.prim, ob.prim2, ob.prim3, ob.julia, obj_local(o.obj - 1u, pos), ms.psize, detail);
+            }
             return pattern_value(ms.pattern, ms.psize, obj_local(o.obj - 1u, pos));
         }
         bail2 = ob.misc.x;
@@ -6372,7 +6758,7 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
         var medium = false;
         if (WATER && h.orbit.obj > 0u && is_water(h.orbit.obj - 1u)) {
             let j = h.orbit.obj - 1u;
-            let look = water_look(objs[j].prim, objs[j].prim2, objs[j].prim3, obj_local(j, pos), h.orbit.shore);
+            let look = water_look(objs[j].prim, objs[j].prim2, objs[j].prim3, objs[j].julia, obj_local(j, pos), h.orbit.shore);
             if (MEDIUM && j == MEDIUM_OBJ) {
                 // See-through: only the foam has a color of its own; the body is the medium.
                 var r = water_fresnel(-dot(d, n), objs[j].prim2.w);
@@ -6446,6 +6832,10 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
         if (path_on()) {
             ambient = 0.0;
         }
+        // A planet's night side gets only its night light.
+        if (PLANET) {
+            ambient *= planet_daylight(p);
+        }
         // Under the water: less light from above with depth, red first.
         var wet_depth = 0.0;
         if (MEDIUM) {
@@ -6516,6 +6906,10 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
             }
             if (CLOUDS && i == 0u) {
                 sh *= cloud_sun_shadow(p, ldir);
+            }
+            // A planet's sun shines through its air.
+            if (PLANET && f32(i) == u.planet[4].w) {
+                sh *= planet_sun_transmittance(p);
             }
             if (wet_depth > 0.0) {
                 var caustic = 1.0;
@@ -6806,6 +7200,17 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
         c = c * spray_keep + spray_light + spray_sun * spray_sh;
         tr.emission *= spray_keep;
         tr.albedo = tr.albedo * spray_keep + vec3<f32>((1.0 - spray_keep) * 0.9);
+    }
+    // A planet's air in front of everything the ray saw (mirrors Shader::trace).
+    if (PLANET && !inside && !water) {
+        var aend = 3.0e38;
+        if (h.hit) {
+            aend = h.t - t_base;
+        }
+        let air = planet_air(o + d * t_base, d, aend, planet_jitter(d));
+        c = c * air.keep + air.add;
+        tr.emission *= air.keep;
+        tr.albedo = tr.albedo * air.keep + (1.0 - air.keep) * clamp(air.add / max(1.0 - air.keep, vec3<f32>(1.0e-9)), vec3<f32>(0.0), vec3<f32>(1.0));
     }
     if (inside) {
         // Inside glass: no glow and no visible lights.

@@ -880,6 +880,59 @@ fn gpu_matches_cpu_with_volumetric_light() {
     }
 }
 
+/// A planet of radius 3 around the main fractal with its sea, lit by one directional light
+/// (azimuth, elevation), on black.
+fn planet_scene(sun_az: f64, sun_el: f64) -> Scene {
+    use rmb_core::compose::{ObjectMaterial, Pattern, Primitive, SceneObject, Shape, Transform};
+    let preset = rmb_core::planet::PlanetPreset::Earthlike;
+    let mut water = Primitive::water();
+    if let Primitive::Water { amplitude, wavelength, spray, .. } = &mut water {
+        *amplitude = 0.004;
+        *wavelength = 0.1;
+        *spray = 0.0;
+    }
+    let mut scene = Scene {
+        objects: vec![
+            SceneObject {
+                name: "Planet".into(),
+                shape: Shape::Primitive(preset.primitive()),
+                transform: Transform { scale: 3.0, ..Default::default() },
+                material: ObjectMaterial { gradient: preset.gradient(), pattern: Pattern::Landscape, pattern_size: 0.02, color_scale: 1.0, repeat: false, own: true, ..Default::default() },
+                ..Default::default()
+            },
+            SceneObject { name: "Sea".into(), shape: Shape::Primitive(water), ..Default::default() },
+        ],
+        ..Default::default()
+    };
+    scene.background.mode = rmb_core::scene::BackgroundMode::Solid;
+    scene.background.top = [0.0; 3];
+    scene.lighting.lights = vec![rmb_core::scene::Light { azimuth: sun_az, elevation: sun_el, camera_relative: false, intensity: 1.6, ..Default::default() }];
+    scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
+    scene.march.max_distance = 40.0;
+    scene.march.max_steps = 600;
+    scene
+}
+
+#[test]
+fn gpu_matches_cpu_with_a_planet() {
+    // The whole planet from space (terminator, rim, curved sea), then the horizon from a low
+    // height with the sky and the sun low over it.
+    for case in 0..2 {
+        let mut scene = planet_scene(140.0, 20.0);
+        if case == 0 {
+            scene.camera.position = rmb_core::v3(-11.0, -6.0, 3.0);
+            scene.camera.look_at(rmb_core::V3::ZERO, rmb_core::v3(0.0, 0.0, 1.0));
+        } else {
+            let up = rmb_core::v3(-0.6, 0.55, 0.58).normalize();
+            scene.camera.position = up * 3.2;
+            scene.camera.look_at(scene.camera.position + rmb_core::v3(0.0, 0.0, 1.0).cross(up).normalize() - up * 0.15, up);
+        }
+        if let Some((mean, big, n)) = gpu_cpu_difference(scene) {
+            assert!(mean < 4.0 && big * 50 < n, "case {case}: mean {mean}, {big} of {n} channels far off");
+        }
+    }
+}
+
 #[test]
 fn gpu_matches_cpu_with_glossy_reflections_and_frosted_glass() {
     for glass in [false, true] {

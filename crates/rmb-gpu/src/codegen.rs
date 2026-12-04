@@ -54,6 +54,7 @@ pub fn march_shader_baked(prog: &Program, baked: &[Option<f64>]) -> String {
     let _ = writeln!(s, "const FLOCKS: bool = {};", prog.flocks.is_some());
     let _ = writeln!(s, "const CLOUDS: bool = {};", prog.clouds);
     let _ = writeln!(s, "const VOLUMETRIC: bool = {};", prog.volumetric);
+    let _ = writeln!(s, "const PLANET: bool = {};", prog.planet.is_some());
     let _ = writeln!(s, "const LIGHTNING: bool = {};", prog.lightning);
     let _ = writeln!(s, "const WEATHER: bool = {};", prog.weather);
     let _ = writeln!(s, "const AURORA: bool = {};", prog.aurora);
@@ -385,17 +386,20 @@ fn objects(prog: &Program) -> String {
                 // solid; shadow and occlusion rays pass through it.
                 let _ = writeln!(
                     s,
-                    "        if (water_mode == 2u) {{\n            b.de = 3.0e38;\n        }} else {{\n            b.shore = dry / sc;\n        if (normal_pass) {{\n            b.shore = min(b.shore, max(ob.prim.y, 1.0e-6) * 0.6);\n        }}\n            if (water_mode == 1u) {{\n                b.de = -water_body_distance(ob.prim, ob.prim2, ob.prim3, q, b.shore) * sc;\n            }} else {{\n                b.de = water_distance(ob.prim, ob.prim2, ob.prim3, q, b.shore) * sc;\n            }}\n        }}\n        b.escaped = true;"
+                    "        if (water_mode == 2u) {{\n            b.de = 3.0e38;\n        }} else {{\n            b.shore = dry / sc;\n        if (normal_pass) {{\n            b.shore = min(b.shore, max(ob.prim.y, 1.0e-6) * 0.6);\n        }}\n            if (water_mode == 1u) {{\n                b.de = -water_body_distance(ob.prim, ob.prim2, ob.prim3, ob.julia, q, b.shore) * sc;\n            }} else {{\n                b.de = water_distance(ob.prim, ob.prim2, ob.prim3, ob.julia, q, b.shore) * sc;\n            }}\n        }}\n        b.escaped = true;"
                 );
             }
             ObjectShape::Primitive(rmb_core::fractal::WATER_KIND, _) => {
-                let _ = writeln!(s, "        b.shore = dry / sc;\n        if (normal_pass) {{\n            b.shore = min(b.shore, max(ob.prim.y, 1.0e-6) * 0.6);\n        }}\n        b.de = water_distance(ob.prim, ob.prim2, ob.prim3, q, b.shore) * sc;\n        b.escaped = true;");
+                let _ = writeln!(s, "        b.shore = dry / sc;\n        if (normal_pass) {{\n            b.shore = min(b.shore, max(ob.prim.y, 1.0e-6) * 0.6);\n        }}\n        b.de = water_distance(ob.prim, ob.prim2, ob.prim3, ob.julia, q, b.shore) * sc;\n        b.escaped = true;");
             }
             ObjectShape::Fractal(_) => {
                 let _ = writeln!(
                     s,
                     "        b = fractal_de_o{j}(q, h / sc);\n        b.de = max(b.de * ob.misc.z, 0.0) * sc;\n        // A fractal has no distance inside; cutting with it needs one.\n        if (b.de <= 0.0 && (op == 1u || op == 4u)) {{\n            b.de = -2.0 * h;\n        }}"
                 );
+            }
+            ObjectShape::Primitive(rmb_core::compose::PLANET_KIND, _) => {
+                let _ = writeln!(s, "        b.de = planet_distance(ob.prim, ob.prim2, ob.prim3, ob.julia, q, planet_footprint(p, sc)) * sc;\n        b.escaped = true;");
             }
             ObjectShape::Primitive(kind, _) if o.plants.is_some() => {
                 let _ = writeln!(s, "        b.de = prim_de({kind}u, ob.prim, ob.prim2, ob.prim3, ob.julia, q);\n        b.de = plant_de({j}u, {kind}u, ob.prim, ob.prim2, ob.prim3, ob.julia, ob.mat2.z, q, ob.comb.x, b.de, plant_lod(p, sc), plant_far(p, sc)).x * sc;\n        b.escaped = true;");

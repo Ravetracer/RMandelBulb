@@ -120,7 +120,7 @@ pub fn cover_of(scene: &crate::Scene, host: usize) -> Option<&PlantCover> {
 /// Whether plants can be baked onto this shape (the seabed and the landscape have their own
 /// endless plants, water none).
 pub fn can_carry(shape: &Shape) -> bool {
-    !matches!(shape, Shape::Primitive(Primitive::Seabed { .. } | Primitive::Water { .. } | Primitive::Landscape { .. }))
+    !matches!(shape, Shape::Primitive(Primitive::Seabed { .. } | Primitive::Water { .. } | Primitive::Landscape { .. } | Primitive::Planet { .. }))
 }
 
 /// Index into `Program::objects` of the scene's object `i` (`Program::for_scene` skips

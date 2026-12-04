@@ -171,7 +171,8 @@ ones as on the sea, and their crests are pulled sharp. Over large distances the 
 and the sea gets calmer and rougher in turns, so a wide view does not repeat. The sea reaches the horizon: rays that skim it so flatly that the ray marcher would need
 too many steps meet its mean level directly. It reflects the sky and the scene by itself, like real water: little when you look
 straight down, almost a mirror at grazing angles. The material's **Reflection** (Color tab)
-is not needed for it, and the rest of the scene keeps its own setting.
+is not needed for it, and the rest of the scene keeps its own setting. With a planet in the
+scene, the water becomes the planet's sea (see Planet below).
 
 ![The sea from above and close to the surface](images/water.jpg)
 
@@ -385,6 +386,74 @@ picks where it grows:
     Large landscapes look best with the object scaled up (2-4) and the fractal floating over
     a valley. Rays that skim the land toward the horizon need many steps: if distant
     mountains show holes or the sky shines through cliffs, raise **Max steps**.
+
+### Planet
+
+The **Planet** object is a whole world: a sphere with continents, mountains and sea floors
+from eroded noise in three dimensions (no seams, no poles), the landscape's colors, and air
+around it. Seen from space it shows a glowing blue rim, a faint haze over the day side and a
+dark night side; seen from inside the air the same air gives a blue sky by day and red
+sunsets. **Add › Planet** puts one in front of the camera, three radii away, adds a sea when
+the scene has no water yet, sets the background to black space, and raises **Max steps** to
+at least 1000 and **Max distance** to at least 20.
+
+**Preset** sets the relief, colors and air together (the seed and the radius stay):
+*Earthlike*, *Ocean world* (island chains), *Desert* (no sea, thin dusty air), *Ice world* and
+*Alien* (a violet sky).
+
+| Setting | What it does |
+|---------|--------------|
+| Radius | Radius of the mean ground. All heights below are measured from it. |
+| Height | Height of the highest mountains above the deepest sea floor. The Earth's is about 0.003 of its radius; the presets use about ten times more, so the relief shows from space. |
+| Size | How wide the largest land masses are. |
+| Detail | Most layers of finer relief (16 = down to a hundred-thousandth of the size). |
+| Roughness | How strong the fine relief is against the large shapes. |
+| Erosion, Ridges, Warp, Seed | As for the landscape. |
+| Sea level | Height of the sea above the radius. The scene's water becomes the planet's sea at this height. |
+| Sand, Snow line, Snow, Rock slope | As for the landscape, heights above the radius. |
+| Polar caps | Snow and ice toward the poles (the object's z axis), down to 30° latitude at 1. |
+
+The planet draws only the relief a pixel can show: layers whose features are shorter than
+two pixels are left out where the camera is far away, so a planet seen whole renders about as
+fast as a sphere, and the detail grows as the camera comes closer.
+
+#### The sea
+
+With a planet in the scene, the first water object becomes its sea: a sphere around the
+planet's center at its **Sea level**, whatever the water's own position. The water keeps its
+waves, foam, reflection and its own scale, so its wave length stays in the water's units. A
+planet's sea is opaque: the **Underwater** settings, spray and the sea to the horizon apply
+to flat water only. Waves far smaller than a pixel only roughen the sea's reflection; for a
+planet of radius 1, waves of 0.0002 height and 0.004 length (the sea **Add › Planet** makes)
+suit views from space down to a low orbit.
+
+#### Atmosphere
+
+The **Atmosphere** section sets the air. It is lit by the scene's first directional light
+(the sun), which also loses light and turns red on its way through the air to the ground
+near the night side.
+
+| Setting | What it does |
+|---------|--------------|
+| Air | Turns the air on or off. |
+| Thickness | Height of the air as a share of the radius. Thicker air gives a wider rim. |
+| Density | Amount of gas (1 = like the Earth's air): deeper blue skies, redder sunsets. |
+| Haze | Dust and droplets low down: a whiter sky, a halo around the sun, hazy distances. |
+| Tint | Color of the scattering compared to the Earth's air. White gives a blue sky; other colors make alien skies. |
+| Brightness | Brightness of the light the air scatters. |
+| Night light | Ambient light left on the night side, as a share of the scene's ambient light. |
+| Steps | Samples along each ray through the air: more give smoother skies near the horizon. |
+
+![A planet from space](images/howto-planet.jpg)
+
+![The air's rim from a low orbit](images/howto-planet-rim.jpg){: .half}
+
+![The sky and the haze from a plane's height](images/howto-planet-sky.jpg){: .half}
+
+!!! tip
+    Turn **Camera relative** off for the sun (Lighting), or the day side follows the
+    camera around the planet. The main fractal stays where it is: make the planet large
+    enough to hide it inside, or place the planet beside it.
 
 ### Plants
 

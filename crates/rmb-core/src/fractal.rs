@@ -173,6 +173,12 @@ pub struct Program {
     /// Occlusion and shadow rays take every plant's far volume (`March::plant_simple_shading`,
     /// `Evaluator::simple_plants`; GPU uniform `cover[3].x`).
     pub plant_simple_shading: bool,
+    /// Index into `objects` of the planet (GPU switch `PLANET`); its sea is the first water,
+    /// made curved around it.
+    pub planet: Option<usize>,
+    /// Level of detail of the planet (set by renderers): the camera and the ground one pixel
+    /// covers per unit of distance (pixel angle; None: full detail).
+    pub planet_lod: Option<(V3, f64)>,
 }
 
 /// `Primitive::index` of the water surface.
@@ -460,6 +466,8 @@ impl Program {
             far_plants: false,
             mesh_plants: false,
             plant_simple_shading: false,
+            planet: None,
+            planet_lod: None,
         }
     }
 
@@ -474,6 +482,7 @@ impl Program {
         p.glass_shadows = m.glass_shadows && m.transmission && m.reflection > 0.0;
         p.translucent = m.translucency > 0.0;
         p.light_maps = scene.lighting.light_maps.iter().any(|l| l.enabled && l.intensity > 0.0 && !l.image.trim().is_empty());
+        let has_planet = scene.objects.iter().take(MAX_OBJECTS).any(|o| o.enabled && matches!(o.shape, Shape::Primitive(crate::compose::Primitive::Planet { .. })));
         // Objects in boolean groups: (program index, group chain) of the non-water objects.
         let mut grouped: Vec<(usize, Vec<usize>)> = Vec::new();
         for (i, o) in scene.objects.iter().enumerate().take(MAX_OBJECTS) {
@@ -502,13 +511,18 @@ impl Program {
                     ObjectShape::Fractal(Box::new(op))
                 }
                 Shape::Primitive(pr) => {
+                    // The sea of a planet is curved: no medium, spray or open sea plane.
                     if p.medium.is_none()
+                        && !has_planet
                         && let Some(m) = pr.medium().filter(|m| m.see_through)
                     {
                         p.medium = Some((p.objects.len(), *m));
                     }
                     let a = pr.params();
-                    if p.spray.is_none() && pr.index() == WATER_KIND && a[8] > 0.0 && a[9] > 0.0 {
+                    if pr.index() == crate::compose::PLANET_KIND && p.planet.is_none() {
+                        p.planet = Some(p.objects.len());
+                    }
+                    if p.spray.is_none() && !has_planet && pr.index() == WATER_KIND && a[8] > 0.0 && a[9] > 0.0 {
                         p.spray = Some(p.objects.len());
                     }
                     ObjectShape::Primitive(pr.index(), pr.params())
@@ -542,6 +556,25 @@ impl Program {
         if grouped.iter().any(|(_, c)| !c.is_empty()) {
             p.compose = crate::compose::compose_plan(&grouped);
             p.groups = scene.groups.iter().take(crate::compose::MAX_GROUPS).map(|g| (g.op.index(), g.smooth.max(0.0))).collect();
+        }
+        // A planet's sea: the first water becomes a sphere around the planet's center at its sea
+        // level (the water keeps its own scale, so its waves keep their size).
+        if let Some(pi) = p.planet
+            && let Some(wi) = p.objects.iter().position(|o| matches!(o.shape, ObjectShape::Primitive(WATER_KIND, _)))
+        {
+            let (inv, pos, ps) = (p.objects[pi].inv, p.objects[pi].pos, p.objects[pi].scale);
+            let sea = match &p.objects[pi].shape {
+                ObjectShape::Primitive(_, a) => crate::planet::radius(a) + a[7],
+                _ => 1.0,
+            };
+            let w = &mut p.objects[wi];
+            let ws = w.scale.max(1e-12);
+            w.inv = inv;
+            w.pos = pos;
+            w.size = crate::math::v3(ws, ws, ws);
+            if let ObjectShape::Primitive(_, a) = &mut w.shape {
+                a[12] = (sea * ps / ws).max(1e-9);
+            }
         }
         // The landscape's sea level follows the water: where the water's mean plane crosses
         // the landscape's up axis.
@@ -645,6 +678,10 @@ impl Program {
     /// object's number in `Orbit::object` (index + 1).
     pub fn sea_plane(&self) -> Option<(V3, V3, u32)> {
         let (j, o) = self.objects.iter().enumerate().find(|(_, o)| matches!(o.shape, ObjectShape::Primitive(WATER_KIND, _)))?;
+        // A planet's curved sea has no plane.
+        if self.planet.is_some() {
+            return None;
+        }
         let up = crate::math::v3(o.inv[2][0], o.inv[2][1], o.inv[2][2]);
         (up.length() > 1e-12).then(|| (o.pos, up.normalize(), j as u32 + 1))
     }
@@ -681,6 +718,7 @@ impl Program {
         s.push_str(if self.mask_probes { "|probes" } else { "" });
         s.push_str(if self.clouds { "|clouds" } else { "" });
         s.push_str(if self.volumetric { "|vol" } else { "" });
+        s.push_str(if self.planet.is_some() { "|planet" } else { "" });
         s.push_str(if self.lightning { "|lightning" } else { "" });
         s.push_str(if self.weather { "|weather" } else { "" });
         s.push_str(if self.aurora { "|aurora" } else { "" });
@@ -718,6 +756,12 @@ impl Program {
             }
         }
         s
+    }
+
+    /// The ground one pixel covers at the world point `p`, in units of a planet with `scale`
+    /// (level of detail; 0 = full detail; mirrors march.wgsl `planet_footprint`).
+    pub fn planet_footprint(&self, p: V3, scale: f64) -> f64 {
+        self.planet_lod.map_or(0.0, |(cam, k)| k * (p - cam).length() / scale)
     }
 
     /// The thinnest plant branch drawn at world point `p` in units of a host with `scale`
@@ -1258,6 +1302,7 @@ impl Evaluator<'_> {
                     }
                     (d, oo)
                 }
+                ObjectShape::Primitive(crate::compose::PLANET_KIND, a) => (crate::planet::planet_distance(a, q, prog.planet_footprint(p, ob.scale)) * ob.scale, Orbit { dr: 1.0, escaped: true, ..Orbit::default() }),
                 ObjectShape::Primitive(kind, a) => {
                     let mut d = crate::compose::primitive_distance(*kind, *a, q);
                     let far = if self.simple_plants { f64::INFINITY } else { prog.plant_far_size(p, ob.scale) };

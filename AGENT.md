@@ -40,7 +40,7 @@ Open work and wished features: `TODO.md`.
 
 | Path | Content |
 |------|---------|
-| `crates/rmb-core` | `mesh_export.rs` (mesh export: grid, surface nets, PLY/OBJ/STL), `compose.rs` (scene composition: objects, primitives, boolean ops, transforms; mirrored in march.wgsl), `mesh.rs` (3D model import and distance grid bake), `texture.rs` (texture layers), `palette.rs` (palette generator and edits), `flare.rs` (lens flares: model, presets, screen-space layer added before post processing), `flock.rs` (flocks and swarms: boid simulation, poses, shapes), `night.rs` (moon, Milky Way, aurora, window lights), `assets.rs` (built-in model library), `animation.rs` (keyframes, camera path, timing, cameraman smoothing, flight → keyframes), `video.rs` (PNG sequences, movies through ffmpeg; `video/spherical.rs` VR metadata), `scene.rs` (model), `formula/` (language `lang.rs`, `cpu.rs` closure compiler, `jit.rs` Cranelift JIT of it, `wgsl.rs` emitter, `lib/*.mbf` built-ins, `m3f/` MB3D machine-code translator, `lib/mb3d.mbf` its generated output), `fractal.rs` (hybrid `Program`, CPU evaluator), `render/` (`cpu.rs` reference renderer, `mod.rs` frame setup and post processing), `io/` (`.rmb` JSON, `m3p.rs` MB3D import, PNG with scene) |
+| `crates/rmb-core` | `mesh_export.rs` (mesh export: grid, surface nets, PLY/OBJ/STL), `compose.rs` (scene composition: objects, primitives, boolean ops, transforms; mirrored in march.wgsl), `mesh.rs` (3D model import and distance grid bake), `texture.rs` (texture layers), `palette.rs` (palette generator and edits), `flare.rs` (lens flares: model, presets, screen-space layer added before post processing), `flock.rs` (flocks and swarms: boid simulation, poses, shapes), `night.rs` (moon, Milky Way, aurora, window lights), `planet.rs` (planet primitive, level of detail, its air), `assets.rs` (built-in model library), `animation.rs` (keyframes, camera path, timing, cameraman smoothing, flight → keyframes), `video.rs` (PNG sequences, movies through ffmpeg; `video/spherical.rs` VR metadata), `scene.rs` (model), `formula/` (language `lang.rs`, `cpu.rs` closure compiler, `jit.rs` Cranelift JIT of it, `wgsl.rs` emitter, `lib/*.mbf` built-ins, `m3f/` MB3D machine-code translator, `lib/mb3d.mbf` its generated output), `fractal.rs` (hybrid `Program`, CPU evaluator), `render/` (`cpu.rs` reference renderer, `mod.rs` frame setup and post processing), `io/` (`.rmb` JSON, `m3p.rs` MB3D import, PNG with scene) |
 | `crates/rmb-gpu` | `march.wgsl` (kernel, mirrors `render/cpu.rs`), `codegen.rs` (hybrid `iterate` function), `display.wgsl` (post), `renderer.rs` (progressive bands, async shader compile) |
 | `crates/rmb-app` | egui app: `flocks_editor.rs` (Effects › Flocks and swarms), `night_editor.rs` (sky › Night sky, Effects › Window lights), `model_library.rs` (model thumbnails, picker, credits), `app.rs`, `viewport.rs` (preview and navigation), `formulas_panel.rs` (scene list, object editors), `inspector.rs`, `layers.rs` (texture layer editor), `palette_editor.rs` (gradient editor: stops on the strip, generator, tools, saved palettes in `palettes.json`), `export.rs` (image and animation export), `render_view.rs` (test render window: `render_progressive`, keeps the raw image and develops it again when the post processing changes), `timeline.rs` (animation panel: keyframes, recording, playback), `gizmos.rs` (light gizmos; object gizmos: move, rotate rings, scale/stretch handles), `doc.rs` (undo), `prefs.rs`, `theme.rs` (from RWildFire) |
 | `crates/rmb-cli` | Command line (`net.rs`: network render commands) |
@@ -896,6 +896,39 @@ cargo clippy -j 8 --workspace --all-targets
 - Grazing rays toward the horizon need many steps; the app raises `max_steps` to 1000 and
   `max_distance` to 200 when a landscape is added. Test `gpu_matches_cpu_with_landscape`;
   example `landscape_demo` (manual pictures through `make_manual_examples.py landscapes`).
+
+## Planet
+
+- `rmb-core/src/planet.rs` (`Primitive::Planet`, `PLANET_KIND` 12, once per scene; params:
+  height, size, detail, erosion | ridges, warp, seed, sea level | sand, snow line, rock
+  slope, snow | radius, polar caps, roughness, 0 = GPU `prim`, `prim2`, `prim3`, `julia`):
+  3D quintic value noise with gradient (`noise3_d`, seed salt added to z), up to 16 octaves
+  turned by `TURN` and doubled, erosion by the tangential part of the summed gradients,
+  ridges, 3D warp. Heights from the radius (mean ground). `bounds` like the landscape's
+  (`SLOPE_SHARE` from test `planet_stays_a_distance_bound`, ratio ~0.59); the distance is
+  `(r - R - h) / sqrt(1 + (steep R / r)²)`, the sphere bound far away.
+- LOD: `planet_detail(a, footprint)` keeps octaves whose features are ≥ `LOD_PIXELS` (2)
+  pixels; footprint = pixel angle × distance to the camera / scale (`Program::planet_lod`,
+  set by `CpuRenderer` like `plant_lod`; GPU `u.planet[1]`, zeroed in mesh exports; picks
+  and `primitive_distance` use full detail). Colors (`planet_zone`, shared rules
+  `landscape::zone_rules` / WGSL `land_rules`) use the ground height under the hit, not the
+  hit's radius: from far away the hit stops up to a pixel above the ground.
+- Sea: `Program::for_scene` makes the first water curved when a planet exists: its
+  transform becomes the planet's (own scale kept), `a[12]` = (R + sea level) × planet scale /
+  water scale. `compose::water_point` / `water_level01` / `water_faces`: the waves on the
+  cube face of the direction (orthographic face coordinates, distances shrink), faces
+  blended within ~3° of an edge keeping the waves' spread (`WATER_FACE_SLOPE` in the bound,
+  test `curved_water_stays_a_distance_bound`). No medium, spray or `sea_plane` with a planet.
+- Air (`planet::Atmosphere` on the primitive → `PlanetFrame` in `Frame::planet`, uniform
+  `planet[6]`, switch `PLANET`, signature `|planet`): Rayleigh (Earth's vertical optical
+  depth per channel × density × tint over scale height thickness / 8) + Mie haze (scale
+  height thickness / 40, HG 0.76), `steps` midpoint samples dithered by `air_jitter` (hash of
+  the direction, no random numbers), sun optical depth by 6 quadratic steps (0 behind the
+  planet), at the end of `trace` on every ray part outside glass and water. The sun (first
+  directional light) is multiplied by `sun_transmittance` in the lights loop; ambient ×
+  `daylight` (night light on the night side). Test `gpu_matches_cpu_with_a_planet`; example
+  `planet_demo` (manual pictures: `make_manual_examples.py planets`).
+- Precision: f32 on the GPU limits ground detail to about a millionth of the radius.
 
 ## Sea to the horizon
 

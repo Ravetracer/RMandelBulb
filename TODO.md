@@ -49,6 +49,13 @@ example before and after. Real-time features (live input, VR preview) are out of
 - [ ] Planet mode: a landscape or fractal wrapped around a sphere with the sky's curvature,
       seen whole from orbit (atmosphere rim, clouds as a shell) and flown down to the surface
       in one camera move; level of detail by distance so the far view stays cheap
+      - [x] Phase 1: `Primitive::Planet` (3D-noise relief, LOD by pixel footprint), the
+            water as its curved sea, colors with polar caps, single-scattering air
+            (`planet::PlanetFrame`, switch `PLANET`), sun through the air, dark night side
+      - [ ] Phase 2: clouds as a shell around the planet; weather and window lights on the
+            curved ground; night sky (stars, moon) from space
+      - [ ] Phase 3: fly-down helper with altitude-scaled navigation speed; manual and how-to
+      - [ ] Phase 4: fractal relief on the planet; plants and flocks on it
 - [x] Breeding: pick two (or more) scenes as parents; children mix formulas, parameters,
       colors, materials and lighting (crossover per setting group plus a little mutation);
       the Explore lane shows a generation, the chosen children become the next parents

@@ -138,7 +138,8 @@ impl FormulasPanel {
                                 Primitive::Plane => "A ground: everything below it is solid",
                                 Primitive::Seabed { .. } => "An ocean floor: rolling hills and sand ripples; with water in the scene it goes below the water",
                                 Primitive::Landscape { .. } => "Mountains and valleys with sand, grass, rock and snow by height and slope; with water in the scene the sea fills the valleys and the sand follows the shore. Island mode sinks it below the sea at a radius. Adding it raises Max steps to at least 1000 and Max distance to at least 200 (Render settings), so distant mountains show",
-                                Primitive::Water { .. } => "An ocean surface: choppy waves with foam, reflecting the sky and the scene; waves break on the other objects with foam and spray; the waves move in animations. See-through: the camera can dive, light bends and fades in the water (Underwater section)",
+                                Primitive::Water { .. } => "An ocean surface: choppy waves with foam, reflecting the sky and the scene; waves break on the other objects with foam and spray; the waves move in animations. See-through: the camera can dive, light bends and fades in the water (Underwater section). With a planet in the scene it becomes the planet's sea",
+                                Primitive::Planet { .. } => "A whole planet with continents, mountains, sea and air: blue sky and red sunsets seen from the ground, a glowing rim from space, a dark night side. It appears in front of the camera with a sea (when the scene has no water yet). Adding it sets the background to black space and raises Max steps to at least 1000 and Max distance to at least 20 (Render settings)",
                                 _ => "A basic shape",
                             };
                             // One water, one seabed and one landscape per scene.
@@ -190,6 +191,17 @@ impl FormulasPanel {
                             if matches!(o.shape, Shape::Primitive(Primitive::Landscape { .. })) {
                                 scene.march.max_steps = scene.march.max_steps.max(1000);
                                 scene.march.max_distance = scene.march.max_distance.max(200.0);
+                            }
+                            // A planet: in space, with a sea, ahead of the camera at three radii.
+                            if matches!(o.shape, Shape::Primitive(Primitive::Planet { .. })) {
+                                o.transform.position = cam.position + cam.forward * 3.5;
+                                scene.march.max_steps = scene.march.max_steps.max(1000);
+                                scene.march.max_distance = scene.march.max_distance.max(20.0);
+                                scene.background.mode = rmb_core::scene::BackgroundMode::Solid;
+                                scene.background.top = [0.0; 3];
+                                if !scene.objects.iter().any(|w| matches!(w.shape, Shape::Primitive(Primitive::Water { .. }))) {
+                                    scene.objects.push(planet_sea());
+                                }
                             }
                             // With a group selected, the new object goes into it.
                             if !matches!(o.shape, Shape::Primitive(Primitive::Water { .. })) {
@@ -398,6 +410,26 @@ impl FormulasPanel {
         match &mut o.shape {
             Shape::Primitive(p) => {
                 if widgets::section(ui, p.name(), false).open {
+                    if let Primitive::Planet { seed, radius, .. } = p {
+                        let (seed, radius) = (*seed, *radius);
+                        widgets::grid(ui, "planet-preset", |ui| {
+                            widgets::label(ui, "Preset", "Start settings for the relief, the colors and the air (keeps the seed and the radius)");
+                            ui.menu_button("Choose…", |ui| {
+                                for pr in rmb_core::planet::PlanetPreset::ALL {
+                                    if ui.button(pr.label()).on_hover_text(pr.hover()).clicked() {
+                                        *p = pr.primitive();
+                                        if let Primitive::Planet { seed: s, radius: r, .. } = p {
+                                            (*s, *r) = (seed, radius);
+                                        }
+                                        o.material.gradient = pr.gradient();
+                                        o.material.pattern = Pattern::Landscape;
+                                        ui.close();
+                                    }
+                                }
+                            });
+                            ui.end_row();
+                        });
+                    }
                     if let Primitive::Landscape { seed, .. } = p {
                         let seed = *seed;
                         widgets::grid(ui, "land-preset", |ui| {
@@ -424,6 +456,11 @@ impl FormulasPanel {
                     && widgets::section(ui, "Underwater", false).open
                 {
                     water_medium_params(ui, medium);
+                }
+                if let Primitive::Planet { atmosphere, .. } = p
+                    && widgets::section(ui, "Atmosphere", true).open
+                {
+                    planet_air(ui, atmosphere);
                 }
                 if matches!(p, Primitive::Seabed { .. }) && widgets::section(ui, "Plants", false).open {
                     crate::plants_editor::plants_editor(ui, &mut o.plants, crate::plants_editor::Place::Seabed);
@@ -462,7 +499,7 @@ impl FormulasPanel {
         let patterns: &[Pattern] = match o.shape {
             Shape::Fractal(_) => &[],
             Shape::Primitive(Primitive::Seabed { .. }) => &Pattern::FOR_SEABED,
-            Shape::Primitive(Primitive::Landscape { .. }) => &Pattern::FOR_LANDSCAPE,
+            Shape::Primitive(Primitive::Landscape { .. } | Primitive::Planet { .. }) => &Pattern::FOR_LANDSCAPE,
             Shape::Primitive(_) => &Pattern::ALL,
             Shape::Model(_) => &Pattern::FOR_MODELS,
         };
@@ -802,6 +839,11 @@ fn primitive_object(p: Primitive, at: rmb_core::V3) -> SceneObject {
             material.pattern_size = 1.0;
             material.gradient = rmb_core::compose::landscape_gradient();
         }
+        Primitive::Planet { .. } => {
+            material.pattern = Pattern::Landscape;
+            material.pattern_size = 0.01;
+            material.gradient = rmb_core::planet::PlanetPreset::Earthlike.gradient();
+        }
         Primitive::Water { .. } => {
             pos = rmb_core::v3(0.0, 0.0, -1.0);
             material.gradient = vec![rmb_core::scene::ColorStop::new(0.0, [0.0, 0.04, 0.09]), rmb_core::scene::ColorStop::new(1.0, [0.02, 0.1, 0.16])];
@@ -809,6 +851,42 @@ fn primitive_object(p: Primitive, at: rmb_core::V3) -> SceneObject {
         _ => {}
     }
     SceneObject { name: p.name().into(), shape: Shape::Primitive(p), transform: Transform { position: pos, ..Default::default() }, material, ..Default::default() }
+}
+
+/// The sea of a new planet: small, still waves (a planet of radius 1 seen from space), no
+/// spray.
+fn planet_sea() -> SceneObject {
+    let mut water = Primitive::water();
+    if let Primitive::Water { amplitude, wavelength, spray, speed, .. } = &mut water {
+        *amplitude = 0.0002;
+        *wavelength = 0.004;
+        *spray = 0.0;
+        *speed = 0.0;
+    }
+    let mut o = primitive_object(water, rmb_core::V3::ZERO);
+    o.name = "Sea".into();
+    o
+}
+
+/// The air of a planet.
+fn planet_air(ui: &mut Ui, a: &mut rmb_core::planet::Atmosphere) {
+    let d = rmb_core::planet::Atmosphere::default();
+    widgets::grid(ui, "planet-air", |ui| {
+        widgets::checkbox(ui, "Air", "The planet's air: sunlight scattered by it gives a blue sky by day and red sunsets from the ground, a glowing blue rim and a faint haze seen from space, and dims and reddens the sunlight near the night side", &mut a.enabled);
+        if !a.enabled {
+            return;
+        }
+        widgets::slider(ui, "Thickness", "Height of the air as a share of the radius: the gas thins out upward over it (the Earth's is about 0.015; thicker air gives a wider rim)", &mut a.thickness, 0.002..=0.2, d.thickness);
+        widgets::slider(ui, "Density", "Amount of gas (1 = like the Earth's air): more gives a deeper blue sky and redder sunsets, a brighter rim", &mut a.density, 0.0..=5.0, d.density);
+        widgets::slider(ui, "Haze", "Dust and droplets in the lower air: a whiter sky, a bright halo around the sun, hazy distances (0 = clear)", &mut a.haze, 0.0..=1.0, d.haze);
+        widgets::color(ui, "Tint", "Color of the scattering compared to the Earth's air: white gives a blue sky and red sunsets; other colors make alien skies (a red tint: a pinkish sky)", &mut a.tint);
+        widgets::slider(ui, "Brightness", "Brightness of the light the air scatters (sky, rim, haze)", &mut a.brightness, 0.0..=5.0, d.brightness);
+        widgets::slider(ui, "Night light", "Ambient light left on the night side, as a share of the scene's ambient light (0 = black night)", &mut a.night_light, 0.0..=1.0, d.night_light);
+        let mut steps = a.steps as f64;
+        if widgets::slider(ui, "Steps", "Samples along each ray through the air: more give smoother skies and rims near the horizon, and cost speed", &mut steps, 4.0..=64.0, d.steps as f64).changed() {
+            a.steps = steps.round() as u32;
+        }
+    });
 }
 
 /// The size parameters of a primitive.
@@ -887,6 +965,25 @@ fn primitive_params(ui: &mut Ui, p: &mut Primitive) {
             if *island > 0.0 {
                 widgets::slider_log(ui, "Coast width", "Width of the island's coast where the land sinks into the sea (jagged by noise)", coast, 0.01..=100.0, 1.5);
             }
+        }
+        Primitive::Planet { radius, height, size, detail, erosion, ridges, warp, seed, sea_level, sand, snow_line, rock_slope, snow, polar_caps, roughness, .. } => {
+            let d = rmb_core::planet::PlanetPreset::Earthlike.primitive().params();
+            widgets::slider_log(ui, "Radius", "Radius of the planet's mean ground (before the object's scale). Heights below are measured from it", radius, 0.001..=1000.0, 1.0);
+            widgets::slider_log(ui, "Height", "Height of the highest mountains above the deepest sea floor (the Earth's: about 0.003 of its radius; larger values give a more rugged planet)", height, 0.0..=10.0, d[0]);
+            widgets::slider_log(ui, "Size", "How wide the largest land masses are (continents)", size, 0.001..=1000.0, d[1]);
+            widgets::slider(ui, "Detail", "Most layers of finer and finer relief (16 = down to a hundred-thousandth of the size). Layers smaller than two pixels are left out by themselves, so the planet stays fast from far away", detail, 1.0..=16.0, d[2]);
+            widgets::slider(ui, "Roughness", "How strong the fine relief is against the large shapes (0.35 = smooth plains, 0.65 = rugged everywhere)", roughness, 0.35..=0.65, d[14]);
+            widgets::slider(ui, "Erosion", "Eroded look: smooth valley floors, sharp slopes and gullies where the land is steep (0 = plain noise)", erosion, 0.0..=1.0, d[3]);
+            widgets::slider(ui, "Ridges", "Sharp crests instead of round tops (0 = round hills, 1 = knife-edge ridges)", ridges, 0.0..=1.0, d[4]);
+            widgets::slider(ui, "Warp", "Bends the land into winding, flowing shapes", warp, 0.0..=1.0, d[5]);
+            widgets::slider(ui, "Seed", "Another number gives another planet with the same character", seed, 0.0..=100.0, 0.0);
+            *seed = seed.round();
+            widgets::slider(ui, "Sea level", "Height of the sea above the radius: the scene's water becomes the planet's sea at this height (also the line for the sand). Below the lowest point: a dry planet", sea_level, -1.0..=1.0, d[7]);
+            widgets::slider_log(ui, "Sand", "How high the sand reaches above the sea level (beaches; deserts with large values)", sand, 0.0..=1.0, d[8]);
+            widgets::slider(ui, "Snow line", "Height above the radius over which snow lies on flat enough ground (raise it above the peaks for none)", snow_line, -1.0..=1.0, d[9]);
+            widgets::slider(ui, "Snow", "How steep the snow holds: 0 = no snow (also no polar caps), 1 = up to steep slopes", snow, 0.0..=1.0, d[11]);
+            widgets::slider(ui, "Polar caps", "Snow and ice toward the poles (the object's z axis): 0 = none, 1 = down to 30° latitude", polar_caps, 0.0..=1.0, d[13]);
+            widgets::slider(ui, "Rock slope", "Slope (height per distance) above which bare rock shows instead of grass, sand or snow; lower values give more rock", rock_slope, 0.02..=3.0, d[10]);
         }
         Primitive::TriPrism { side, height } => {
             widgets::slider_log(ui, "Side", "Side length of the triangle", side, 0.001..=100.0, 0.8);

@@ -19,6 +19,7 @@ pub mod fractal;
 pub mod gradient;
 pub mod io;
 pub mod landscape;
+pub mod planet;
 pub mod maps;
 pub mod material_look;
 pub mod mesh;

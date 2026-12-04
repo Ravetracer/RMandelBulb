@@ -181,6 +181,22 @@ struct Uniforms {
     /// Moon, Milky Way, aurora and window lights (`night_gpu`).
     night: [[f32; 4]; 19],
     vol: [[f32; 4]; 2],
+    /// The planet and its air (`planet_gpu`).
+    planet: [[f32; 4]; 6],
+}
+
+/// The planet (march.wgsl `u.planet`, mirrors `planet::PlanetFrame`; zeros without one).
+fn planet_gpu(scene: &Scene, fr: &rmb_core::render::Frame) -> [[f32; 4]; 6] {
+    let Some(p) = &fr.planet else { return [[0.0; 4]; 6] };
+    let c = scene.camera.position;
+    [
+        [p.center.x as f32, p.center.y as f32, p.center.z as f32, p.ground as f32],
+        [c.x as f32, c.y as f32, c.z as f32, fr.pixel_angle as f32],
+        [p.top as f32, p.gas_h as f32, p.haze_h as f32, p.steps as f32],
+        [p.gas[0] as f32, p.gas[1] as f32, p.gas[2] as f32, p.haze as f32],
+        [p.sun_dir.x as f32, p.sun_dir.y as f32, p.sun_dir.z as f32, p.sun.map_or(-1.0, |i| i as f32)],
+        [p.sun_light[0] as f32, p.sun_light[1] as f32, p.sun_light[2] as f32, p.night as f32],
+    ]
 }
 
 /// Splits an f64 into the high and low f32 of a double-float.
@@ -1186,6 +1202,7 @@ fn uniforms(scene: &Scene, prog: &Program, w: u32, h: u32, fast: bool, tile: Opt
         },
         atmo: sky_gpu(&rmb_core::sky::SkyFrame::new(&scene.sky)),
         night: night_gpu(scene, &rmb_core::sky::SkyFrame::new(&scene.sky)),
+        planet: planet_gpu(scene, &fr),
         vol: match &fr.volumetric {
             Some(v) => [[v.steps as f32, v.reach as f32, v.forward as f32, v.dust as f32], [v.dust_size as f32, v.lights.len() as f32, 0.0, 0.0]],
             None => [[0.0; 4]; 2],
@@ -2822,6 +2839,8 @@ impl GridField {
         // Mesh exports: every branch, whatever the camera.
         un.cover[2][3] = 0.0;
         un.cover[2][2] = 0.0;
+        // And a planet's full relief.
+        un.planet[1][3] = 0.0;
         let height = ny as u32;
         let (mut pending, mut t0) = (0usize, Instant::now());
         for rect in rects {

@@ -12,6 +12,13 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- Planets: **Add › Planet** makes a whole world with continents, mountains, polar caps and a
+  sea with waves, colored like the landscape. Its air glows as a blue rim from space, turns
+  the sky blue and the sunsets red from the ground, and leaves the night side dark. The
+  relief keeps only the detail a pixel can show, so a planet seen whole renders fast and
+  grows finer as the camera comes closer. Presets: Earthlike, Ocean world, Desert, Ice world,
+  Alien.
+
 ## [1.15.0] - 2026-12-04
 
 - Volumetric light for every kind of light: **Volumetric** on a light makes the air glow

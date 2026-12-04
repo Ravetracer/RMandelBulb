@@ -291,6 +291,8 @@ pub struct Frame {
     pub view: ViewFrame,
     /// Volumetric light (None: off).
     pub volumetric: Option<VolumetricFrame>,
+    /// The planet and its air (None: no planet).
+    pub planet: Option<crate::planet::PlanetFrame>,
 }
 
 /// A light map as the renderers use it (`scene::LightMap`).
@@ -690,6 +692,7 @@ impl Frame {
                 volumetric: 0.0,
             });
         }
+        let planet = crate::planet::PlanetFrame::for_scene(scene, &lights);
         let view = ViewFrame::new(scene);
         let (ew, eh) = view.eye_size(width, height);
         let (ew, eh) = (ew as f64, eh as f64);
@@ -723,6 +726,7 @@ impl Frame {
             ambient_up: if scene.lighting.ambient_camera_relative { scene.camera.up } else { v3(0.0, 0.0, 1.0) },
             view,
             volumetric: VolumetricFrame::new(scene, &lights),
+            planet,
             lights,
         }
     }

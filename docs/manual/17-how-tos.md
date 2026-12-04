@@ -397,6 +397,21 @@ Example scene: `forest.rmb`.
 5. For a murmuration, raise **Count** to 1000 and **Alignment** to 2, and lower **Spacing**
    to 1.5.
 
+## A planet seen from space
+
+1. **Add › Planet** (Scene list). A planet appears in front of the camera with a sea, on a
+   black background.
+2. In **Lighting**, turn **Camera relative** off for the first light and set its
+   **Azimuth** so the light comes from the side: the planet shows its day side, a red band
+   at dusk and the dark night side.
+3. Pick a **Preset** in the planet's settings, or change **Sea level** for more or less land
+   and **Polar caps** for ice at the poles.
+4. Fly closer: the rim of the air rises over the horizon, and inside the air the sky turns
+   blue. More **Density** gives a deeper sky and redder sunsets, more **Haze** a whiter
+   one.
+
+![A planet from space](images/howto-planet.jpg)
+
 ## Render an animation on several computers
 
 1. Copy RMandelbulb3D (the same version) to the computers that should help and start
