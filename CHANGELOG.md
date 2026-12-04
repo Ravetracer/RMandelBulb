@@ -12,6 +12,8 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-04
+
 - Breeding in the explore lane: pick two or more scenes as parents (right-click any thumbnail,
   **Use as parent**, or add the current scene). **Breed** makes a generation of children that
   take the shape of one parent and mix the formulas, parameters, colors, lighting, sky and
