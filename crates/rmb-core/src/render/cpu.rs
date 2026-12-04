@@ -860,11 +860,11 @@ impl<'a> Shader<'a> {
     fn weather_surface(&self, p: V3, n: V3, n_bump: V3, base: [f64; 3], spec_col: [f64; 3], spec_rough: f64, emis: f64, water: bool) -> ([f64; 3], [f64; 3], f64, f64, V3) {
         use crate::weather as w;
         let Some(wf) = &self.weather else { return (base, spec_col, spec_rough, emis, n_bump) };
-        // Around a planet: in the frame of the ground under the camera.
-        let (p, n) = (wf.to_local(p), wf.dir_local(n));
+        // Around a planet the faces' tilt in the frame of the ground under the camera.
+        let n = wf.dir_local(n);
         if water {
             let (gx, gy, _) = w::ripples(wf, p);
-            let nb = (n_bump - wf.dir_world(v3(gx, gy, 0.0)) * w::RIPPLE_TILT).normalize();
+            let nb = (n_bump - wf.lat.world(v3(gx, gy, 0.0)) * w::RIPPLE_TILT).normalize();
             return (base, spec_col, spec_rough, emis, nb);
         }
         let wet = w::wet(wf, n);
@@ -2656,9 +2656,9 @@ impl<'a> Shader<'a> {
         // Weather in front of what the ray saw: the precipitation's haze beyond the reach, the
         // mist, the particles (no random numbers; march.wgsl the same).
         if let Some(wf) = self.weather.as_ref().filter(|_| open_air) {
-            let (start, end) = (wf.to_local(o + d * t_base), hit.as_ref().map_or(f64::MAX, |h| h.t - t_base));
-            let d = wf.dir_local(d);
-            for (keep, add) in [crate::weather::haze(wf, start, d, end), crate::weather::mist(wf, start, d, end), crate::weather::particles(wf, start, d, end, fr.pixel_angle)] {
+            let (start, end) = (o + d * t_base, hit.as_ref().map_or(f64::MAX, |h| h.t - t_base));
+            let (ls, ld) = (wf.to_local(start), wf.dir_local(d));
+            for (keep, add) in [crate::weather::haze(wf, ls, ld, end), crate::weather::mist(wf, ls, ld, end), crate::weather::particles(wf, start, d, end, fr.pixel_angle)] {
                 for k in 0..3 {
                     c[k] = c[k] * keep + add[k];
                     emission[k] *= keep;

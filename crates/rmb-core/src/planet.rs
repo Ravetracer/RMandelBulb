@@ -1195,13 +1195,37 @@ mod tests {
         let up = v3(0.3, -0.5, 0.8).normalize();
         scene.camera.position = up * (3.0 + 0.01);
         let wf = crate::weather::WeatherFrame::for_scene(&scene, [1.0; 3]).expect("weather");
-        // The frame's anchor snaps to a grid of 2 km near the camera.
+        // The frame of the ground at the camera, z the height over the mean ground.
         let q = wf.to_local(up * 3.02);
         let km = planet_km(3.0);
-        assert!((q.z - 0.02).abs() < 1e-3 * km && q.x.abs() < 2.0 * km && q.y.abs() < 2.0 * km, "{q:?}");
-        assert!((wf.dir_local(up).z - 1.0).abs() < 1e-4);
+        assert!((q.z - 0.02).abs() < 1e-6 * km && q.x.abs() < 1e-6 * km && q.y.abs() < 1e-6 * km, "{q:?}");
+        assert!((wf.dir_local(up).z - 1.0).abs() < 1e-12);
+        // The particles, the snow patches and the rain rings stay where they are while the
+        // camera flies: seen from 1.3 and 7 km away the same ray meets the same drops.
+        let mut snowy = scene.clone();
+        snowy.sky.weather.snow_cover = 0.6;
+        let from = |s: &crate::Scene, east: f64| {
+            let mut s = s.clone();
+            let (t, _) = tangents(up);
+            s.camera.position = (up + t * (east * km / 3.0)).normalize() * (3.0 + 0.01);
+            // Without the streaks: they turn with the down at the camera (a slow, steady turn).
+            // Larger drops in every cell, so the ray surely meets some.
+            let f = crate::weather::WeatherFrame::for_scene(&s, [1.0; 3]).expect("weather");
+            crate::weather::WeatherFrame { streak: 0.0, share: 1.0, opacity: 1.0, radius: f.radius * 8.0, ..f }
+        };
+        let p = up * (3.0 + 0.002) + tangents(up).1 * (0.3 * km);
         let d = v3(0.2, 0.7, -0.3).normalize();
-        assert!((wf.dir_world(wf.dir_local(d)) - d).length() < 1e-12);
+        let (a, b, c) = (from(&snowy, 0.0), from(&snowy, 1.3), from(&snowy, 7.0));
+        let look = |f: &crate::weather::WeatherFrame| {
+            let (keep, _) = crate::weather::particles(f, p, d, 0.05 * km, 1e-5);
+            let (sn, rp) = (crate::weather::snow(f, p, v3(0.0, 0.0, 1.0)), crate::weather::ripples(f, p));
+            (keep, sn, f.lat.world(v3(rp.0, rp.1, 0.0)), rp.2)
+        };
+        let (la, lb, lc) = (look(&a), look(&b), look(&c));
+        assert!(la.0 < 1.0 - 1e-6, "the test ray meets drops: {}", la.0);
+        for l in [lb, lc] {
+            assert!((l.0 - la.0).abs() < 1e-6 && (l.1 - la.1).abs() < 1e-6 && (l.2 - la.2).length() < 1e-6 && (l.3 - la.3).abs() < 1e-6, "{la:?} vs {l:?}");
+        }
         // Drops in metres of the planet.
         assert!(wf.radius < 1e-6);
     }

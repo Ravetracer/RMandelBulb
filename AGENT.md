@@ -948,11 +948,16 @@ cargo clippy -j 8 --workspace --all-targets
   cloud sizes; shape → its mean (shape spread evenly) × `FAR_THIN` 0.4 over fp 0.25..0.75,
   detail out over 0.05..0.15. Per sample `sun_transmittance` and `daylight` of the planet's
   air (CPU: `cf.planet` from `Frame::planet`). No cirrus, deck or reach on a shell.
-- Weather: `WeatherFrame::local` = frame of the ground under the camera (east, north, up),
-  anchored at the camera snapped to `ANCHOR_GRID` (2 km; f32-safe, steady in animations);
-  `to_local` / `dir_local` / `dir_world` at the call sites (CPU `trace`, `weather_surface`;
-  WGSL `weather_local` / `weather_dir` / `weather_world`, uniform `weather[10..13]`). None
-  above the cloud base (no clouds: a quarter of the air).
+- Weather: `WeatherFrame::local` = frame of the ground at the camera (east, north, up; exact,
+  not snapped) for the haze, the mist and the faces' tilt (`to_local` / `dir_local`; WGSL
+  `weather_local` / `weather_dir`, uniform `weather[10..13]`). Particles, snow patches and
+  rain rings use `WeatherFrame::lat` (`Lattice`, also without a planet): fixed in the world,
+  axes = ground frame at an anchor snapped to `LATTICE_GRID` (50 km; world axes without a
+  planet), positions `basis · (p − cam)` plus the camera's integer cell + fraction per use
+  (`part` after the fallen way, `patch`, `ring`; i32 bits in `weather[14..20]`), so nothing
+  jumps as the camera flies and f32 stays exact. `render::value_noise_at` / WGSL
+  `value_noise_at` take the integer cell. Test `the_weather_works_over_the_ground_under_the_camera`.
+  None above the cloud base (no clouds: a quarter of the air).
 - City lights: `planet::city_light` (WGSL `planet_city_light`) instead of `window_light` on
   planet hits (`Program::planet` / WGSL `frac.x == 12`): low land (sea .. 60 % to the snow
   line), clusters of 3D noise at 40 / 200 / 1000 per radius (faded terms widen the threshold),

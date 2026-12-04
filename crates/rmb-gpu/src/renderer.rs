@@ -171,7 +171,7 @@ struct Uniforms {
     /// Environment light and the open sea (`env_gpu`).
     env: [[f32; 4]; 4],
     /// Weather (`weather_gpu`).
-    weather: [[f32; 4]; 14],
+    weather: [[f32; 4]; 21],
     /// The water spray's light (`spray_gpu`).
     spray: [[f32; 4]; 3],
     /// Light maps (`light_maps_gpu`).
@@ -793,9 +793,11 @@ fn spray_gpu(scene: &Scene, lights: &[rmb_core::render::FrameLight]) -> [[f32; 4
 
 /// The weather for march.wgsl `weather_*` (layout in the `weather` field of `U`; zero
 /// without weather).
-fn weather_gpu(scene: &Scene, lights: &[rmb_core::render::FrameLight]) -> [[f32; 4]; 14] {
+fn weather_gpu(scene: &Scene, lights: &[rmb_core::render::FrameLight]) -> [[f32; 4]; 21] {
     let light = rmb_core::weather::light_level(scene, lights);
-    let Some(w) = rmb_core::weather::WeatherFrame::for_scene(scene, light) else { return [[0.0; 4]; 14] };
+    let Some(w) = rmb_core::weather::WeatherFrame::for_scene(scene, light) else { return [[0.0; 4]; 21] };
+    let bits = |c: [i32; 3], x: f32| [f32::from_bits(c[0] as u32), f32::from_bits(c[1] as u32), f32::from_bits(c[2] as u32), x];
+    let l = &w.lat;
     let v = |a: [f64; 3], x: f64| [a[0] as f32, a[1] as f32, a[2] as f32, x as f32];
     let (b, c, r, on) = w.local.map_or(([rmb_core::V3::ZERO; 3], rmb_core::V3::ZERO, 0.0, 0.0), |(b, c, r)| (b, c, r, 1.0));
     [
@@ -813,6 +815,18 @@ fn weather_gpu(scene: &Scene, lights: &[rmb_core::render::FrameLight]) -> [[f32;
         v(b[1].to_array(), on),
         v(b[2].to_array(), 0.0),
         v(c.to_array(), 0.0),
+        v(l.basis[0].to_array(), l.patch.1.x),
+        v(l.basis[1].to_array(), l.patch.1.y),
+        v(l.basis[2].to_array(), l.patch.1.z),
+        v(l.cam.to_array(), l.ring.1.y),
+        bits(l.part.0, f32::from_bits(l.ring.0[0] as u32)),
+        // Integer bits go in as they are (a round trip through f64 could change NaN patterns).
+        {
+            let mut r = v(l.part.1.to_array(), 0.0);
+            r[3] = f32::from_bits(l.ring.0[1] as u32);
+            r
+        },
+        bits(l.patch.0, l.ring.1.x as f32),
     ]
 }
 

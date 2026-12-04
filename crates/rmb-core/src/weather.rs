@@ -194,6 +194,8 @@ fn kind_opacity(k: Precipitation) -> f64 {
 const HAZE: f64 = 0.04;
 /// Ripple rings: cell size per particle radius... in world units per unit of the rain's size.
 const RIPPLE_CELL: f64 = 40.0;
+/// Snow patches: noise cell size per particle radius.
+const SNOW_PATCH: f64 = 400.0;
 /// Most cells a ray walks through.
 pub const MAX_CELLS: usize = 256;
 
@@ -235,11 +237,55 @@ pub struct WeatherFrame {
     pub time: f64,
     /// Added to positions to get world positions (deep zoom).
     pub origin: V3,
-    /// Around a planet: the weather works in the frame of the ground under the camera (rows
-    /// east, north, up; z = height over the mean ground), anchored near the camera (positions
-    /// near it stay exact in f32; the anchor snaps to a grid of 2 km so the weather stays in
-    /// place while the camera moves) at the height over the mean ground of the last value.
+    /// Around a planet: the haze, the mist and the faces' tilt work in the frame of the ground
+    /// under the camera (rows east, north, up; z = height over the mean ground), anchored at
+    /// the camera (positions near it stay exact in f32) at its height over the mean ground (the
+    /// last value).
     pub local: Option<([V3; 3], V3, f64)>,
+    /// Where the particles, the snow patches and the rain rings lie (see [`Lattice`]).
+    pub lat: Lattice,
+}
+
+/// The lattice of the particles, the snow patches and the rain rings: fixed in the world, so
+/// nothing moves when the camera does. A point's lattice position is `basis` · (p − `cam`)
+/// (scene coordinates, small near the camera) plus the camera's own place, kept per use as an
+/// integer cell and a fraction (exact in f32 however far the camera is from the lattice's
+/// origin): `part` in particle cells (after the fallen way), `patch` in snow patch noise cells,
+/// `ring` in rain ring cells. Without a planet the basis is the world's axes and the origin
+/// the world's; around a planet the frame of the ground at an anchor snapped to
+/// `LATTICE_GRID` and the planet's center.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lattice {
+    pub basis: [V3; 3],
+    pub cam: V3,
+    pub part: ([i32; 3], V3),
+    pub patch: ([i32; 3], V3),
+    pub ring: ([i32; 3], V3),
+}
+
+impl Lattice {
+    /// The lattice position of the scene point `p` relative to the camera's.
+    pub fn rel(&self, p: V3) -> V3 {
+        self.dir(p - self.cam)
+    }
+
+    /// A scene direction in the lattice's axes.
+    pub fn dir(&self, d: V3) -> V3 {
+        v3(d.dot(self.basis[0]), d.dot(self.basis[1]), d.dot(self.basis[2]))
+    }
+
+    /// A direction of the lattice in the scene.
+    pub fn world(&self, v: V3) -> V3 {
+        self.basis[0] * v.x + self.basis[1] * v.y + self.basis[2] * v.z
+    }
+}
+
+/// The integer cell and the fraction (0..1) of the lattice position `v` in cells of `cell`.
+fn split(v: V3, cell: f64) -> ([i32; 3], V3) {
+    let s = v * (1.0 / cell.max(1e-300));
+    let f = v3(s.x.floor(), s.y.floor(), s.z.floor());
+    // Wrapping: far out the cells repeat, which the hashes do not mind.
+    ([f.x as i64 as i32, f.y as i64 as i32, f.z as i64 as i32], s - f)
 }
 
 impl WeatherFrame {
@@ -259,14 +305,6 @@ impl WeatherFrame {
         match &self.local {
             Some((b, _, _)) => v3(d.dot(b[0]), d.dot(b[1]), d.dot(b[2])),
             None => d,
-        }
-    }
-
-    /// A direction of the weather's frame in the world.
-    pub fn dir_world(&self, v: V3) -> V3 {
-        match &self.local {
-            Some((b, _, _)) => b[0] * v.x + b[1] * v.y + b[2] * v.z,
-            None => v,
         }
     }
 }
@@ -293,8 +331,9 @@ pub fn light_level(scene: &crate::Scene, lights: &[crate::render::FrameLight]) -
     out
 }
 
-/// Grid of the weather's anchor around a planet (metres).
-const ANCHOR_GRID: f64 = 2_000.0;
+/// Grid of the anchor of the lattice's frame around a planet (metres): its axes turn only
+/// when the camera crosses it.
+const LATTICE_GRID: f64 = 50_000.0;
 
 /// How far the rain rings tilt the water's normal.
 pub const RIPPLE_TILT: f64 = 0.5;
@@ -322,30 +361,51 @@ impl WeatherFrame {
         let radius = (w.size * m).max(1e-5 * m);
         let cell = radius * kind_cell(kind);
         let a = w.wind_direction.to_radians();
-        let fall = v3(a.cos() * w.wind, a.sin() * w.wind, -1.0).normalize();
+        let fall_local = v3(a.cos() * w.wind, a.sin() * w.wind, -1.0).normalize();
         let c = w.color.map(|v| v as f64);
         // Around a planet: in the frame of the ground under the camera, and only below the
         // clouds (or the lower quarter of the air): from higher up the weather is too small to
         // see.
         let mut local = None;
         let mut haze_top = if scene.sky.clouds.enabled { scene.sky.clouds.base } else { 20.0 };
+        let cam = scene.camera.position;
+        let origin = V3::from_array(w.origin);
+        // The lattice: its axes and the camera's position in it (f64).
+        let (mut basis, mut cam_lat) = ([v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, 0.0, 1.0)], cam + origin);
+        let ground_frame = |up: V3| {
+            let axis = if up.z.abs() < 0.9 { v3(0.0, 0.0, 1.0) } else { v3(1.0, 0.0, 0.0) };
+            let east = axis.cross(up).normalize();
+            [east, up.cross(east), up]
+        };
         if let Some((o, p)) = crate::planet::scene_planet(scene) {
             let crate::compose::Primitive::Planet { atmosphere: air, .. } = p else { return None };
             let size = o.transform.size();
             let ground = crate::planet::radius(&p.params()) * size.x.min(size.y).min(size.z);
             haze_top = if scene.sky.clouds.enabled { scene.sky.clouds.base * crate::planet::planet_km(ground) } else { air.thickness.max(0.0) * ground * 0.25 };
-            let q = scene.camera.position - o.transform.position;
+            let q = cam - o.transform.position;
             if q.length() - ground > haze_top || q.length() <= 0.0 {
                 return None;
             }
-            let g = ANCHOR_GRID * m;
+            local = Some((ground_frame(q.normalize()), cam, q.length() - ground));
+            let g = LATTICE_GRID * m;
             let a = v3((q.x / g).round(), (q.y / g).round(), (q.z / g).round()) * g;
-            let a = if a.length() > 0.0 { a } else { q };
-            let up = a.normalize();
-            let axis = if up.z.abs() < 0.9 { v3(0.0, 0.0, 1.0) } else { v3(1.0, 0.0, 0.0) };
-            let east = axis.cross(up).normalize();
-            local = Some(([east, up.cross(east), up], o.transform.position + a, a.length() - ground));
+            basis = ground_frame(if a.length() > 0.0 { a.normalize() } else { q.normalize() });
+            cam_lat = v3(q.dot(basis[0]), q.dot(basis[1]), q.dot(basis[2]));
         }
+        // The fall in the lattice's axes (around a planet: down at the camera, plus the wind).
+        let fall_world = match &local {
+            Some((b, _, _)) => b[0] * fall_local.x + b[1] * fall_local.y + b[2] * fall_local.z,
+            None => fall_local,
+        };
+        let fall = v3(fall_world.dot(basis[0]), fall_world.dot(basis[1]), fall_world.dot(basis[2]));
+        let offset = fall * (w.speed * m * w.time);
+        let lat = Lattice {
+            basis,
+            cam,
+            part: split(cam_lat - offset, cell),
+            patch: split(cam_lat, (radius * SNOW_PATCH).max(1e-6)),
+            ring: split(cam_lat, radius * RIPPLE_CELL),
+        };
         let mist_c = w.mist_color.map(|v| v as f64);
         Some(WeatherFrame {
             kind: if falling { kind } else { Precipitation::None },
@@ -355,7 +415,7 @@ impl WeatherFrame {
             fall,
             // A rain drop moves this far while the shutter is open (1/50 s), but stays in its cell.
             streak: if kind == Precipitation::Rain { (w.speed * m * 0.02).min(cell * 0.6) } else { 0.0 },
-            offset: fall * (w.speed * m * w.time),
+            offset,
             reach: w.reach.max(0.0) * m,
             light: [0, 1, 2].map(|k| c[k] * light[k]),
             opacity: kind_opacity(kind),
@@ -374,16 +434,19 @@ impl WeatherFrame {
             lens_drops: if kind == Precipitation::Rain || kind == Precipitation::Hail { w.lens_drops.clamp(0.0, 1.0) * w.intensity.clamp(0.0, 1.0) } else { 0.0 },
             ripple_cell: radius * RIPPLE_CELL,
             time: w.time,
-            origin: V3::from_array(w.origin),
+            origin,
             local,
+            lat,
         })
     }
 }
 
-/// The particle of grid cell `c`, if any: its center (grid coordinates, before the fall
-/// offset).
+/// The particle of the grid cell `c` (counted from the camera's cell `Lattice::part`), if
+/// any: its center relative to that cell's corner.
 fn particle(f: &WeatherFrame, c: [i32; 3]) -> Option<V3> {
-    let h = |k: i32| crate::render::hash3(c[0].wrapping_add(k.wrapping_mul(7919)), c[1], c[2]) as f64;
+    let base = f.lat.part.0;
+    let a = [0, 1, 2].map(|k| base[k].wrapping_add(c[k]));
+    let h = |k: i32| crate::render::hash3(a[0].wrapping_add(k.wrapping_mul(7919)), a[1], a[2]) as f64;
     if h(0) >= f.share {
         return None;
     }
@@ -413,8 +476,9 @@ pub fn particles(f: &WeatherFrame, o: V3, d: V3, t_end: f64, pixel: f64) -> (f64
     if f.share <= 0.0 || t_max <= 0.0 {
         return (keep, add);
     }
-    // Grid coordinates: world minus the fallen way.
-    let g = o + f.origin - f.offset;
+    // Lattice position from the corner of the camera's cell (after the fallen way).
+    let g = f.lat.part.1 * f.cell + f.lat.rel(o);
+    let d = f.lat.dir(d);
     let inv = 1.0 / f.cell;
     let mut c = [(g.x * inv).floor() as i32, (g.y * inv).floor() as i32, (g.z * inv).floor() as i32];
     let step = [d.x.signum() as i32, d.y.signum() as i32, d.z.signum() as i32];
@@ -510,8 +574,8 @@ fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Snow cover on a surface at the world point `p` with the normal `n`: share 0..1 (faces
-/// pointing up, in patches).
+/// Snow cover on a surface at the scene point `p` with the normal `n` (in the frame of
+/// `WeatherFrame::to_local`): share 0..1 (faces pointing up, in patches).
 pub fn snow(f: &WeatherFrame, p: V3, n: V3) -> f64 {
     if f.snow_cover <= 0.0 {
         return 0.0;
@@ -523,9 +587,9 @@ pub fn snow(f: &WeatherFrame, p: V3, n: V3) -> f64 {
         return 0.0;
     }
     // Patches: thinner cover leaves bare spots where the noise is low.
-    let q = p + f.origin;
-    let s = 1.0 / (f.radius * 400.0).max(1e-6);
-    let patch = crate::render::value_noise([q.x * s, q.y * s, q.z * s]);
+    let (base, frac) = f.lat.patch;
+    let q = f.lat.rel(p) * (1.0 / (f.radius * SNOW_PATCH).max(1e-6)) + frac;
+    let patch = crate::render::value_noise_at(base, [q.x, q.y, q.z]);
     let cover = smoothstep(0.0, 0.25, f.snow_cover - 0.6 * (1.0 - patch));
     (tilt * cover).clamp(0.0, 1.0)
 }
@@ -535,20 +599,24 @@ pub fn wet(f: &WeatherFrame, n: V3) -> f64 {
     f.wetness * smoothstep(-0.3, 0.5, n.z)
 }
 
-/// Rain rings on a horizontal surface at the world point `p`: the slope (x, y) the rings
-/// bend the normal by, and a splash glint (0..1) where a drop just hit.
+/// Rain rings on a horizontal surface at the scene point `p`: the slope (x, y, in the
+/// lattice's axes: `Lattice::world`) the rings bend the normal by, and a splash glint (0..1)
+/// where a drop just hit.
 pub fn ripples(f: &WeatherFrame, p: V3) -> (f64, f64, f64) {
     if f.splashes <= 0.0 {
         return (0.0, 0.0, 0.0);
     }
-    let q = p + f.origin;
+    // In ring cells from the corner of the camera's cell; the hashes take the whole cell.
     let rc = f.ripple_cell;
+    let (base, frac) = f.lat.ring;
+    let q = f.lat.rel(p) + frac * rc;
     let (cx, cy) = ((q.x / rc).floor() as i32, (q.y / rc).floor() as i32);
     let (mut gx, mut gy, mut glint) = (0.0, 0.0, 0.0);
     const LIFE: f64 = 0.8;
     for dy in -1..=1 {
         for dx in -1..=1 {
-            let (ix, iy) = (cx + dx, cy + dy);
+            let (jx, jy) = (cx + dx, cy + dy);
+            let (ix, iy) = (base[0].wrapping_add(jx), base[1].wrapping_add(jy));
             let h = |k: i32| crate::render::hash3(ix.wrapping_add(k.wrapping_mul(7919)), iy, 0x0a1b) as f64;
             if h(0) >= f.splashes {
                 continue;
@@ -558,7 +626,7 @@ pub fn ripples(f: &WeatherFrame, p: V3) -> (f64, f64, f64) {
             let k = cycle.floor() as i32;
             let age = (cycle - cycle.floor()) * LIFE;
             let hk = |j: i32| crate::render::hash3(ix.wrapping_add(j.wrapping_mul(104_729)), iy, k) as f64;
-            let center = v3((ix as f64 + 0.2 + 0.6 * hk(1)) * rc, (iy as f64 + 0.2 + 0.6 * hk(2)) * rc, 0.0);
+            let center = v3((jx as f64 + 0.2 + 0.6 * hk(1)) * rc, (jy as f64 + 0.2 + 0.6 * hk(2)) * rc, 0.0);
             let (ex, ey) = (q.x - center.x, q.y - center.y);
             let r = (ex * ex + ey * ey).sqrt();
             let ring = age / LIFE * rc * 0.9;
@@ -609,7 +677,7 @@ mod tests {
         let mut brute = 1.0;
         let mut hits = Vec::new();
         let n = (f.reach / f.cell) as i32 + 2;
-        let g = o - f.offset;
+        let g = f.lat.part.1 * f.cell + f.lat.rel(o);
         let c0 = [(g.x / f.cell).floor() as i32, (g.y / f.cell).floor() as i32, (g.z / f.cell).floor() as i32];
         for x in -n..=n {
             for y in -n..=n {

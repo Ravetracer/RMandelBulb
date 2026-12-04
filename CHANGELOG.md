@@ -12,6 +12,8 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- Around a planet, rain, snow, the snow patches and the rain rings stay in place while the camera
+  flies; before, they jumped every 2 km in animations.
 - Camera › Planet: **Land here** puts the camera at a chosen height over the ground in the
   middle of the view, **Fly-down animation** adds keyframes for a steady flight from orbit down
   to it, and **Back to orbit** shows the whole planet again. The view shows the altitude.

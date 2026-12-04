@@ -143,8 +143,11 @@ struct U {
     // [5] haze light, w: splashes; [6] mist, base, falloff height, snow slope; [7] mist
     // light, w: ripple cell; [8] snow color, w: time; [9] origin (deep zoom); around a
     // planet the frame of the ground under the camera: [10] east, w: the camera's height over
-    // the mean ground, [11] north, w: on, [12] up, [13] the camera (the frame's anchor).
-    weather: array<vec4<f32>, 14>,
+    // the mean ground, [11] north, w: on, [12] up, [13] the camera (the frame's anchor). The
+    // lattice (weather::Lattice): [14..16] its axes, w: the snow patch fraction; [17] the
+    // camera, w: the ring fraction y; [18] particle cell (i32 bits), w: ring cell x; [19]
+    // particle fraction, w: ring cell y; [20] snow patch cell, w: ring fraction x.
+    weather: array<vec4<f32>, 21>,
     // Water spray light (render::SprayLight): [0] ambient, [1] direction toward the light, w
     // its index (-1 none), [2] light color.
     spray: array<vec4<f32>, 3>,
@@ -5028,22 +5031,49 @@ fn weather_dir(d: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(dot(d, u.weather[10].xyz), dot(d, u.weather[11].xyz), dot(d, u.weather[12].xyz));
 }
 
-fn weather_world(v: vec3<f32>) -> vec3<f32> {
-    if (!weather_local_on()) {
-        return v;
-    }
-    return u.weather[10].xyz * v.x + u.weather[11].xyz * v.y + u.weather[12].xyz * v.z;
+// The lattice of the particles, snow patches and rain rings (mirrors weather::Lattice).
+fn weather_lat_dir(d: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(dot(d, u.weather[14].xyz), dot(d, u.weather[15].xyz), dot(d, u.weather[16].xyz));
+}
+
+fn weather_lat_rel(p: vec3<f32>) -> vec3<f32> {
+    return weather_lat_dir(p - u.weather[17].xyz);
+}
+
+fn weather_lat_world(v: vec3<f32>) -> vec3<f32> {
+    return u.weather[14].xyz * v.x + u.weather[15].xyz * v.y + u.weather[16].xyz * v.z;
+}
+
+fn weather_cell(v: vec4<f32>) -> vec3<i32> {
+    return vec3<i32>(bitcast<i32>(v.x), bitcast<i32>(v.y), bitcast<i32>(v.z));
+}
+
+// Mirrors render::value_noise_at: value noise at the cell `base` plus `q`.
+fn value_noise_at(base: vec3<i32>, q: vec3<f32>) -> f32 {
+    let i = floor(q);
+    let f = q - i;
+    let u_ = f * f * (3.0 - 2.0 * f);
+    let x = base.x + i32(i.x);
+    let y = base.y + i32(i.y);
+    let z = base.z + i32(i.z);
+    let x00 = mix(hash3(x, y, z), hash3(x + 1, y, z), u_.x);
+    let x10 = mix(hash3(x, y + 1, z), hash3(x + 1, y + 1, z), u_.x);
+    let x01 = mix(hash3(x, y, z + 1), hash3(x + 1, y, z + 1), u_.x);
+    let x11 = mix(hash3(x, y + 1, z + 1), hash3(x + 1, y + 1, z + 1), u_.x);
+    return mix(mix(x00, x10, u_.y), mix(x01, x11, u_.y), u_.z);
 }
 const WEATHER_RIPPLE_TILT: f32 = 0.5;
 
-// Mirrors weather::particle: the particle of a grid cell (w = 1) or none (w = 0).
+// Mirrors weather::particle: the particle of a grid cell counted from the camera's (w = 1) or
+// none (w = 0).
 fn weather_particle(c: vec3<i32>) -> vec4<f32> {
-    if (hash3(c.x, c.y, c.z) >= u.weather[0].y) {
+    let a = weather_cell(u.weather[18]) + c;
+    if (hash3(a.x, a.y, a.z) >= u.weather[0].y) {
         return vec4<f32>(0.0);
     }
-    let h1 = hash3(c.x + 7919, c.y, c.z);
-    let h2 = hash3(c.x + 2 * 7919, c.y, c.z);
-    let h3 = hash3(c.x + 3 * 7919, c.y, c.z);
+    let h1 = hash3(a.x + 7919, a.y, a.z);
+    let h2 = hash3(a.x + 2 * 7919, a.y, a.z);
+    let h3 = hash3(a.x + 3 * 7919, a.y, a.z);
     return vec4<f32>((vec3<f32>(c) + vec3<f32>(0.2) + 0.6 * vec3<f32>(h1, h2, h3)) * u.weather[0].w, 1.0);
 }
 
@@ -5073,8 +5103,9 @@ fn weather_ray_segment(o: vec3<f32>, d: vec3<f32>, t_end: f32, a: vec3<f32>, b: 
     return vec2<f32>(length(o + d * s - (a + e * uu)), s);
 }
 
-// Mirrors weather::particles: rgb = light added, w = what passes.
-fn weather_particles(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> vec4<f32> {
+// Mirrors weather::particles: rgb = light added, w = what passes (`o`, `dw` in scene
+// coordinates).
+fn weather_particles(o: vec3<f32>, dw: vec3<f32>, t_end: f32) -> vec4<f32> {
     var keep = 1.0;
     var add = vec3<f32>(0.0);
     let t_max = min(t_end, u.weather[2].w);
@@ -5084,7 +5115,8 @@ fn weather_particles(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> vec4<f32> {
     let cell = u.weather[0].w;
     let radius = u.weather[0].z;
     let rain = u.weather[0].x < 1.5;
-    let g = o + u.weather[9].xyz - u.weather[2].xyz;
+    let g = u.weather[19].xyz * cell + weather_lat_rel(o);
+    let d = weather_lat_dir(dw);
     var c = vec3<i32>(floor(g / cell));
     let stp = vec3<i32>(sign(d));
     var tn = vec3<f32>(1.0e30);
@@ -5210,9 +5242,9 @@ fn weather_snow(p: vec3<f32>, n: vec3<f32>) -> f32 {
     if (tilt <= 0.0) {
         return 0.0;
     }
-    let q = p + u.weather[9].xyz;
     let s = 1.0 / max(u.weather[0].z * 400.0, 1.0e-6);
-    let patch_n = value_noise(q * s);
+    let q = weather_lat_rel(p) * s + vec3<f32>(u.weather[14].w, u.weather[15].w, u.weather[16].w);
+    let patch_n = value_noise_at(weather_cell(u.weather[20]), q);
     let c = smoothstep(0.0, 0.25, cover - 0.6 * (1.0 - patch_n));
     return clamp(tilt * c, 0.0, 1.0);
 }
@@ -5223,8 +5255,11 @@ fn weather_ripples(p: vec3<f32>) -> vec3<f32> {
     if (amount <= 0.0) {
         return vec3<f32>(0.0);
     }
-    let q = p + u.weather[9].xyz;
+    // In ring cells from the corner of the camera's cell (mirrors weather::ripples).
     let rc = u.weather[7].w;
+    let q = weather_lat_rel(p) + vec3<f32>(u.weather[20].w, u.weather[17].w, 0.0) * rc;
+    let bx = bitcast<i32>(u.weather[18].w);
+    let by = bitcast<i32>(u.weather[19].w);
     let cx = i32(floor(q.x / rc));
     let cy = i32(floor(q.y / rc));
     var gx = 0.0;
@@ -5233,15 +5268,17 @@ fn weather_ripples(p: vec3<f32>) -> vec3<f32> {
     let life = 0.8;
     for (var dy = -1; dy <= 1; dy++) {
         for (var dx = -1; dx <= 1; dx++) {
-            let ix = cx + dx;
-            let iy = cy + dy;
+            let jx = cx + dx;
+            let jy = cy + dy;
+            let ix = bx + jx;
+            let iy = by + jy;
             if (hash3(ix, iy, 0x0a1b) >= amount) {
                 continue;
             }
             let cycle = u.weather[8].w / life + hash3(ix + 7919, iy, 0x0a1b);
             let kk = i32(floor(cycle));
             let age = (cycle - floor(cycle)) * life;
-            let center = vec2<f32>((f32(ix) + 0.2 + 0.6 * hash3(ix + 104729, iy, kk)) * rc, (f32(iy) + 0.2 + 0.6 * hash3(ix + 2 * 104729, iy, kk)) * rc);
+            let center = vec2<f32>((f32(jx) + 0.2 + 0.6 * hash3(ix + 104729, iy, kk)) * rc, (f32(jy) + 0.2 + 0.6 * hash3(ix + 2 * 104729, iy, kk)) * rc);
             let e = q.xy - center;
             let r = length(e);
             let ring = age / life * rc * 0.9;
@@ -6958,18 +6995,17 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
         // Weather: wet and snow-covered surfaces, rain rings on the water (mirrors
         // Shader::weather_surface).
         if (WEATHER) {
-            let wpos = weather_local(pos);
             let wn = weather_dir(n);
             if (mirror >= 0.0) {
-                let rp = weather_ripples(wpos);
-                n_bump = normalize(n_bump - weather_world(vec3<f32>(rp.x, rp.y, 0.0)) * WEATHER_RIPPLE_TILT);
+                let rp = weather_ripples(pos);
+                n_bump = normalize(n_bump - weather_lat_world(vec3<f32>(rp.x, rp.y, 0.0)) * WEATHER_RIPPLE_TILT);
             } else {
                 let wet = u.weather[4].z * smoothstep(-0.3, 0.5, wn.z);
                 var glint = 0.0;
                 if (wet > 0.3) {
-                    glint = weather_ripples(wpos).z * wet;
+                    glint = weather_ripples(pos).z * wet;
                 }
-                let snow = weather_snow(wpos, wn);
+                let snow = weather_snow(pos, wn);
                 cols.base = cols.base * (1.0 - 0.45 * wet) * (1.0 - snow) + u.weather[8].xyz * snow;
                 cols.spec *= (1.0 + 1.5 * wet) * (1.0 - 0.8 * snow);
                 let dull = 4.0 / max(u.sky.w, 1.0);
@@ -7378,7 +7414,7 @@ fn trace(o: vec3<f32>, d: vec3<f32>, t0: f32, max_t: f32, t_base: f32, sx: f32, 
             } else if (part == 1) {
                 wm = weather_mist(ws, wd, wend);
             } else {
-                wm = weather_particles(ws, wd, wend);
+                wm = weather_particles(o + d * t_base, d, wend);
             }
             c = c * wm.w + wm.xyz;
             tr.emission *= wm.w;

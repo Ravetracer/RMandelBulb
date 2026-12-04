@@ -942,6 +942,22 @@ pub fn value_noise(p: [f64; 3]) -> f64 {
     lerp(lerp(x00, x10, u[1]), lerp(x01, x11, u[1]), u[2])
 }
 
+/// [`value_noise`] at the point `base` + `q` (an integer cell and a position from its corner),
+/// exact however large `base` is (march.wgsl `value_noise_at`).
+pub fn value_noise_at(base: [i32; 3], q: [f64; 3]) -> f64 {
+    let i = q.map(|v| v.floor());
+    let f = [0, 1, 2].map(|k| q[k] - i[k]);
+    let u = f.map(|t| t * t * (3.0 - 2.0 * t));
+    let (x, y, z) = (base[0].wrapping_add(i[0] as i32), base[1].wrapping_add(i[1] as i32), base[2].wrapping_add(i[2] as i32));
+    let h = |dx: i32, dy: i32, dz: i32| hash3(x.wrapping_add(dx), y.wrapping_add(dy), z.wrapping_add(dz)) as f64;
+    let lerp = |a: f64, b: f64, t: f64| a + (b - a) * t;
+    let x00 = lerp(h(0, 0, 0), h(1, 0, 0), u[0]);
+    let x10 = lerp(h(0, 1, 0), h(1, 1, 0), u[0]);
+    let x01 = lerp(h(0, 0, 1), h(1, 0, 1), u[0]);
+    let x11 = lerp(h(0, 1, 1), h(1, 1, 1), u[0]);
+    lerp(lerp(x00, x10, u[1]), lerp(x01, x11, u[1]), u[2])
+}
+
 /// Factor of the specular color at world point `p` seen at `cos_i` (Material::film): the
 /// thin film's interference color, its thickness varied by two octaves of value noise over
 /// patches of `film_size` that flow with `film_phase`. Mirrored in march.wgsl (`film_tint`).
