@@ -12,6 +12,8 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-04
+
 - Flocks and swarms: birds, bats, insects and fish fly by the flocking rules, keep clear of
   all surfaces and stay above the water (fish below it). They roam a box, fly to a target or
   follow a path, bank in turns, flap and glide. The flight is the same on every computer, so
