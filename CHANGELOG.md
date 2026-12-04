@@ -12,6 +12,8 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-04
+
 - Precision *Auto* switches to deep zoom only when the main fractal is in front of the camera:
   close to a planet's ground or another composed object the shader no longer recompiles,
   since double precision only refines the main fractal.
