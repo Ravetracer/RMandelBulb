@@ -76,7 +76,7 @@ example before and after. Real-time features (live input, VR preview) are out of
 - [x] Color variation with depth (VarColZpos), interior colors (cut faces, camera inside)
 - [x] Color maps on the surface (orbit trap × iterations, normals, 3D waves, 3D projection;
       4 of the 7 maps the samples use are not in this MB3D copy)
-- [ ] Unverified (no reference render): "KentPress - Parameter 3 tweak fogits" renders almost
+- [x] Dropped 2026-12-04 (no reference renders; not worth a Windows build of MB3D): "KentPress - Parameter 3 tweak fogits" renders almost
       white (dynamic fog on iteration 31; 45-58 counted steps × 0.045 per step by MB3D's own
       factors, so its fog saturates there too unless MB3D counts fewer steps),
       "Waste-and-tragedy - Mandalex" overexposed (strong point light; MB3D's screen-space AO
