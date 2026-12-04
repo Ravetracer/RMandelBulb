@@ -49,6 +49,7 @@ pub fn march_shader_baked(prog: &Program, baked: &[Option<f64>]) -> String {
     let _ = writeln!(s, "const MODELS: bool = {};", prog.objects.iter().any(|o| matches!(o.shape, rmb_core::fractal::ObjectShape::Model(_))));
     let _ = writeln!(s, "const PLANTS: bool = {};", prog.objects.iter().any(|o| o.plants.is_some()));
     let _ = writeln!(s, "const FAR_PLANTS: bool = {};", prog.far_plants);
+    let _ = writeln!(s, "const MESH_PLANTS: bool = {};", prog.mesh_plants);
     let _ = writeln!(s, "const COVER: bool = {};", !prog.covers.is_empty());
     let _ = writeln!(s, "const FLOCKS: bool = {};", prog.flocks.is_some());
     let _ = writeln!(s, "const CLOUDS: bool = {};", prog.clouds);

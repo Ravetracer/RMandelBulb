@@ -123,7 +123,7 @@ fn flock(ui: &mut Ui, f: &mut Flock, k: usize) -> Option<ToView> {
         // The new kind's flight and looks, sized like the old flock.
         let p = Flock::preset(kind);
         let scale = f.size / Flock::preset(f.kind).size;
-        *f = Flock { kind, size: p.size * scale, name: p.name.clone(), center: f.center, extent: f.extent, follow: f.follow, target: f.target, pull: f.pull, path: f.path.clone(), path_speed: f.path_speed, seed: f.seed, time: f.time, enabled: f.enabled, ..p };
+        *f = Flock { kind, size: p.size * scale, name: p.name.clone(), center: f.center, extent: f.extent, follow: f.follow, target: f.target, pull: f.pull, path: f.path.clone(), path_speed: f.path_speed, seed: f.seed, time: f.time, enabled: f.enabled, model: String::new(), ..p };
     }
     widgets::grid(ui, &format!("flock-{k}"), |ui| {
         widgets::slider_u32(ui, "Count", "Number of boids (more cost more time per frame and to simulate)", &mut f.count, 1..=MAX_BOIDS, d.count);
@@ -201,12 +201,33 @@ fn flock(ui: &mut Ui, f: &mut Flock, k: usize) -> Option<ToView> {
         widgets::grid(ui, &format!("flock-look-{k}"), |ui| {
             let beat = if f.kind == FlockKind::Fish { "Tail beats per second" } else { "Wing beats per second" };
             widgets::slider_log(ui, "Beat", beat, &mut f.beat, 0.1..=300.0, d.beat);
-            if f.kind != FlockKind::Fish {
-                widgets::slider(ui, "Flap", "How far the wings move (0: held still)", &mut f.flap, 0.0..=1.0, d.flap);
+            let names = rmb_core::flock::model_names(f.kind);
+            widgets::label(ui, "Model", "Draw an animal of the built-in model library (textured, its wings or tail moving with the beats) instead of the simple shape");
+            ui.horizontal(|ui| {
+                if !f.model.is_empty()
+                    && let Some(tex) = crate::model_library::thumbnail(ui.ctx(), &f.model)
+                {
+                    ui.add(egui::Image::new(&tex).fit_to_exact_size(egui::vec2(32.0, 32.0)));
+                }
+                egui::ComboBox::from_id_salt(("flock-model", k)).selected_text(if f.model.is_empty() { "Simple shape" } else { f.model.as_str() }).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut f.model, String::new(), "Simple shape").on_hover_text("Round bodies with flat wings or fins in the colors below");
+                    for n in names {
+                        let tip = crate::model_library::credit_line(n).unwrap_or_default();
+                        ui.selectable_value(&mut f.model, n.to_string(), n).on_hover_text(tip);
+                    }
+                });
+            });
+            ui.end_row();
+            let model = !f.model.is_empty();
+            let flap_tip = if model { "0: the model holds its first pose; above 0 it moves with the beats" } else { "How far the wings move (0: held still)" };
+            if f.kind != FlockKind::Fish || model {
+                widgets::slider(ui, "Flap", flap_tip, &mut f.flap, 0.0..=1.0, d.flap);
             }
-            widgets::color(ui, "Body", "Color of the bodies", &mut f.body_color);
-            widgets::color(ui, if f.kind == FlockKind::Fish { "Fins" } else { "Wings" }, "Color of the wings or fins", &mut f.wing_color);
-            widgets::slider(ui, "Shade", "How much darker single boids may be", &mut f.shade, 0.0..=1.0, d.shade);
+            if !model {
+                widgets::color(ui, "Body", "Color of the bodies", &mut f.body_color);
+                widgets::color(ui, if f.kind == FlockKind::Fish { "Fins" } else { "Wings" }, "Color of the wings or fins", &mut f.wing_color);
+                widgets::slider(ui, "Shade", "How much darker single boids may be", &mut f.shade, 0.0..=1.0, d.shade);
+            }
         });
         ui.label(RichText::new("Highlights, gloss and texture layers come from the main fractal's material.").size(theme::fs(11.0)).color(theme::TEXT_MUTED));
     });

@@ -166,6 +166,8 @@ pub struct Program {
     /// The scene has seabed or landscape plants and far plants are on: every sample draws one
     /// random number for their see-through (`plants::set_sample_u`, GPU `FAR_PLANTS`).
     pub far_plants: bool,
+    /// Some plant species or flock draws a library model (GPU switch `MESH_PLANTS`).
+    pub mesh_plants: bool,
     /// Occlusion and shadow rays take every plant's far volume (`March::plant_simple_shading`,
     /// `Evaluator::simple_plants`; GPU uniform `cover[3].x`).
     pub plant_simple_shading: bool,
@@ -453,6 +455,7 @@ impl Program {
             plant_lod: None,
             plant_far: None,
             far_plants: false,
+            mesh_plants: false,
             plant_simple_shading: false,
         }
     }
@@ -580,6 +583,8 @@ impl Program {
         let plants = p.objects.iter().any(|o| o.plants.is_some());
         p.plant_simple_shading = scene.march.plant_simple_shading && plants;
         p.far_plants = (scene.march.plant_far > 0.0 || p.plant_simple_shading) && plants;
+        p.mesh_plants = p.objects.iter().filter_map(|o| o.plants.as_ref()).flat_map(|f| f.species.iter()).chain(p.covers.iter().flat_map(|c| c.field.species.iter())).any(|s| !s.template.tris.is_empty())
+            || p.flocks.as_ref().is_some_and(|f| f.looks.iter().any(|l| l.model.is_some()));
         p.clouds = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.clouds.enabled;
         p.lightning = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.storm.enabled;
         p.weather = scene.background.mode == crate::scene::BackgroundMode::Sky && scene.sky.weather.active();
@@ -675,6 +680,7 @@ impl Program {
         s.push_str(if self.weather { "|weather" } else { "" });
         s.push_str(if self.aurora { "|aurora" } else { "" });
         s.push_str(if self.windows { "|windows" } else { "" });
+        s.push_str(if self.mesh_plants { "|meshplants" } else { "" });
         s.push_str(if self.glass_shadows { "|gsh" } else { "" });
         s.push_str(if self.translucent { "|tl" } else { "" });
         s.push_str(if self.light_maps { "|lmaps" } else { "" });

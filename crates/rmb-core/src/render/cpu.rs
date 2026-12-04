@@ -1848,6 +1848,11 @@ impl<'a> Shader<'a> {
             let (flock, part, shade) = crate::flock::decode_color(v);
             return (f.color(flock, part, shade), self.gradient(mat, 0.0, dist).1, 0.0, 0.0);
         }
+        // Model plants: their texture's colors, a dull highlight (leaf cards are flat).
+        if v >= crate::plants::MESH_COLOR && (!self.prog.covers.is_empty() || self.prog.flocks.is_some() || self.prog.objects.iter().any(|o| o.plants.is_some())) {
+            let spec = self.gradient(mat, 0.0, dist).1.map(|c| c * crate::plants::MESH_SHINE);
+            return (crate::plants::mesh_color((v - crate::plants::MESH_COLOR) as u32), spec, 0.0, 0.0);
+        }
         // Plants: their own colors, the highlight of the material's first color.
         if v >= crate::plants::PLANT_COLOR && (!self.prog.covers.is_empty() || self.prog.objects.iter().any(|o| o.plants.is_some())) {
             let (obj, species, leaf, height) = crate::plants::decode_color(v);

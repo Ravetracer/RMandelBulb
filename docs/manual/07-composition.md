@@ -524,6 +524,33 @@ And for the whole section:
     Mesh exports include the plants. For a lush look, combine a dense low kind (algae tuft,
     spacing about half its height) with a few tall ones (sea fan, kelp) at a larger spacing.
 
+### Plants from the model library
+
+Next to the L-system presets, **Add model** offers the built-in model library: about 90
+low-poly plants, bushes, flowers, grass tufts, ferns, palms, pines and rocks with their
+textures, shown as thumbnails by category (hover one for its name). A model works everywhere
+an L-system plant does: on the seabed, on a landscape and on any surface, with the same
+placement settings (Density, Clumping, Spacing, Height, Size variation, Sway, and on land
+the zones, heights and slope). Its colors come from its texture, so the color and L-system
+settings are hidden; **Model** shows the model and picks another one.
+
+![Grass, bushes, palms and a rock from the model library on a ground plane](images/model-plants.jpg)
+
+Leaves of low-poly plants are drawn on flat cards with transparent parts. For every such
+texture RMandelbulb3D keeps how far each point is from the nearest opaque part, so rays pass
+through the empty parts of the cards in a few large steps instead of stopping at every card.
+Far plants take the simple, see-through form like L-system plants (**Ray marching › Full
+plants down to**), with the model's colors.
+
+!!! tip
+    A model with a few hundred triangles is usually faster than an L-system tree of similar
+    size, which needs thousands of segments for a full crown. Use models for forests and
+    meadows, and L-systems where you want to shape the plant yourself.
+
+The models come from OpenGameArt.org and are public domain (CC0), except "Fern", "Fern 2"
+and "Free Palm" by Yughues (CC-BY, <https://yughues.artstation.com>) and "Palm Tree V2" by
+Nobiax / Yughues (<https://nobiax.deviantart.com>); **Help › About** lists them too.
+
 ## Fractal objects
 
 A fractal object has the same hybrid chain, formula parameters, **Iteration** settings and

@@ -159,6 +159,9 @@ pub struct Flock {
     pub shade: f64,
     /// Seconds since the flock started (animations advance it by 1 per second).
     pub time: f64,
+    /// An animal of the built-in model library ([`crate::assets`], by name) drawn instead of
+    /// the simple shape; its poses follow the wing or tail beats. Empty: the simple shape.
+    pub model: String,
 }
 
 impl Default for Flock {
@@ -200,6 +203,7 @@ impl Flock {
             wing_color: [0.09, 0.09, 0.1],
             shade: 0.3,
             time: 8.0,
+            model: String::new(),
         };
         match kind {
             FlockKind::Birds => base,
@@ -256,7 +260,7 @@ impl Flock {
     /// The settings the motion depends on (looks left out).
     fn motion(&self) -> Flock {
         let d = Flock::preset(self.kind);
-        Flock { name: String::new(), time: 0.0, size_variation: 0.0, beat: 0.0, flap: 0.0, body_color: d.body_color, wing_color: d.wing_color, shade: 0.0, ..self.clone() }
+        Flock { name: String::new(), time: 0.0, size_variation: 0.0, beat: 0.0, flap: 0.0, body_color: d.body_color, wing_color: d.wing_color, shade: 0.0, model: String::new(), ..self.clone() }
     }
 }
 
@@ -654,6 +658,7 @@ pub struct Pose {
 
 /// The poses of `flock` at its time from the state of its step.
 fn poses(flock: &Flock, s: &State, frac: f64) -> Vec<Pose> {
+    let model = flock_model(&flock.model);
     let t = flock.time.clamp(0.0, MAX_TIME);
     let len = flock.size.abs().max(1e-9);
     let speed = (flock.speed.abs() * len).max(1e-9);
@@ -690,6 +695,12 @@ fn poses(flock: &Flock, s: &State, frac: f64) -> Vec<Pose> {
                 FlockKind::Bats => 0.1 + 1.05 * amp * beat,
                 FlockKind::Insects => 0.3 + 0.9 * amp * beat,
                 FlockKind::Fish => (tau * (flock.beat * t + ph)).rem_euclid(tau),
+            };
+            // Models: the pose of the beat (an index; poses are evenly spaced over one beat).
+            let angle = match &model {
+                Some(m) if amp > 0.0 => ((tau * (flock.beat * t + ph)).rem_euclid(tau) / tau * m.poses.len() as f64).floor().min(m.poses.len() as f64 - 1.0),
+                Some(_) => 0.0,
+                None => angle,
             };
             let size = len * (1.0 - flock.size_variation.clamp(0.0, 0.9) * rnd(flock.seed, i, 51));
             Pose { pos: pos.to_f32(), size: size as f32, x: x.to_f32(), angle: angle.clamp(-1.4, 7.0) as f32, z: z.to_f32(), shade: (rnd(flock.seed, i, 52) * 0.98) as f32 }
@@ -1091,15 +1102,94 @@ pub fn boid_shape(kind: FlockKind, q: V3, a: f64) -> (f64, u32) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Models
+
+/// An animal of the model library ready to draw: one template per pose (heading +x, up +z,
+/// body length 1 along x, centered on its bounds), and the farthest reach from the center over
+/// all poses (body lengths).
+#[derive(Debug)]
+pub struct FlockModel {
+    pub name: String,
+    pub poses: Vec<crate::plants::PlantTemplate>,
+    pub reach: f64,
+}
+
+/// Where the animals of the library look (their files differ): the model axis that points
+/// ahead (0 x, 1 y) and its sign.
+fn model_heading(name: &str) -> (usize, f32) {
+    match name {
+        "Piranha" => (0, 1.0),
+        "Shrike" | "Pike" | "Rudd" | "Urho" => (1, -1.0),
+        _ => (1, 1.0),
+    }
+}
+
+/// The animal `name` of the library (cached; None for an empty name or no such animal).
+pub fn flock_model(name: &str) -> Option<Arc<FlockModel>> {
+    if name.is_empty() {
+        return None;
+    }
+    static CACHE: OnceLock<Mutex<HashMap<String, Option<Arc<FlockModel>>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(m) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(name) {
+        return m.clone();
+    }
+    let m = (|| {
+        let a = crate::assets::asset(name)?;
+        let [lo, hi] = a.bounds();
+        let (axis, sign) = model_heading(name);
+        let side = 1 - axis;
+        let c: [f32; 3] = std::array::from_fn(|k| (lo[k] + hi[k]) * 0.5);
+        let len = (hi[axis] - lo[axis]).max(1e-6);
+        // Model (ahead, side, up) → boid (x ahead, y left, z up): a right-handed turn.
+        let map = move |v: [f32; 3]| -> [f32; 3] {
+            let d: [f32; 3] = std::array::from_fn(|k| (v[k] - c[k]) / len);
+            let x = d[axis] * sign;
+            let y = if axis == 0 { d[side] * sign } else { -d[side] * sign };
+            [x, y, d[2]]
+        };
+        let poses: Vec<_> = (0..a.poses.len()).filter_map(|i| crate::plants::PlantTemplate::from_mesh(a.clone(), i, &map, false)).collect();
+        if poses.is_empty() {
+            return None;
+        }
+        let reach = poses.iter().map(|t| t.extent).fold(0.0, f64::max);
+        Some(Arc::new(FlockModel { name: name.to_string(), poses, reach }))
+    })();
+    cache.lock().unwrap_or_else(|e| e.into_inner()).insert(name.to_string(), m.clone());
+    m
+}
+
+/// Names of the library's animals that suit `kind` (birds, bats, insects or fish).
+pub fn model_names(kind: FlockKind) -> Vec<&'static str> {
+    use crate::assets::Category;
+    let cat = match kind {
+        FlockKind::Birds => Category::Bird,
+        FlockKind::Bats => Category::Bat,
+        FlockKind::Insects => Category::Insect,
+        FlockKind::Fish => Category::Fish,
+    };
+    crate::assets::library().entries.iter().filter(|e| e.category == cat).map(|e| e.name.as_str()).collect()
+}
+
+// ---------------------------------------------------------------------------------------------
 // Field
 
 /// The look of a drawn flock.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct FlockLook {
     pub kind: FlockKind,
     pub body: [f32; 3],
     pub wing: [f32; 3],
     pub shade: f32,
+    /// The animal model drawn instead of the simple shape.
+    pub model: Option<Arc<FlockModel>>,
+}
+
+impl FlockLook {
+    /// Farthest reach of a boid from its center (body lengths).
+    pub fn reach(&self) -> f64 {
+        self.model.as_ref().map_or(self.kind.reach(), |m| m.reach)
+    }
 }
 
 /// The boids of one flock sorted into a grid (as `plant_cover::SpeciesGrid`): the boids of
@@ -1119,11 +1209,11 @@ pub struct FlockGrid {
 const MAX_GRID: usize = 1 << 20;
 
 impl FlockGrid {
-    fn new(boids: &[Pose], kind: FlockKind) -> Option<FlockGrid> {
+    fn new(boids: &[Pose], reach: f64) -> Option<FlockGrid> {
         if boids.is_empty() {
             return None;
         }
-        let r_max = boids.iter().map(|b| b.size as f64).fold(0.0, f64::max) * kind.reach();
+        let r_max = boids.iter().map(|b| b.size as f64).fold(0.0, f64::max) * reach;
         let (mut lo, mut hi) = (V3::from([f64::MAX; 3]), V3::from([f64::MIN; 3]));
         for b in boids {
             let p = V3::from(b.pos.map(|v| v as f64));
@@ -1168,11 +1258,16 @@ pub struct FlockHit {
     pub flock: usize,
     pub part: u32,
     pub shade: f64,
+    /// Models: the color code of the surface (`plants::mesh_code`).
+    pub mesh: Option<u32>,
 }
 
 impl FlockHit {
     /// The color value of the hit (see [`FLOCK_COLOR`]).
     pub fn color_value(&self) -> f64 {
+        if let Some(m) = self.mesh {
+            return crate::plants::MESH_COLOR + m as f64;
+        }
         FLOCK_COLOR + 2.0 * self.flock as f64 + self.part as f64 + self.shade.clamp(0.0, 0.98)
     }
 }
@@ -1201,15 +1296,16 @@ impl FlockField {
         let mut grids = Vec::new();
         for (k, f) in drawn(scene) {
             let poses = flock_poses(scene, k, wait);
-            looks.push(FlockLook { kind: f.kind, body: f.body_color, wing: f.wing_color, shade: f.shade.clamp(0.0, 1.0) as f32 });
-            grids.push(poses.and_then(|p| FlockGrid::new(&p, f.kind)));
+            let look = FlockLook { kind: f.kind, body: f.body_color, wing: f.wing_color, shade: f.shade.clamp(0.0, 1.0) as f32, model: flock_model(&f.model) };
+            grids.push(poses.and_then(|p| FlockGrid::new(&p, look.reach())));
+            looks.push(look);
         }
         if !grids.iter().any(Option::is_some) {
             return None;
         }
         let mut h = std::collections::hash_map::DefaultHasher::new();
         for (l, g) in looks.iter().zip(&grids) {
-            (l.kind.index(), l.body.map(f32::to_bits), l.wing.map(f32::to_bits), l.shade.to_bits()).hash(&mut h);
+            (l.kind.index(), l.body.map(f32::to_bits), l.wing.map(f32::to_bits), l.shade.to_bits(), l.model.as_ref().map(|m| m.name.clone())).hash(&mut h);
             for b in g.iter().flat_map(|g| &g.boids) {
                 (b.pos.map(f32::to_bits), b.size.to_bits(), b.x.map(f32::to_bits), b.angle.to_bits(), b.z.map(f32::to_bits), b.shade.to_bits()).hash(&mut h);
             }
@@ -1228,10 +1324,12 @@ impl FlockField {
     /// Nearest boid to the world point `p` within `limit` (mirrors march.wgsl `flock_de`).
     pub fn nearest(&self, p: V3, limit: f64) -> Option<FlockHit> {
         let pa = [p.x, p.y, p.z];
-        let mut best = FlockHit { d: limit, flock: 0, part: 0, shade: 0.0 };
+        let mut best = FlockHit { d: limit, flock: 0, part: 0, shade: 0.0, mesh: None };
         for (fi, g) in self.grids.iter().enumerate() {
             let Some(g) = g else { continue };
             let kind = self.looks[fi].kind;
+            let model = self.looks[fi].model.as_deref();
+            let reach = self.looks[fi].reach();
             let o = [g.origin.x, g.origin.y, g.origin.z];
             let c = g.cell;
             let mut out2 = 0.0;
@@ -1245,7 +1343,7 @@ impl FlockField {
                 continue;
             }
             if out > 2.0 * c {
-                best = FlockHit { d: out, flock: 0, part: 0, shade: 0.0 };
+                best = FlockHit { d: out, flock: 0, part: 0, shade: 0.0, mesh: None };
                 continue;
             }
             let ci = [0, 1, 2].map(|k| (((pa[k] - o[k]) / c).floor() as i64).clamp(0, g.n[k] as i64 - 1));
@@ -1264,7 +1362,7 @@ impl FlockField {
             }
             let far = (edge - g.r_max).max(out);
             if far < best.d {
-                best = FlockHit { d: far, flock: 0, part: 0, shade: 0.0 };
+                best = FlockHit { d: far, flock: 0, part: 0, shade: 0.0, mesh: None };
             }
             for z in lo[2]..=hi[2] {
                 for y in lo[1]..=hi[1] {
@@ -1283,17 +1381,28 @@ impl FlockField {
                         for b in &g.boids[g.starts[idx] as usize..g.starts[idx + 1] as usize] {
                             let size = b.size as f64;
                             let d = p - V3::from(b.pos.map(|v| v as f64));
-                            if d.length() - size * kind.reach() >= best.d {
+                            if d.length() - size * reach >= best.d {
                                 continue;
                             }
                             let bx = V3::from(b.x.map(|v| v as f64));
                             let bz = V3::from(b.z.map(|v| v as f64));
                             let by = bz.cross(bx);
                             let q = v3(d.dot(bx), d.dot(by), d.dot(bz)) * (1.0 / size);
+                            if let Some(m) = model {
+                                // The model in the pose of the beat (march.wgsl flock_de).
+                                let t = &m.poses[(b.angle as usize).min(m.poses.len() - 1)];
+                                if let Some((dd, seg)) = t.distance(q, best.d / size, 0.0) {
+                                    let dd = dd * size;
+                                    if dd < best.d {
+                                        best = FlockHit { d: dd, flock: fi, part: 0, shade: b.shade as f64, mesh: t.seg_look(seg, q).1 };
+                                    }
+                                }
+                                continue;
+                            }
                             let (dd, part) = boid_shape(kind, q, b.angle as f64);
                             let dd = dd * size;
                             if dd < best.d {
-                                best = FlockHit { d: dd, flock: fi, part, shade: b.shade as f64 };
+                                best = FlockHit { d: dd, flock: fi, part, shade: b.shade as f64, mesh: None };
                             }
                         }
                     }

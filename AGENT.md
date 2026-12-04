@@ -40,9 +40,9 @@ Open work and wished features: `TODO.md`.
 
 | Path | Content |
 |------|---------|
-| `crates/rmb-core` | `mesh_export.rs` (mesh export: grid, surface nets, PLY/OBJ/STL), `compose.rs` (scene composition: objects, primitives, boolean ops, transforms; mirrored in march.wgsl), `mesh.rs` (3D model import and distance grid bake), `texture.rs` (texture layers), `palette.rs` (palette generator and edits), `flare.rs` (lens flares: model, presets, screen-space layer added before post processing), `flock.rs` (flocks and swarms: boid simulation, poses, shapes), `night.rs` (moon, Milky Way, aurora, window lights), `animation.rs` (keyframes, camera path, timing, cameraman smoothing, flight → keyframes), `video.rs` (PNG sequences, movies through ffmpeg; `video/spherical.rs` VR metadata), `scene.rs` (model), `formula/` (language `lang.rs`, `cpu.rs` closure compiler, `jit.rs` Cranelift JIT of it, `wgsl.rs` emitter, `lib/*.mbf` built-ins, `m3f/` MB3D machine-code translator, `lib/mb3d.mbf` its generated output), `fractal.rs` (hybrid `Program`, CPU evaluator), `render/` (`cpu.rs` reference renderer, `mod.rs` frame setup and post processing), `io/` (`.rmb` JSON, `m3p.rs` MB3D import, PNG with scene) |
+| `crates/rmb-core` | `mesh_export.rs` (mesh export: grid, surface nets, PLY/OBJ/STL), `compose.rs` (scene composition: objects, primitives, boolean ops, transforms; mirrored in march.wgsl), `mesh.rs` (3D model import and distance grid bake), `texture.rs` (texture layers), `palette.rs` (palette generator and edits), `flare.rs` (lens flares: model, presets, screen-space layer added before post processing), `flock.rs` (flocks and swarms: boid simulation, poses, shapes), `night.rs` (moon, Milky Way, aurora, window lights), `assets.rs` (built-in model library), `animation.rs` (keyframes, camera path, timing, cameraman smoothing, flight → keyframes), `video.rs` (PNG sequences, movies through ffmpeg; `video/spherical.rs` VR metadata), `scene.rs` (model), `formula/` (language `lang.rs`, `cpu.rs` closure compiler, `jit.rs` Cranelift JIT of it, `wgsl.rs` emitter, `lib/*.mbf` built-ins, `m3f/` MB3D machine-code translator, `lib/mb3d.mbf` its generated output), `fractal.rs` (hybrid `Program`, CPU evaluator), `render/` (`cpu.rs` reference renderer, `mod.rs` frame setup and post processing), `io/` (`.rmb` JSON, `m3p.rs` MB3D import, PNG with scene) |
 | `crates/rmb-gpu` | `march.wgsl` (kernel, mirrors `render/cpu.rs`), `codegen.rs` (hybrid `iterate` function), `display.wgsl` (post), `renderer.rs` (progressive bands, async shader compile) |
-| `crates/rmb-app` | egui app: `flocks_editor.rs` (Effects › Flocks and swarms), `night_editor.rs` (sky › Night sky, Effects › Window lights), `app.rs`, `viewport.rs` (preview and navigation), `formulas_panel.rs` (scene list, object editors), `inspector.rs`, `layers.rs` (texture layer editor), `palette_editor.rs` (gradient editor: stops on the strip, generator, tools, saved palettes in `palettes.json`), `export.rs` (image and animation export), `render_view.rs` (test render window: `render_progressive`, keeps the raw image and develops it again when the post processing changes), `timeline.rs` (animation panel: keyframes, recording, playback), `gizmos.rs` (light gizmos; object gizmos: move, rotate rings, scale/stretch handles), `doc.rs` (undo), `prefs.rs`, `theme.rs` (from RWildFire) |
+| `crates/rmb-app` | egui app: `flocks_editor.rs` (Effects › Flocks and swarms), `night_editor.rs` (sky › Night sky, Effects › Window lights), `model_library.rs` (model thumbnails, picker, credits), `app.rs`, `viewport.rs` (preview and navigation), `formulas_panel.rs` (scene list, object editors), `inspector.rs`, `layers.rs` (texture layer editor), `palette_editor.rs` (gradient editor: stops on the strip, generator, tools, saved palettes in `palettes.json`), `export.rs` (image and animation export), `render_view.rs` (test render window: `render_progressive`, keeps the raw image and develops it again when the post processing changes), `timeline.rs` (animation panel: keyframes, recording, playback), `gizmos.rs` (light gizmos; object gizmos: move, rotate rings, scale/stretch handles), `doc.rs` (undo), `prefs.rs`, `theme.rs` (from RWildFire) |
 | `crates/rmb-cli` | Command line (`net.rs`: network render commands) |
 | `crates/rmb-net` | Network rendering: `proto.rs` (messages, specs, hashes), `discovery.rs` (UDP announcements), `assets.rs` (files of a job, client cache), `client.rs`, `server.rs`; test `tests/loopback.rs` |
 
@@ -812,6 +812,40 @@ cargo clippy -j 8 --workspace --all-targets
 - Uniforms are baked into the shader as constants: divide by `max(…)` of a setting, or the
   shader fails to compile when it is 0. Test `gpu_matches_cpu_at_night`; example
   `night_demo` writes the manual's scenes.
+
+## Model library
+
+- `rmb-core/src/assets.rs`: the embedded pack `assets/library.rmbp` (`RMBP`, deflated body:
+  credits, entries; each asset its own deflated record, decoded on first use; positions and
+  texture coordinates u16-quantized, textures JPEG, alpha distance maps u8). Build:
+  `python3 tools/assets/convert.py [--force] [names]` (Blender 5 headless from
+  `../Blender`, `tools/assets/blender_export.py` → `target/assets/*.json`, then the
+  `make_assets` example; manifest `tools/assets/library.json`, sources `../3D_Objects_CC0`,
+  not in the repo). `make_assets … sheet.png` writes a contact sheet (check after changes).
+  CC0 sets carry no author names; only CC-BY / link-request sets are credited (About,
+  README, manual).
+- Model plants (`PlantSpecies::model`, `PlantSpecies::model_preset`): `PlantTemplate::
+  from_model` turns pose 0 into triangle segments (`PlantSeg::tri` → `PlantTri`: texture
+  coordinates, `alpha_scale`, texture or color code), sharing the BVH, LOD, far volumes and
+  placement with L-system plants. Distance: nearest point c of the triangle (`tri_closest`),
+  `sqrt(|p − c|² + (alpha distance at c × alpha_scale)²)` (valid since c is the projection
+  onto a convex set; `alpha_scale` = 1 / largest singular value of the plane → texture map,
+  0 when the texture coordinates cross a texture edge). The winning triangle's texture color
+  (bilinear in sRGB) becomes a 7-bit-per-channel code: color value `MESH_COLOR` + code
+  (plant_de / cover_root return 2 + code in `z`; far-volume codes likewise), highlight ×
+  `MESH_SHINE`. GPU: switch `MESH_PLANTS`, triangle records kind 2 with an extras offset in
+  word 11, textures and alpha maps after the species' nodes (`species_block`). Tests
+  `model_plants_stay_a_distance_bound`, `gpu_matches_cpu_with_model_plants`; example
+  `model_plants_demo`. App: `model_library.rs` (thumbnails, a few per frame; picker; credits).
+- Model flocks (`Flock::model`, `flock::flock_model`, cached `FlockModel`): one template per
+  pose (`PlantTemplate::from_mesh` without far volume) in the boid frame (x ahead, y left, z
+  up, body length 1 along x, centered on the bounds; `model_heading` per animal, as the
+  files differ). `poses` stores the beat's pose index in `Pose::angle` (exact on both
+  sides); `FlockField::nearest` / WGSL `flock_de` search that pose's template; hits are
+  `MESH_COLOR` + code. GPU: flock block words 20 (pose table: nodes, node count, segments)
+  and 21 (pose count), textures shared by the poses. `Program::mesh_plants` also covers
+  model flocks. The Vampire bat is the Frost bat's mesh with the vampire textures (its own
+  rig ignores the action in Blender 5).
 
 ## Landscape
 

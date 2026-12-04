@@ -1,0 +1,1216 @@
+{
+ "credits": [
+  {
+   "work": "Bushes",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Tropical Shrubs",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Tiny Weeds",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Tiny Weeds 2",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Tiny Weeds 3",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Stylish Plants",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Free Hedges",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Pack V3",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Palm Plant",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Tropical Plant",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Tropical Plant 02",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Bamboo V1",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Cannabis",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Grass",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Rocks 2",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Rocks 3",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Mundo Commissions",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Palm Tree V2",
+   "author": "Nobiax / Yughues",
+   "license": "Free to use; the author asks for a link",
+   "source": "OpenGameArt.org",
+   "link": "https://nobiax.deviantart.com"
+  },
+  {
+   "work": "Fern",
+   "author": "Nobiax / Yughues",
+   "license": "CC-BY (credit Yughues with a link)",
+   "source": "OpenGameArt.org",
+   "link": "https://yughues.artstation.com"
+  },
+  {
+   "work": "Fern 2",
+   "author": "Nobiax / Yughues",
+   "license": "CC-BY (credit Yughues with a link)",
+   "source": "OpenGameArt.org",
+   "link": "https://yughues.artstation.com"
+  },
+  {
+   "work": "Free Palm",
+   "author": "Nobiax / Yughues",
+   "license": "CC-BY (credit Yughues with a link)",
+   "source": "OpenGameArt.org",
+   "link": "https://yughues.artstation.com"
+  },
+  {
+   "work": "Butterfly",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Fish (Scardinius)",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Raven",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Bird",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Pigeon",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Yellow-billed Shrike",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Animated Vampire Bat",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Esox",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Urho",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Piranha",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Plant Pack",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  },
+  {
+   "work": "Handpainted Rocks",
+   "author": "",
+   "license": "CC0 1.0",
+   "source": "OpenGameArt.org",
+   "link": ""
+  }
+ ],
+ "assets": [
+  {
+   "name": "Bush 1",
+   "category": "Plant",
+   "credit": "Bushes",
+   "source": "Bushes/01/bush_01.obj",
+   "textures": {
+    "*": "Bushes/01/diffuse.tga"
+   }
+  },
+  {
+   "name": "Tropical shrub 1",
+   "category": "Plant",
+   "credit": "Tropical Shrubs",
+   "source": "Tropical Shrubs/01/trop_shrub_01.obj",
+   "textures": {
+    "*": "Tropical Shrubs/01/diffuse.tga"
+   }
+  },
+  {
+   "name": "Bush 2",
+   "category": "Plant",
+   "credit": "Bushes",
+   "source": "Bushes/02/bush_02.obj",
+   "textures": {
+    "*": "Bushes/02/diffuse.tga"
+   }
+  },
+  {
+   "name": "Tropical shrub 2",
+   "category": "Plant",
+   "credit": "Tropical Shrubs",
+   "source": "Tropical Shrubs/02/trop_shrub_02.obj",
+   "textures": {
+    "*": "Tropical Shrubs/02/diffuse.tga"
+   }
+  },
+  {
+   "name": "Bush 3",
+   "category": "Plant",
+   "credit": "Bushes",
+   "source": "Bushes/03/bush_03.obj",
+   "textures": {
+    "*": "Bushes/03/diffuse.tga"
+   }
+  },
+  {
+   "name": "Tropical shrub 3",
+   "category": "Plant",
+   "credit": "Tropical Shrubs",
+   "source": "Tropical Shrubs/03/trop_shrub_03.obj",
+   "textures": {
+    "*": "Tropical Shrubs/03/diffuse.tga"
+   }
+  },
+  {
+   "name": "Bush 4",
+   "category": "Plant",
+   "credit": "Bushes",
+   "source": "Bushes/04/bush_04.obj",
+   "textures": {
+    "*": "Bushes/04/diffuse.tga"
+   }
+  },
+  {
+   "name": "Tropical shrub 4",
+   "category": "Plant",
+   "credit": "Tropical Shrubs",
+   "source": "Tropical Shrubs/04/trop_shrub_04.obj",
+   "textures": {
+    "*": "Tropical Shrubs/04/diffuse.tga"
+   }
+  },
+  {
+   "name": "Bush 5",
+   "category": "Plant",
+   "credit": "Bushes",
+   "source": "Bushes/05/bush_05.obj",
+   "textures": {
+    "*": "Bushes/05/diffuse.tga"
+   }
+  },
+  {
+   "name": "Tropical shrub 5",
+   "category": "Plant",
+   "credit": "Tropical Shrubs",
+   "source": "Tropical Shrubs/05/trop_shrub_05.obj",
+   "textures": {
+    "*": "Tropical Shrubs/05/diffuse.tga"
+   }
+  },
+  {
+   "name": "Thistle",
+   "category": "Plant",
+   "credit": "Tiny Weeds",
+   "source": "Tiny Weeds/01/thistle.obj",
+   "textures": {
+    "*": "Tiny Weeds/01/diffuse.tga"
+   }
+  },
+  {
+   "name": "Weed 1",
+   "category": "Plant",
+   "credit": "Tiny Weeds",
+   "source": "Tiny Weeds/02/tiny_weed_01.obj",
+   "textures": {
+    "*": "Tiny Weeds/02/diffuse.tga"
+   }
+  },
+  {
+   "name": "Weed 2",
+   "category": "Plant",
+   "credit": "Tiny Weeds",
+   "source": "Tiny Weeds/03/tiny_weed_2.obj",
+   "textures": {
+    "*": "Tiny Weeds/03/diffuse.tga"
+   }
+  },
+  {
+   "name": "Weed 3",
+   "category": "Plant",
+   "credit": "Tiny Weeds",
+   "source": "Tiny Weeds/04/tiny_weed_03.obj",
+   "textures": {
+    "*": "Tiny Weeds/04/diffuse.tga"
+   }
+  },
+  {
+   "name": "Weed 4",
+   "category": "Plant",
+   "credit": "Tiny Weeds",
+   "source": "Tiny Weeds/05/tiny_weed_04.obj",
+   "textures": {
+    "*": "Tiny Weeds/05/diffuse.tga"
+   }
+  },
+  {
+   "name": "Small weed 1",
+   "category": "Plant",
+   "credit": "Tiny Weeds 2",
+   "source": "Tiny Weeds 2/01.obj",
+   "textures": {
+    "*": "Tiny Weeds 2/01-02-03-diffuse.tga"
+   }
+  },
+  {
+   "name": "Small weed 2",
+   "category": "Plant",
+   "credit": "Tiny Weeds 2",
+   "source": "Tiny Weeds 2/02.obj",
+   "textures": {
+    "*": "Tiny Weeds 2/01-02-03-diffuse.tga"
+   }
+  },
+  {
+   "name": "Small weed 3",
+   "category": "Plant",
+   "credit": "Tiny Weeds 2",
+   "source": "Tiny Weeds 2/03.obj",
+   "textures": {
+    "*": "Tiny Weeds 2/01-02-03-diffuse.tga"
+   }
+  },
+  {
+   "name": "Small weed 4",
+   "category": "Plant",
+   "credit": "Tiny Weeds 2",
+   "source": "Tiny Weeds 2/04.obj",
+   "textures": {
+    "*": "Tiny Weeds 2/04-diffuse.tga"
+   }
+  },
+  {
+   "name": "Small weed 5",
+   "category": "Plant",
+   "credit": "Tiny Weeds 2",
+   "source": "Tiny Weeds 2/05.obj",
+   "textures": {
+    "*": "Tiny Weeds 2/05-diffuse.tga"
+   }
+  },
+  {
+   "name": "Small weed 6",
+   "category": "Plant",
+   "credit": "Tiny Weeds 2",
+   "source": "Tiny Weeds 2/06.obj",
+   "textures": {
+    "*": "Tiny Weeds 2/06-07-diffuse.tga"
+   }
+  },
+  {
+   "name": "Small weed 7",
+   "category": "Plant",
+   "credit": "Tiny Weeds 2",
+   "source": "Tiny Weeds 2/07.obj",
+   "textures": {
+    "*": "Tiny Weeds 2/06-07-diffuse.tga"
+   }
+  },
+  {
+   "name": "Leafy weed 1",
+   "category": "Plant",
+   "credit": "Tiny Weeds 3",
+   "source": "Tiny Weeds 3/01/tiny_weed_03_01.obj",
+   "textures": {
+    "*": "Tiny Weeds 3/01/diffuse.tga"
+   }
+  },
+  {
+   "name": "Leafy weed 2",
+   "category": "Plant",
+   "credit": "Tiny Weeds 3",
+   "source": "Tiny Weeds 3/02/tiny_weeds_03_02.obj",
+   "textures": {
+    "*": "Tiny Weeds 3/02/diffuse.tga"
+   }
+  },
+  {
+   "name": "Leafy weed 3",
+   "category": "Plant",
+   "credit": "Tiny Weeds 3",
+   "source": "Tiny Weeds 3/03/tiny_weeds_03_03.obj",
+   "textures": {
+    "*": "Tiny Weeds 3/03/diffuse.tga"
+   }
+  },
+  {
+   "name": "Ivy",
+   "category": "Plant",
+   "credit": "Tiny Weeds 3",
+   "source": "Tiny Weeds 3/ivy/ivy_default.obj",
+   "textures": {
+    "*": "Tiny Weeds 3/ivy/diffuse.tga"
+   }
+  },
+  {
+   "name": "Stylish bush",
+   "category": "Plant",
+   "credit": "Stylish Plants",
+   "source": "Stylish Plants/bush/bush.obj",
+   "textures": {
+    "*": "Stylish Plants/bush/dffuse.tga"
+   }
+  },
+  {
+   "name": "Stylish hemp",
+   "category": "Plant",
+   "credit": "Stylish Plants",
+   "source": "Stylish Plants/hemp/hemp.obj",
+   "textures": {
+    "*": "Stylish Plants/hemp/diffuse.tga"
+   }
+  },
+  {
+   "name": "Stylish swirl",
+   "category": "Plant",
+   "credit": "Stylish Plants",
+   "source": "Stylish Plants/swirl/swirl.obj",
+   "textures": {
+    "*": "Stylish Plants/swirl/diffuse.tga"
+   }
+  },
+  {
+   "name": "Stylish white flower",
+   "category": "Plant",
+   "credit": "Stylish Plants",
+   "source": "Stylish Plants/white flower/white_flower.obj",
+   "textures": {
+    "*": "Stylish Plants/white flower/diffuse.tga"
+   }
+  },
+  {
+   "name": "Stylish bamboo",
+   "category": "Plant",
+   "credit": "Stylish Plants",
+   "source": "Stylish Plants/bamboo/bamboo.obj",
+   "textures": {
+    "*": "Stylish Plants/bamboo/diffuse.tga"
+   }
+  },
+  {
+   "name": "Hedge small",
+   "category": "Plant",
+   "credit": "Free Hedges",
+   "source": "Free Hedges/Small/HedgeSmall.obj",
+   "textures": {
+    "*": "Free Hedges/Small/diffuse.tga"
+   }
+  },
+  {
+   "name": "Hedge small round",
+   "category": "Plant",
+   "credit": "Free Hedges",
+   "source": "Free Hedges/SmallRound/HedgeSmallRound.obj",
+   "textures": {
+    "*": "Free Hedges/SmallRound/diffuse.tga"
+   }
+  },
+  {
+   "name": "Hedge long",
+   "category": "Plant",
+   "credit": "Free Hedges",
+   "source": "Free Hedges/Long/HedgeLong.obj",
+   "textures": {
+    "*": "Free Hedges/Long/diffuse.tga"
+   }
+  },
+  {
+   "name": "Hedge long round",
+   "category": "Plant",
+   "credit": "Free Hedges",
+   "source": "Free Hedges/LongRound/HedgeLongRound.obj",
+   "textures": {
+    "*": "Free Hedges/LongRound/diffuse.tga"
+   }
+  },
+  {
+   "name": "Hedge arch",
+   "category": "Plant",
+   "credit": "Free Hedges",
+   "source": "Free Hedges/Arch/HedgeArch.obj",
+   "textures": {
+    "*": "Free Hedges/Arch/diffuse.tga"
+   }
+  },
+  {
+   "name": "Palm straight",
+   "category": "Tree",
+   "credit": "Pack V3",
+   "source": "Pack V3/palm_straight.obj",
+   "textures": {
+    "*": "Pack V3/diffuse.tga"
+   }
+  },
+  {
+   "name": "Palm bend",
+   "category": "Tree",
+   "credit": "Pack V3",
+   "source": "Pack V3/palm_bend.obj",
+   "textures": {
+    "*": "Pack V3/diffuse.tga"
+   }
+  },
+  {
+   "name": "Palm dual",
+   "category": "Tree",
+   "credit": "Pack V3",
+   "source": "Pack V3/palm_dual.obj",
+   "textures": {
+    "*": "Pack V3/diffuse.tga"
+   }
+  },
+  {
+   "name": "Palm dual bend",
+   "category": "Tree",
+   "credit": "Pack V3",
+   "source": "Pack V3/palm_dual_bend.obj",
+   "textures": {
+    "*": "Pack V3/diffuse.tga"
+   }
+  },
+  {
+   "name": "Palm trio",
+   "category": "Tree",
+   "credit": "Pack V3",
+   "source": "Pack V3/palm_trio.obj",
+   "textures": {
+    "*": "Pack V3/diffuse.tga"
+   }
+  },
+  {
+   "name": "Palm plant",
+   "category": "Plant",
+   "credit": "Palm Plant",
+   "source": "Palm Plant/palm_plant.obj",
+   "textures": {
+    "*": "Palm Plant/diffuse.tga"
+   }
+  },
+  {
+   "name": "Palm tree",
+   "category": "Tree",
+   "credit": "Palm Tree V2",
+   "source": "Palm Tree V2/palm_tree.obj",
+   "textures": {
+    "*": "Palm Tree V2/diffus.tga"
+   }
+  },
+  {
+   "name": "Tropical plant",
+   "category": "Plant",
+   "credit": "Tropical Plant",
+   "source": "Tropical Plant/tropical_plant.obj",
+   "textures": {
+    "*": "Tropical Plant/diffuse.tga"
+   }
+  },
+  {
+   "name": "Tropical plant 2",
+   "category": "Plant",
+   "credit": "Tropical Plant 02",
+   "source": "Tropical Plant 02/tropical_plant.obj",
+   "textures": {
+    "*": "Tropical Plant 02/diffuse.tga"
+   }
+  },
+  {
+   "name": "Bamboo",
+   "category": "Plant",
+   "credit": "Bamboo V1",
+   "source": "Bamboo V1/Bamboo 01.obj",
+   "textures": {
+    "*": "Bamboo V1/diffuse.tga"
+   }
+  },
+  {
+   "name": "Hemp",
+   "category": "Plant",
+   "credit": "Cannabis",
+   "source": "Cannabis/Cannabis.obj",
+   "textures": {
+    "*": "Cannabis/diffuse.tga"
+   }
+  },
+  {
+   "name": "Hemp flowering",
+   "category": "Plant",
+   "credit": "Cannabis",
+   "source": "Cannabis/Cannabis_flowering.obj",
+   "textures": {
+    "*": "Cannabis/diffuse.tga"
+   }
+  },
+  {
+   "name": "Fern",
+   "category": "Plant",
+   "credit": "Fern",
+   "source": "Fern/REDUX/Fern_S.obj",
+   "textures": {
+    "*": "Fern/REDUX/Fern_Diffuse.tga"
+   }
+  },
+  {
+   "name": "Fern 2",
+   "category": "Plant",
+   "credit": "Fern 2",
+   "source": "Fern 2/REDUX/FernPlantV2.obj",
+   "textures": {
+    "*": "Fern 2/REDUX/Fern02_Diffuse.tga"
+   }
+  },
+  {
+   "name": "Small palm",
+   "category": "Plant",
+   "credit": "Free Palm",
+   "source": "Free Palm/REDUX/PalmPlant.obj",
+   "textures": {
+    "*": "Free Palm/REDUX/PalmPlant_Diffuse.tga"
+   }
+  },
+  {
+   "name": "Small palm single",
+   "category": "Plant",
+   "credit": "Free Palm",
+   "source": "Free Palm/REDUX/PalmPlant_Single.obj",
+   "textures": {
+    "*": "Free Palm/REDUX/PalmPlant_Diffuse.tga"
+   }
+  },
+  {
+   "name": "Tropical fan plant",
+   "category": "Plant",
+   "credit": "Free Palm",
+   "source": "Free Palm/REDUX/FreeTropPlant_noLOD.obj",
+   "textures": {
+    "*": "Free Palm/REDUX/TropPlant_Diffuse.tga"
+   }
+  },
+  {
+   "name": "Huge tree",
+   "category": "Tree",
+   "credit": "Mundo Commissions",
+   "source": "Mundo/huge tree/huge_tree.obj",
+   "textures": {
+    "*": "Mundo/huge tree/diffuse.tga"
+   }
+  },
+  {
+   "name": "Pine",
+   "category": "Tree",
+   "credit": "Mundo Commissions",
+   "source": "Mundo/pine/snow_pine_tree.obj",
+   "textures": {
+    "*": "Mundo/pine/diffuse_none.tga"
+   }
+  },
+  {
+   "name": "Pine with some snow",
+   "category": "Tree",
+   "credit": "Mundo Commissions",
+   "source": "Mundo/pine/snow_pine_tree.obj",
+   "textures": {
+    "*": "Mundo/pine/diffuse_half.tga"
+   }
+  },
+  {
+   "name": "Pine with snow",
+   "category": "Tree",
+   "credit": "Mundo Commissions",
+   "source": "Mundo/pine/snow_pine_tree.obj",
+   "textures": {
+    "*": "Mundo/pine/diffuse_full.tga"
+   }
+  },
+  {
+   "name": "Cactus",
+   "category": "Plant",
+   "credit": "Mundo Commissions",
+   "source": "Mundo/cactus/cactus.obj",
+   "textures": {
+    "*": "Mundo/cactus/diffuse.tga"
+   }
+  },
+  {
+   "name": "Pumpkin plant",
+   "category": "Plant",
+   "credit": "Mundo Commissions",
+   "source": "Mundo/pumpkin/pumpkin_plant.obj",
+   "textures": {
+    "*": "Mundo/pumpkin/diffuse.tga"
+   }
+  },
+  {
+   "name": "Vine",
+   "category": "Plant",
+   "credit": "Mundo Commissions",
+   "source": "Mundo/vine/vine.obj",
+   "textures": {
+    "*": "Mundo/vine/diffuse.tga"
+   }
+  },
+  {
+   "name": "Grass 1",
+   "category": "Grass",
+   "credit": "Grass",
+   "source": "Grass/01_t.obj",
+   "textures": {
+    "*": "Grass/diffuse.tga"
+   }
+  },
+  {
+   "name": "Grass 2",
+   "category": "Grass",
+   "credit": "Grass",
+   "source": "Grass/02_t.obj",
+   "textures": {
+    "*": "Grass/diffuse.tga"
+   }
+  },
+  {
+   "name": "Grass 3",
+   "category": "Grass",
+   "credit": "Grass",
+   "source": "Grass/03_t.obj",
+   "textures": {
+    "*": "Grass/diffuse.tga"
+   }
+  },
+  {
+   "name": "Grass 4",
+   "category": "Grass",
+   "credit": "Grass",
+   "source": "Grass/04_t.obj",
+   "textures": {
+    "*": "Grass/diffuse.tga"
+   }
+  },
+  {
+   "name": "Grass 5",
+   "category": "Grass",
+   "credit": "Grass",
+   "source": "Grass/05_t.obj",
+   "textures": {
+    "*": "Grass/diffuse.tga"
+   }
+  },
+  {
+   "name": "Grass 6",
+   "category": "Grass",
+   "credit": "Grass",
+   "source": "Grass/06_t.obj",
+   "textures": {
+    "*": "Grass/diffuse.tga"
+   }
+  },
+  {
+   "name": "Grass tuft 1",
+   "category": "Grass",
+   "credit": "Grass",
+   "source": "Grass/13.obj",
+   "textures": {
+    "*": "Grass/diffuse.tga"
+   }
+  },
+  {
+   "name": "Grass tuft 2",
+   "category": "Grass",
+   "credit": "Grass",
+   "source": "Grass/14.obj",
+   "textures": {
+    "*": "Grass/diffuse.tga"
+   }
+  },
+  {
+   "name": "Grass tuft 3",
+   "category": "Grass",
+   "credit": "Grass",
+   "source": "Grass/15.obj",
+   "textures": {
+    "*": "Grass/diffuse.tga"
+   }
+  },
+  {
+   "name": "Grass tuft 4",
+   "category": "Grass",
+   "credit": "Grass",
+   "source": "Grass/16.obj",
+   "textures": {
+    "*": "Grass/diffuse.tga"
+   }
+  },
+  {
+   "name": "Rock 2",
+   "category": "Rock",
+   "credit": "Rocks 2",
+   "source": "Rocks 2/rock_02.obj",
+   "textures": {
+    "*": "Rocks 2/diffuse.tga"
+   }
+  },
+  {
+   "name": "Rock 3",
+   "category": "Rock",
+   "credit": "Rocks 3",
+   "source": "Rocks 3/rocks_03.obj",
+   "textures": {
+    "*": "Rocks 3/diffuse.tga"
+   }
+  },
+  {
+   "name": "Painted rock 1",
+   "category": "Rock",
+   "credit": "Handpainted Rocks",
+   "source": "Handpainted Rocks/rocks.blend",
+   "textures": {
+    "*": "Handpainted Rocks/rock1/rock1.png"
+   },
+   "objects": [
+    "rock_1"
+   ]
+  },
+  {
+   "name": "Painted rock 2",
+   "category": "Rock",
+   "credit": "Handpainted Rocks",
+   "source": "Handpainted Rocks/rocks.blend",
+   "textures": {
+    "*": "Handpainted Rocks/rock2/rock2.png"
+   },
+   "objects": [
+    "rock_2"
+   ]
+  },
+  {
+   "name": "Painted rock 3",
+   "category": "Rock",
+   "credit": "Handpainted Rocks",
+   "source": "Handpainted Rocks/rocks.blend",
+   "textures": {
+    "*": "Handpainted Rocks/rock3/rock3.png"
+   },
+   "objects": [
+    "rock_3"
+   ]
+  },
+  {
+   "name": "Painted rock 4",
+   "category": "Rock",
+   "credit": "Handpainted Rocks",
+   "source": "Handpainted Rocks/rocks.blend",
+   "textures": {
+    "*": "Handpainted Rocks/rock4/rock4.png"
+   },
+   "objects": [
+    "rock_4"
+   ]
+  },
+  {
+   "name": "Painted rock 5",
+   "category": "Rock",
+   "credit": "Handpainted Rocks",
+   "source": "Handpainted Rocks/rocks.blend",
+   "textures": {
+    "*": "Handpainted Rocks/rock5/rock5.png"
+   },
+   "objects": [
+    "rock_5"
+   ]
+  },
+  {
+   "name": "Pack bush 01",
+   "category": "Plant",
+   "credit": "Plant Pack",
+   "source": "Plant Pack/plant-pack-1.blend",
+   "objects": [
+    "bush_01"
+   ]
+  },
+  {
+   "name": "Pack bush 02a",
+   "category": "Plant",
+   "credit": "Plant Pack",
+   "source": "Plant Pack/plant-pack-1.blend",
+   "objects": [
+    "bush_02a"
+   ]
+  },
+  {
+   "name": "Pack bush 03a",
+   "category": "Plant",
+   "credit": "Plant Pack",
+   "source": "Plant Pack/plant-pack-1.blend",
+   "objects": [
+    "bush_03a"
+   ]
+  },
+  {
+   "name": "Pack bush 04a",
+   "category": "Plant",
+   "credit": "Plant Pack",
+   "source": "Plant Pack/plant-pack-1.blend",
+   "objects": [
+    "bush_04a"
+   ]
+  },
+  {
+   "name": "Pack fern 01a",
+   "category": "Plant",
+   "credit": "Plant Pack",
+   "source": "Plant Pack/plant-pack-1.blend",
+   "objects": [
+    "fern_01a"
+   ]
+  },
+  {
+   "name": "Pack flower 01",
+   "category": "Plant",
+   "credit": "Plant Pack",
+   "source": "Plant Pack/plant-pack-1.blend",
+   "objects": [
+    "flower_01"
+   ]
+  },
+  {
+   "name": "Pack flower 02",
+   "category": "Plant",
+   "credit": "Plant Pack",
+   "source": "Plant Pack/plant-pack-1.blend",
+   "objects": [
+    "flower_02"
+   ]
+  },
+  {
+   "name": "Pack flower 03",
+   "category": "Plant",
+   "credit": "Plant Pack",
+   "source": "Plant Pack/plant-pack-1.blend",
+   "objects": [
+    "flower_03"
+   ]
+  },
+  {
+   "name": "Pack flower bush 01a",
+   "category": "Plant",
+   "credit": "Plant Pack",
+   "source": "Plant Pack/plant-pack-1.blend",
+   "objects": [
+    "flower_bush_01a"
+   ]
+  },
+  {
+   "name": "Pack grasses 01a",
+   "category": "Grass",
+   "credit": "Plant Pack",
+   "source": "Plant Pack/plant-pack-1.blend",
+   "objects": [
+    "grasses_01a"
+   ]
+  },
+  {
+   "name": "Pack plant 01",
+   "category": "Plant",
+   "credit": "Plant Pack",
+   "source": "Plant Pack/plant-pack-1.blend",
+   "objects": [
+    "plant_01"
+   ]
+  },
+  {
+   "name": "Pack plant 02",
+   "category": "Plant",
+   "credit": "Plant Pack",
+   "source": "Plant Pack/plant-pack-1.blend",
+   "objects": [
+    "plant_02"
+   ]
+  },
+  {
+   "name": "Pack shrubs tall 01c",
+   "category": "Grass",
+   "credit": "Plant Pack",
+   "source": "Plant Pack/plant-pack-1.blend",
+   "objects": [
+    "shrubs_tall_01c"
+   ]
+  },
+  {
+   "name": "Raven",
+   "category": "Bird",
+   "credit": "Raven",
+   "source": "raven.blend",
+   "objects": [
+    "raven_mesh"
+   ],
+   "images": {
+    "*": "raven"
+   },
+   "action": "fly",
+   "poses": 8
+  },
+  {
+   "name": "Bird",
+   "category": "Bird",
+   "credit": "Bird",
+   "source": "bird.blend",
+   "objects": [
+    "Bird"
+   ],
+   "action": "Bird ArmatureAction",
+   "poses": 8,
+   "colors": {
+    "*": [
+     0.22,
+     0.18,
+     0.14
+    ]
+   }
+  },
+  {
+   "name": "Pigeon",
+   "category": "Bird",
+   "credit": "Pigeon",
+   "source": "genuinely-my-pigeon-extended-furthur.blend",
+   "objects": [
+    "pigeon-model"
+   ],
+   "action": "flap-wings-animation",
+   "poses": 8,
+   "colors": {
+    "*": [
+     0.33,
+     0.35,
+     0.4
+    ]
+   }
+  },
+  {
+   "name": "Shrike",
+   "category": "Bird",
+   "credit": "Yellow-billed Shrike",
+   "source": "Bird Yellow Billed Shrike/bird_shrike1.blend",
+   "objects": [
+    "Bird_YBShrike"
+   ],
+   "images": {
+    "*": "bird_shrike1_diff"
+   }
+  },
+  {
+   "name": "Vampire bat",
+   "category": "Bat",
+   "credit": "Animated Vampire Bat",
+   "source": "Animated Vampire Bat/bat_v5.blend",
+   "objects": [
+    "Frost_Bat_LP_Anim"
+   ],
+   "action": "Bat_Flying",
+   "poses": 8,
+   "textures": {
+    "frost_bat": "Animated Vampire Bat/bat_tex.jpg",
+    "frost_bat_parts": "Animated Vampire Bat/bat_parts.jpg"
+   }
+  },
+  {
+   "name": "Frost bat",
+   "category": "Bat",
+   "credit": "Animated Vampire Bat",
+   "source": "Animated Vampire Bat/bat_v5.blend",
+   "objects": [
+    "Frost_Bat_LP_Anim"
+   ],
+   "action": "Bat_Flying",
+   "poses": 8
+  },
+  {
+   "name": "Butterfly",
+   "category": "Insect",
+   "credit": "Butterfly",
+   "source": "Butterfly/butterfly.blend",
+   "objects": [
+    "Butterfly"
+   ],
+   "action": "Flying",
+   "poses": 8,
+   "images": {
+    "*": "butterfly-skin"
+   }
+  },
+  {
+   "name": "Pike",
+   "category": "Fish",
+   "credit": "Esox",
+   "source": "Esox (fish)/esoxV2-wip2.blend",
+   "objects": [
+    "Esox-Lucios"
+   ],
+   "action": "Swiming-Slow",
+   "poses": 8,
+   "textures": {
+    "*": "Esox (fish)/tex/ESOX-V2.<UDIM>.png"
+   }
+  },
+  {
+   "name": "Rudd",
+   "category": "Fish",
+   "credit": "Fish (Scardinius)",
+   "source": "Fish/scardinius.blend",
+   "objects": [
+    "Sardinicus"
+   ],
+   "action": "swim",
+   "poses": 8,
+   "images": {
+    "Fish-PL": "Fish",
+    "Fish": "Fish"
+   }
+  },
+  {
+   "name": "Urho",
+   "category": "Fish",
+   "credit": "Urho",
+   "source": "Urho (fish)/urho.blend",
+   "objects": [
+    "Urho"
+   ],
+   "action": "Swim",
+   "poses": 8,
+   "images": {
+    "*": "UrhoDiffuse"
+   }
+  },
+  {
+   "name": "Piranha",
+   "category": "Fish",
+   "credit": "Piranha",
+   "source": "Piranha/piranha_mesh.obj",
+   "textures": {
+    "*": "Piranha/pirahna_texture.png"
+   }
+  }
+ ]
+}

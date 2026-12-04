@@ -2694,6 +2694,7 @@ dependencies = [
  "iced-x86",
  "image",
  "libloading",
+ "miniz_oxide 0.8.9",
  "ply-rs-bw",
  "png",
  "rayon",

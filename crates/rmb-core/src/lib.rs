@@ -4,6 +4,7 @@
 //! renderer and file formats.
 
 pub mod animation;
+pub mod assets;
 pub mod audio;
 pub mod compose;
 pub mod explore;

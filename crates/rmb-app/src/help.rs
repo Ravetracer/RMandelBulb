@@ -153,6 +153,10 @@ impl Help {
                     ui.label("A 3D fractal renderer in Rust, after Mandelbulb3D by Jesse (and contributors).");
                     ui.label("GPU rendering with wgpu; user interface with egui.");
                     ui.label("License: GNU LGPL 2.1 or later, like Mandelbulb3D.");
+                    ui.add_space(10.0);
+                    ui.label(RichText::new("Model library").strong());
+                    ui.label("The built-in plants, trees, rocks and animals are low-poly models from OpenGameArt.org, converted into the app's own compressed format. Most are public domain (CC0); these are credited as their authors ask:");
+                    crate::model_library::credits(ui);
                 }
             });
         });

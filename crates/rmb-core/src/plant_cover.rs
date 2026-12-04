@@ -699,7 +699,7 @@ impl CoverField {
     /// `min_size`: level of detail, the thinnest branch drawn (host units; 0 all).
     pub fn nearest(&self, q: V3, phase: f64, limit: f64, min_size: f64) -> Option<PlantHit> {
         let p = [q.x, q.y, q.z];
-        let mut best = PlantHit { d: limit, species: 0, leaf: false, height: 0.0 };
+        let mut best = PlantHit { d: limit, species: 0, leaf: false, height: 0.0, mesh: None };
         for g in &self.grids {
             let o = [g.origin.x, g.origin.y, g.origin.z];
             let c = g.cell;
@@ -734,7 +734,7 @@ impl CoverField {
             }
             let far = (edge - g.r_max).max(out);
             if far < best.d {
-                best = PlantHit { d: far, species: 0, leaf: false, height: 0.0 };
+                best = PlantHit { d: far, species: 0, leaf: false, height: 0.0, mesh: None };
             }
             for z in lo[2]..=hi[2] {
                 for y in lo[1]..=hi[1] {
@@ -782,7 +782,8 @@ impl CoverField {
         if let Some((dd, seg)) = t.distance(lp, best.d / size * warp, min_size / size) {
             let dd = dd * size / warp;
             if dd < best.d {
-                *best = PlantHit { d: dd, species: k, leaf: t.segs[seg].leaf, height: (lp.z / t.top).clamp(0.0, 1.0) };
+                let (leaf, mesh) = t.seg_look(seg, lp);
+                *best = PlantHit { d: dd, species: k, leaf, height: (lp.z / t.top).clamp(0.0, 1.0), mesh };
             }
         }
     }

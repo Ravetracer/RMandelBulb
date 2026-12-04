@@ -1157,6 +1157,44 @@ fn gpu_matches_cpu_with_plant_cover() {
     parity(scene);
 }
 
+/// Plants drawn from library models (leaf cards with transparency, textured trunks, an
+/// untextured rock) on a seabed in the air and baked onto the main fractal.
+#[test]
+fn gpu_matches_cpu_with_model_plants() {
+    use rmb_core::compose::{Primitive, SceneObject, Shape, Transform};
+    use rmb_core::plants::PlantSpecies;
+    let p = |x: f64, y: f64, z: f64| rmb_core::v3(x, y, z);
+    let mut scene = Scene::default();
+    scene.lighting.ao_mode = rmb_core::scene::AoMode::Fast;
+    let model = |name: &str, spacing: f64, height: f64| {
+        let mut s = PlantSpecies::model_preset(name).unwrap();
+        (s.spacing, s.height, s.density) = (spacing, height, 0.6);
+        s
+    };
+    let mut ground = SceneObject { name: "Ground".into(), shape: Shape::Primitive(Primitive::seabed()), transform: Transform { position: p(0.0, 0.0, -1.3), ..Default::default() }, ..Default::default() };
+    ground.plants = vec![model("Grass 1", 0.12, 0.15), model("Bush 1", 0.6, 0.35), model("Palm straight", 1.5, 1.2), model("Rock 2", 0.9, 0.2)];
+    scene.objects = vec![ground];
+    scene.plant_cover.species = vec![model("Fern", 0.1, 0.12)];
+    assert!(rmb_core::compose::load_models(&scene).is_empty());
+    let prog = Program::for_scene(&scene);
+    assert!(prog.mesh_plants);
+    validate(&rmb_gpu::codegen::march_shader(&prog), "model plants");
+    scene.camera.position = p(2.2, -2.4, -0.4);
+    scene.camera.look_at(p(0.0, 0.0, -0.9), p(0.0, 0.0, 1.0));
+    parity(scene.clone());
+    // Close to the cards and the bulb's ferns.
+    scene.camera.position = p(0.9, -1.0, -0.95);
+    scene.camera.look_at(p(0.3, -0.3, -1.1), p(0.0, 0.0, 1.0));
+    parity(scene.clone());
+    // Far plants: the coarse volumes with the model's colors (without the grass, whose
+    // single-sample noise dominates the difference).
+    scene.objects[0].plants.remove(0);
+    scene.march.plant_far = 40.0;
+    scene.camera.position = p(5.0, -6.0, 1.0);
+    scene.camera.look_at(p(0.0, 0.0, -1.0), p(0.0, 0.0, 1.0));
+    parity(scene);
+}
+
 #[test]
 fn gpu_matches_cpu_with_placed_fractal_repeated_objects_and_new_primitives() {
     use rmb_core::compose::{Primitive, SceneObject, Shape, Transform};
@@ -2171,5 +2209,14 @@ fn gpu_matches_cpu_with_flocks() {
     plain.flocks.clear();
     let changed = cpu(&scene).iter().zip(cpu(&plain)).filter(|(a, b)| (**a as i32 - *b as i32).abs() > 8).count();
     assert!(changed > 100, "the flocks change only {changed} channels");
+    parity(scene.clone());
+    // Animals of the model library in the poses of their beats.
+    for (f, name) in scene.flocks.iter_mut().zip(["Raven", "Vampire bat", "Butterfly", "Rudd"]) {
+        f.model = name.to_string();
+    }
+    assert!(rmb_core::compose::load_models(&scene).is_empty());
+    let prog = Program::for_scene(&scene);
+    assert!(prog.flocks.as_ref().unwrap().looks.iter().all(|l| l.model.is_some()));
+    assert!(prog.mesh_plants);
     parity(scene);
 }

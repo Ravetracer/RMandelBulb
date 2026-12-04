@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 //! Editor of plants: on a seabed, or baked onto any other surface (main fractal, objects).
-//! Species from presets, their placement and colors, and the L-system that grows them (start
-//! string, rules, turtle settings) with a preview.
+//! Species from presets or from the model library, their placement and colors, and the
+//! L-system that grows them (start string, rules, turtle settings) with a preview.
 
 use egui::{Color32, RichText, Ui, vec2};
 use rmb_core::plant_cover::{PlantCover, Status};
@@ -56,6 +56,18 @@ pub fn plants_editor(ui: &mut Ui, plants: &mut Vec<PlantSpecies>, place: Place) 
             })
             .response
             .on_hover_text("Add a kind of plant from a preset; edit its L-system below");
+            ui.menu_button(format!("{}  Add model", icons::PLUS), |ui| {
+                use rmb_core::assets::Category;
+                let cats = if place == Place::Seabed { [Category::Plant, Category::Grass, Category::Rock, Category::Tree] } else { [Category::Tree, Category::Plant, Category::Grass, Category::Rock] };
+                if let Some(name) = crate::model_library::picker(ui, &cats, 56.0)
+                    && let Some(p) = PlantSpecies::model_preset(&name)
+                {
+                    plants.push(p);
+                    ui.close();
+                }
+            })
+            .response
+            .on_hover_text("Add a plant, tree or rock from the built-in model library (low-poly models with textures; they render faster than large L-system plants)");
         });
         let enabled = plants.iter().filter(|p| p.enabled).count();
         if enabled > MAX_SPECIES {
@@ -92,7 +104,8 @@ pub fn plants_editor(ui: &mut Ui, plants: &mut Vec<PlantSpecies>, place: Place) 
 
 fn species_editor(ui: &mut Ui, p: &mut PlantSpecies, i: usize, at: Place) {
     let surface = at == Place::Surface;
-    let d = PlantSpecies::preset(&p.name).unwrap_or_default();
+    let model = !p.model.is_empty();
+    let d = if model { PlantSpecies::model_preset(&p.model) } else { PlantSpecies::preset(&p.name) }.unwrap_or_default();
     let (place, units) = match at {
         Place::Surface => ("surface", "the object's own units"),
         Place::Land => ("land", "the landscape's own units"),
@@ -103,6 +116,27 @@ fn species_editor(ui: &mut Ui, p: &mut PlantSpecies, i: usize, at: Place) {
         ui.text_edit_singleline(&mut p.name);
         ui.end_row();
         widgets::checkbox(ui, "Visible", "Grow this kind of plant", &mut p.enabled);
+        if model {
+            widgets::label(ui, "Model", "The model of the built-in library this plant draws (its own colors from its texture)");
+            ui.horizontal(|ui| {
+                if let Some(tex) = crate::model_library::thumbnail(ui.ctx(), &p.model) {
+                    ui.add(egui::Image::new(&tex).fit_to_exact_size(vec2(48.0, 48.0)));
+                }
+                ui.menu_button(p.model.clone(), |ui| {
+                    use rmb_core::assets::Category;
+                    if let Some(name) = crate::model_library::picker(ui, &[Category::Plant, Category::Grass, Category::Tree, Category::Rock], 56.0) {
+                        if p.name == p.model {
+                            p.name = name.clone();
+                        }
+                        p.model = name;
+                        ui.close();
+                    }
+                })
+                .response
+                .on_hover_text("Pick another model");
+            });
+            ui.end_row();
+        }
         widgets::slider(ui, "Density", &format!("Share of the places on the {place} with a plant (0 = none, 1 = everywhere)"), &mut p.density, 0.0..=1.0, d.density);
         widgets::slider(ui, "Clumping", "0 = spread evenly; 1 = only in patches", &mut p.clumping, 0.0..=1.0, d.clumping);
         let spacing_tip = if surface {
@@ -156,6 +190,9 @@ fn species_editor(ui: &mut Ui, p: &mut PlantSpecies, i: usize, at: Place) {
             widgets::slider(ui, "Upright", "Direction of growth: 0 = straight out of the surface (along its normal), 1 = straight up (the object's own up axis). Plants never grow into the surface", &mut p.upright, 0.0..=1.0, d.upright);
             widgets::slider(ui, "Steepest slope", "Plants grow only where the surface is at most this steep (degrees from facing up; 90 = up to vertical walls, 180 = everywhere, also under overhangs)", &mut p.max_slope, 0.0..=180.0, d.max_slope);
         }
+        if model {
+            return;
+        }
         widgets::label(ui, "Branch colors", "Colors of the stems and branches at the root and at the top");
         ui.horizontal(|ui| {
             widgets::color_button(ui, &mut p.branch_colors[0]).on_hover_text("At the root");
@@ -169,6 +206,17 @@ fn species_editor(ui: &mut Ui, p: &mut PlantSpecies, i: usize, at: Place) {
         });
         ui.end_row();
     });
+    if model {
+        if let Some(e) = p.check() {
+            ui.label(RichText::new(format!("{}  {e}", icons::WARNING)).color(theme::WARN));
+        }
+        let t = rmb_core::plants::template(p);
+        ui.label(RichText::new(format!("{} triangles", t.tris.len())).size(theme::fs(10.5)).color(theme::TEXT_MUTED)).on_hover_text("Triangles of the model; leaves on transparent cards are seen through where the texture is empty");
+        if let Some(c) = crate::model_library::credit_line(&p.model) {
+            ui.add(egui::Label::new(RichText::new(c).size(theme::fs(10.5)).color(theme::TEXT_MUTED)).wrap());
+        }
+        return;
+    }
     ui.add_space(6.0);
     ui.label(RichText::new("L-SYSTEM").size(theme::fs(10.5)).color(theme::TEXT_MUTED).strong()).on_hover_text(SYMBOLS);
     widgets::grid(ui, &format!("plant-ls-{i}"), |ui| {

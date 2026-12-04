@@ -12,6 +12,7 @@ mod export;
 mod flocks_editor;
 mod night_editor;
 mod mesh_dialog;
+mod model_library;
 mod net_window;
 mod queue_window;
 mod formula_editor;

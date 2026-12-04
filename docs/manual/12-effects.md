@@ -309,6 +309,13 @@ middle of the view; **Add path point** adds a path point there.
 the **Body** and **Wings** (**Fins**) colors and **Shade** (how much darker single boids may
 be). Highlights, gloss and texture layers come from the main fractal's material.
 
+**Model** draws an animal of the built-in model library instead of the simple shape: ravens,
+pigeons and other birds, bats, a butterfly, and pike, rudd and other fish, with their
+textures. Their wings or tails move through the model's own animation, one pose per part of
+a beat (**Beat** sets the pace; **Flap** 0 holds the first pose). The colors and Shade then
+come from the model's texture. A model costs a little more per boid than the simple shape,
+so keep large flocks of models for the distance and small ones close to the camera.
+
 !!! note
     The flight is simulated from time 0 up to the flock's time, the same on every computer,
     so network renders and renders of single frames match. Changing a flight setting, the

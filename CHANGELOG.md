@@ -20,6 +20,12 @@ and the release workflow uses it as the release notes.
   dust lanes and a denser star field, and an aurora with curtains and rays that move in
   animations (sky settings, **Night sky**). **Effects › Window lights** fills the steep faces
   with lit windows that switch on one by one at dusk and flicker in animations.
+- Model library: about 100 low-poly plants, trees, grass tufts, rocks and animals are built
+  in (a compressed pack of 7.5 MB). **Add model** in every Plants section grows them like the
+  L-system plants, with their textures; leaves on transparent cards are seen through, and a
+  model renders faster than an L-system tree of the same size. Flocks can fly (swim) as the
+  library's birds, bats, butterflies and fish, moving through the models' own wing and tail
+  animations (**Looks › Model**). Credits in **Help › About**.
 
 ## [1.12.0] - 2026-12-03
 

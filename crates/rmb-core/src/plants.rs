@@ -13,6 +13,12 @@
 //! copies of it on a grid (turned, sized and swaying per copy, [`PlantField`]). The GPU mirrors
 //! the distance and the placement in march.wgsl (`plant_de`), with the templates in the
 //! `vols` buffer.
+//!
+//! A species can take a model of the built-in library ([`crate::assets`]) instead of the
+//! L-system (`PlantSpecies::model`): its triangles become the template's segments
+//! ([`PlantTri`]); leaves drawn on transparent cards get a distance that reaches through the
+//! cards' empty parts (the texture's alpha distance map), and the surface takes the texture's
+//! color ([`MESH_COLOR`]).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -107,6 +113,9 @@ pub struct PlantSpecies {
     /// Colors of the branches and of the leaves, at the root and at the top.
     pub branch_colors: [[f32; 3]; 2],
     pub leaf_colors: [[f32; 3]; 2],
+    /// A model of the built-in library ([`crate::assets`], by name) drawn instead of the
+    /// L-system; empty: the L-system.
+    pub model: String,
 }
 
 /// Default zones of plants on a landscape: grass only.
@@ -146,6 +155,7 @@ impl Default for PlantSpecies {
             max_height: NO_HEIGHT_LIMIT,
             branch_colors: [[0.2, 0.25, 0.1], [0.3, 0.4, 0.15]],
             leaf_colors: [[0.2, 0.35, 0.1], [0.45, 0.55, 0.2]],
+            model: String::new(),
         })
     }
 }
@@ -356,12 +366,48 @@ impl PlantSpecies {
             size_variation: 0.4,
             branch_colors: [c[0], c[1]],
             leaf_colors: [c[2], c[3]],
+            model: String::new(),
         })
+    }
+
+    /// A species drawing the library model `name`: size, spacing and density by its
+    /// category (None: no such model).
+    pub fn model_preset(name: &str) -> Option<PlantSpecies> {
+        use crate::assets::Category;
+        let lib = crate::assets::library();
+        let e = &lib.entries[lib.find(name)?];
+        // Height, spacing, density, clumping, sway, slope limit.
+        let (height, spacing, density, clumping, sway, slope) = match e.category {
+            Category::Tree => (2.5, 1.6, 0.6, 0.4, 0.15, LAND_SLOPE),
+            Category::Grass => (0.12, 0.06, 0.8, 0.5, 0.6, LAND_SLOPE),
+            Category::Rock => (0.3, 0.8, 0.3, 0.6, 0.0, 180.0),
+            _ => (0.4, 0.35, 0.6, 0.5, 0.35, LAND_SLOPE),
+        };
+        let mut s = PlantSpecies::preset("Bush").unwrap_or_default();
+        s.name = name.to_string();
+        s.model = name.to_string();
+        s.height = height;
+        s.spacing = spacing;
+        s.density = density;
+        s.clumping = clumping;
+        s.sway = sway;
+        s.max_slope = slope;
+        s.size_variation = 0.35;
+        Some(s)
+    }
+
+    /// Names of the library models that can grow as plants (plants, grass, trees, rocks).
+    pub fn model_names() -> Vec<&'static str> {
+        use crate::assets::Category;
+        crate::assets::library().entries.iter().filter(|e| matches!(e.category, Category::Plant | Category::Grass | Category::Tree | Category::Rock)).map(|e| e.name.as_str()).collect()
     }
 
     /// What is wrong with the start string or the rules (None: they grow), cached by the
     /// growth settings (editors ask every frame).
     pub fn check(&self) -> Option<String> {
+        if !self.model.is_empty() {
+            return crate::assets::library().find(&self.model).is_none().then(|| format!("No model \"{}\" in the library", self.model));
+        }
         static CHECKED: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
         let key = self.growth_key();
         let mut map = CHECKED.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
@@ -380,7 +426,8 @@ impl PlantSpecies {
     fn growth_key(&self) -> String {
         let rules: Vec<String> = self.rules.iter().map(|r| format!("{}({}):{}>{}:{}", r.symbol, r.params, r.condition, r.replacement, r.weight)).collect();
         format!(
-            "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            self.model,
             self.axiom,
             rules.join(";"),
             self.iterations,
@@ -575,6 +622,84 @@ pub struct PlantSeg {
     pub rb: f32,
     pub side: [f32; 3],
     pub leaf: bool,
+    /// Model plants: a triangle (corners `a`, `b`, `side`; `ra` half its longest edge),
+    /// its index in [`PlantTemplate::tris`]; [`NO_TRI`] for branches and leaves.
+    pub tri: u32,
+}
+
+/// `PlantSeg::tri` of branches and leaves.
+pub const NO_TRI: u32 = u32::MAX;
+/// `PlantTri::texture` of untextured triangles.
+pub const NO_TEXTURE: u32 = u32::MAX;
+
+/// Texture coordinates and look of a model plant's triangle (march.wgsl `plant_tri`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlantTri {
+    pub uv: [[f32; 2]; 3],
+    /// Template units per texture unit at least (1 / the largest stretch of the map from
+    /// the triangle's plane to the texture): the texture's alpha distances times this are
+    /// template distances. 0: no alpha (opaque).
+    pub alpha_scale: f32,
+    /// Index into the model's textures, or [`NO_TEXTURE`] (then `code` is the color).
+    pub texture: u32,
+    pub code: u32,
+}
+
+/// Color value of a model plant's surface (`Shader::gradient`, march.wgsl `gradient`):
+/// `MESH_COLOR` + its color code ([`mesh_code`]). Above every plant color value; f32 holds
+/// the integers exactly.
+pub const MESH_COLOR: f64 = 4_000_000.0;
+/// Model plants' highlight relative to the material's (march.wgsl `MESH_SHINE`): leaves on
+/// flat cards caught bright, plastic-looking highlights.
+pub const MESH_SHINE: f64 = 0.2;
+
+/// Color code of sRGB values (0..1): 7 bits per channel, red highest.
+pub fn mesh_code(srgb: [f64; 3]) -> u32 {
+    let q = |v: f64| (v.clamp(0.0, 1.0) * 127.0).round() as u32;
+    (q(srgb[0]) << 14) | (q(srgb[1]) << 7) | q(srgb[2])
+}
+
+/// Linear color of a color code ([`mesh_code`]).
+pub fn mesh_color(code: u32) -> [f64; 3] {
+    [14, 7, 0].map(|s| crate::render::srgb_decode(((code >> s) & 127) as f64 / 127.0))
+}
+
+/// Closest point of triangle `a b c` to `p` and its barycentric weights (Ericson, Real-Time
+/// Collision Detection 5.1.5; march.wgsl `tri_closest`).
+pub fn tri_closest(a: V3, b: V3, c: V3, p: V3) -> (V3, [f64; 3]) {
+    let (ab, ac, ap) = (b - a, c - a, p - a);
+    let (d1, d2) = (ab.dot(ap), ac.dot(ap));
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return (a, [1.0, 0.0, 0.0]);
+    }
+    let bp = p - b;
+    let (d3, d4) = (ab.dot(bp), ac.dot(bp));
+    if d3 >= 0.0 && d4 <= d3 {
+        return (b, [0.0, 1.0, 0.0]);
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        let v = d1 / (d1 - d3);
+        return (a + ab * v, [1.0 - v, v, 0.0]);
+    }
+    let cp = p - c;
+    let (d5, d6) = (ab.dot(cp), ac.dot(cp));
+    if d6 >= 0.0 && d5 <= d6 {
+        return (c, [0.0, 0.0, 1.0]);
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        let w = d2 / (d2 - d6);
+        return (a + ac * w, [1.0 - w, 0.0, w]);
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0 {
+        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return (b + (c - b) * w, [0.0, 1.0 - w, w]);
+    }
+    let denom = 1.0 / (va + vb + vc).max(1e-300);
+    let (v, w) = (vb * denom, vc * denom);
+    (a + ab * v + ac * w, [1.0 - v - w, v, w])
 }
 
 /// Bounding box node (as `mesh::Node`): a leaf holds `count` segments from `start`, an inner
@@ -605,6 +730,20 @@ pub struct PlantTemplate {
     pub norm: f64,
     /// The simple form for plants far away (a few pixels tall).
     pub far: FarVolume,
+    /// Model plants: their triangles' texture coordinates and looks, and the model (for its
+    /// textures).
+    pub tris: Vec<PlantTri>,
+    pub model: Option<ModelRef>,
+}
+
+/// A library model held by a template (equal when it is the same model).
+#[derive(Clone, Debug)]
+pub struct ModelRef(pub Arc<crate::assets::Asset>);
+
+impl PartialEq for ModelRef {
+    fn eq(&self, o: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &o.0)
+    }
 }
 
 /// Voxels per axis of a far plant's volume (march.wgsl `FAR_N`).
@@ -644,12 +783,10 @@ impl FarVolume {
         }
         let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
         for g in &t.segs {
-            let r = g.ra.max(g.rb) as f64;
-            for p in [g.a, g.b] {
-                for a in 0..3 {
-                    lo[a] = lo[a].min(p[a] as f64 - r);
-                    hi[a] = hi[a].max(p[a] as f64 + r);
-                }
+            let (gl, gh) = seg_box(g);
+            for a in 0..3 {
+                lo[a] = lo[a].min(gl[a] as f64);
+                hi[a] = hi[a].max(gh[a] as f64);
             }
         }
         // Two empty layers around the plant.
@@ -665,7 +802,13 @@ impl FarVolume {
             .into_par_iter()
             .map(|v| {
                 let c = center(v);
-                t.distance(c, 1.0e9, 0.0).map_or((0.0, 0.0), |(dd, seg)| (dd as f32, if t.segs[seg].leaf { 1.0 } else { 0.0 } + (c.z / t.top).clamp(0.0, PLANT_HEIGHT_MAX) as f32))
+                t.distance(c, 1.0e9, 0.0).map_or((0.0, 0.0), |(dd, seg)| {
+                    let code = match t.seg_look(seg, c) {
+                        (_, Some(m)) => 2.0 + m as f32,
+                        (leaf, None) => (if leaf { 1.0 } else { 0.0 }) + (c.z / t.top).clamp(0.0, PLANT_HEIGHT_MAX) as f32,
+                    };
+                    (dd as f32, code)
+                })
             })
             .collect();
         let dist: Vec<f32> = samples.iter().map(|s| s.0).collect();
@@ -789,11 +932,12 @@ impl FarVolume {
         y0 + (y1 - y0) * t[2]
     }
 
-    /// Leaf and height (0..1) of the voxel nearest to `p`.
-    pub fn code(&self, p: V3) -> (bool, f64) {
+    /// Leaf, height (0..1) and model color code of the voxel nearest to `p` (codes: leaf
+    /// (1) + height, or 2 + the model's color code).
+    pub fn code(&self, p: V3) -> (bool, f64, Option<u32>) {
         let ix: [usize; 3] = std::array::from_fn(|a| ((([p.x, p.y, p.z][a] - self.lo[a]) / self.cell[a]).round().max(0.0) as usize).min(FAR_N - 1));
         let c = self.code[Self::index(ix[0], ix[1], ix[2])] as f64;
-        (c >= 1.0, c.fract())
+        if c >= 2.0 { (false, 0.0, Some((c - 2.0) as u32)) } else { (c >= 1.0, c.fract(), None) }
     }
 }
 
@@ -841,7 +985,7 @@ pub fn draw(species: &PlantSpecies, s: &[Module]) -> Vec<PlantSeg> {
                 if c == 'F' {
                     // Slight taper along every branch.
                     let rb = t.radius * 0.96;
-                    segs.push(PlantSeg { a: t.pos.to_f32(), b: end.to_f32(), ra: t.radius as f32, rb: rb as f32, side: [0.0; 3], leaf: false });
+                    segs.push(PlantSeg { a: t.pos.to_f32(), b: end.to_f32(), ra: t.radius as f32, rb: rb as f32, side: [0.0; 3], leaf: false, tri: NO_TRI });
                     t.radius = rb;
                 }
                 t.pos = end;
@@ -896,7 +1040,7 @@ pub fn draw(species: &PlantSpecies, s: &[Module]) -> Vec<PlantSeg> {
                 if len > 0.0 {
                     let end = t.pos + t.h * len;
                     let half = len * species.leaf_width.max(0.0) * 0.5;
-                    segs.push(PlantSeg { a: t.pos.to_f32(), b: end.to_f32(), ra: half as f32, rb: (len * 0.01).max(t.radius * 0.2) as f32, side: t.l.normalize().to_f32(), leaf: true });
+                    segs.push(PlantSeg { a: t.pos.to_f32(), b: end.to_f32(), ra: half as f32, rb: (len * 0.01).max(t.radius * 0.2) as f32, side: t.l.normalize().to_f32(), leaf: true, tri: NO_TRI });
                 }
             }
             _ => {}
@@ -908,6 +1052,11 @@ pub fn draw(species: &PlantSpecies, s: &[Module]) -> Vec<PlantSeg> {
 impl PlantTemplate {
     /// Grows, draws and normalizes `species` (see [`template`] for the cached version).
     pub fn grow(species: &PlantSpecies) -> PlantTemplate {
+        if !species.model.is_empty()
+            && let Some(t) = Self::from_model(&species.model)
+        {
+            return t;
+        }
         let mut segs = draw(species, &expand(species).unwrap_or_default());
         // Height 1 from the root at the origin (or the largest extent for plants that hang).
         let (mut top, mut ext) = (0.0f64, 0.0f64);
@@ -935,10 +1084,166 @@ impl PlantTemplate {
         }
         let nodes = build_bvh(&mut segs);
         let norm = segs.iter().map(seg_norm).fold(1.0, f64::max);
-        let mut t = PlantTemplate { segs, nodes, radius, top: top.max(1e-3), extent: extent.max(1e-3), norm, far: FarVolume::default() };
+        let mut t = PlantTemplate { segs, nodes, radius, top: top.max(1e-3), extent: extent.max(1e-3), norm, far: FarVolume::default(), tris: Vec::new(), model: None };
         t.far = FarVolume::bake(&t);
         t
     }
+
+    /// The template of library model `name` (pose 0): its root (the model's origin when it
+    /// lies within the footprint, else the footprint's middle) at the origin, its lowest
+    /// point at height 0, height 1.
+    pub fn from_model(name: &str) -> Option<PlantTemplate> {
+        let model = crate::assets::asset(name)?;
+        let [lo, hi] = model.bounds();
+        let inside = |k: usize| lo[k] <= 0.0 && hi[k] >= 0.0;
+        let root = [if inside(0) { 0.0 } else { (lo[0] + hi[0]) * 0.5 }, if inside(1) { 0.0 } else { (lo[1] + hi[1]) * 0.5 }, lo[2]];
+        let tall = hi[2] - lo[2];
+        let wide = (hi[0] - lo[0]).max(hi[1] - lo[1]);
+        let scale = if tall > wide * 0.05 { 1.0 / tall } else { 1.0 / wide.max(1e-6) };
+        Self::from_mesh(model, 0, &|v: [f32; 3]| std::array::from_fn(|k| (v[k] - root[k]) * scale), true)
+    }
+
+    /// The template of pose `pose` of `model`, its vertices moved by `map`; with the far volume
+    /// when `far` (flocks have none).
+    pub fn from_mesh(model: Arc<crate::assets::Asset>, pose: usize, map: &dyn Fn([f32; 3]) -> [f32; 3], far: bool) -> Option<PlantTemplate> {
+        let pose = model.poses.get(pose)?;
+        let at = |i: u32| -> [f32; 3] { map(pose[i as usize]) };
+        let mut segs = Vec::new();
+        let mut tris = Vec::new();
+        for (ti, t) in model.triangles.iter().enumerate() {
+            let [a, b, c] = t.map(at);
+            let (va, vb, vc) = (f3(a), f3(b), f3(c));
+            let n = (vb - va).cross(vc - va);
+            if n.length() < 1e-12 {
+                continue;
+            }
+            let mat = &model.materials[(model.material[ti] as usize).min(model.materials.len() - 1)];
+            let uv = t.map(|i| model.uv[i as usize]);
+            let texture = mat.texture.filter(|&x| (x as usize) < model.textures.len());
+            let alpha_scale = match texture.map(|x| &model.textures[x as usize]) {
+                Some(tx) if tx.alpha.is_some() => tri_alpha_scale([va, vb, vc], uv) as f32,
+                _ => 0.0,
+            };
+            let code = mesh_code(mat.color.map(|c| crate::render::srgb_encode(c as f64)));
+            let half = (vb - va).length().max((vc - vb).length()).max((va - vc).length()) * 0.5;
+            segs.push(PlantSeg { a, b, ra: half as f32, rb: 0.0, side: c, leaf: false, tri: tris.len() as u32 });
+            tris.push(PlantTri { uv, alpha_scale, texture: texture.unwrap_or(NO_TEXTURE), code });
+        }
+        if segs.is_empty() {
+            return None;
+        }
+        let (mut radius, mut top, mut extent) = (0.0f64, 0.0f64, 0.0f64);
+        for s in &segs {
+            for p in [s.a, s.b, s.side] {
+                radius = radius.max(((p[0] * p[0] + p[1] * p[1]) as f64).sqrt());
+                top = top.max(p[2] as f64);
+                extent = extent.max(f3(p).length());
+            }
+        }
+        let nodes = build_bvh(&mut segs);
+        let mut t = PlantTemplate { segs, nodes, radius, top: top.max(1e-3), extent: extent.max(1e-3), norm: 1.0, far: FarVolume::default(), tris, model: Some(ModelRef(model)) };
+        if far {
+            t.far = FarVolume::bake(&t);
+        }
+        Some(t)
+    }
+
+    /// Distance bound from `p` to segment `i` (a branch, a leaf or a model's triangle).
+    pub fn seg_distance(&self, i: usize, p: V3) -> f64 {
+        let s = &self.segs[i];
+        if s.tri == NO_TRI {
+            return seg_distance(s, p);
+        }
+        let t = &self.tris[s.tri as usize];
+        let (c, w) = tri_closest(f3(s.a), f3(s.b), f3(s.side), p);
+        let d2 = (p - c).dot(p - c);
+        if t.alpha_scale > 0.0
+            && let Some(am) = self.model.as_ref().and_then(|m| m.0.textures.get(t.texture as usize)).and_then(|x| x.alpha.as_ref())
+        {
+            // Every opaque point x of the triangle: |p - x|² ≥ |p - c|² + |c - x|² (c is the
+            // nearest point of the convex triangle), and |c - x| is at least the alpha
+            // distance at c in template units.
+            let (u, v) = tri_uv(t, w);
+            let a = am.distance(u, v).max(0.0) * t.alpha_scale as f64;
+            return (d2 + a * a).sqrt();
+        }
+        d2.sqrt()
+    }
+
+    /// Leaf, and the model color code at `p` for a model's triangle.
+    pub fn seg_look(&self, i: usize, p: V3) -> (bool, Option<u32>) {
+        let s = &self.segs[i];
+        if s.tri == NO_TRI {
+            return (s.leaf, None);
+        }
+        let t = &self.tris[s.tri as usize];
+        let Some(tx) = self.model.as_ref().and_then(|m| m.0.textures.get(t.texture as usize)) else { return (false, Some(t.code)) };
+        let (_, w) = tri_closest(f3(s.a), f3(s.b), f3(s.side), p);
+        let (u, v) = tri_uv(t, w);
+        (false, Some(mesh_code(texture_srgb(tx, u, v))))
+    }
+}
+
+/// Texture coordinates at barycentric weights `w`.
+fn tri_uv(t: &PlantTri, w: [f64; 3]) -> (f64, f64) {
+    let at = |k: usize| t.uv[0][k] as f64 * w[0] + t.uv[1][k] as f64 * w[1] + t.uv[2][k] as f64 * w[2];
+    (at(0), at(1))
+}
+
+/// sRGB color (0..1) of a texture at (u, v): bilinear between the texels, repeating
+/// (march.wgsl `plant_texture`).
+fn texture_srgb(tx: &crate::assets::AssetTexture, u: f64, v: f64) -> [f64; 3] {
+    let (w, h) = (tx.width as f64, tx.height as f64);
+    let x = (u - u.floor()) * w - 0.5;
+    let y = (1.0 - (v - v.floor())) * h - 0.5;
+    let (x0, y0) = (x.floor(), y.floor());
+    let (fx, fy) = (x - x0, y - y0);
+    let at = |i: f64, j: f64| {
+        let i = (i as i64).rem_euclid(tx.width as i64) as usize;
+        let j = (j as i64).rem_euclid(tx.height as i64) as usize;
+        tx.texels[j * tx.width as usize + i].map(|c| c as f64 / 255.0)
+    };
+    let (a, b, c, d) = (at(x0, y0), at(x0 + 1.0, y0), at(x0, y0 + 1.0), at(x0 + 1.0, y0 + 1.0));
+    std::array::from_fn(|k| {
+        let top = a[k] + (b[k] - a[k]) * fx;
+        let bottom = c[k] + (d[k] - c[k]) * fx;
+        top + (bottom - top) * fy
+    })
+}
+
+/// Template units per texture unit at least for a triangle (`PlantTri::alpha_scale`): 1 /
+/// the largest singular value of the map from the triangle's plane to its texture
+/// coordinates. 0 when the map is degenerate or the coordinates cross a texture edge (the
+/// alpha map does not wrap).
+fn tri_alpha_scale(p: [V3; 3], uv: [[f32; 2]; 3]) -> f64 {
+    for k in 0..2 {
+        let lo = uv.iter().map(|t| t[k] as f64).fold(f64::MAX, f64::min);
+        let hi = uv.iter().map(|t| t[k] as f64).fold(f64::MIN, f64::max);
+        if lo.floor() != (hi - 1e-6).floor() {
+            return 0.0;
+        }
+    }
+    let (e1, e2) = (p[1] - p[0], p[2] - p[0]);
+    let x = e1.normalize();
+    let y = e1.cross(e2).cross(e1).normalize();
+    // Plane coordinates of the edges, and the texture deltas.
+    let (a, b, c, d) = (e1.dot(x), e2.dot(x), e1.dot(y), e2.dot(y));
+    let det = a * d - b * c;
+    if det.abs() < 1e-14 {
+        return 0.0;
+    }
+    let t = |i: usize, k: usize| (uv[i][k] - uv[0][k]) as f64;
+    // J = T E⁻¹ with E = [[a, b], [c, d]], T = [[t1u, t2u], [t1v, t2v]].
+    let (ia, ib, ic, id) = (d / det, -b / det, -c / det, a / det);
+    let j = [[t(1, 0) * ia + t(2, 0) * ic, t(1, 0) * ib + t(2, 0) * id], [t(1, 1) * ia + t(2, 1) * ic, t(1, 1) * ib + t(2, 1) * id]];
+    // Largest singular value: square root of the largest eigenvalue of JᵀJ.
+    let (m00, m01, m11) = (j[0][0] * j[0][0] + j[1][0] * j[1][0], j[0][0] * j[0][1] + j[1][0] * j[1][1], j[0][1] * j[0][1] + j[1][1] * j[1][1]);
+    let tr = 0.5 * (m00 + m11);
+    let s = (tr + ((0.5 * (m00 - m11)).powi(2) + m01 * m01).sqrt()).sqrt();
+    if s > 1e-12 { 1.0 / s } else { 0.0 }
+}
+
+impl PlantTemplate {
 
     /// Distance from `p` (template units) to the plant, if below `limit`: distance and the
     /// segment. Level of detail: nodes and segments thinner than `min_size` are left out.
@@ -961,7 +1266,7 @@ impl PlantTemplate {
                     if seg_size(&self.segs[i as usize]) < min_size {
                         continue;
                     }
-                    let d = seg_distance(&self.segs[i as usize], p);
+                    let d = self.seg_distance(i as usize, p);
                     if d < best.0 {
                         best = (d, i as usize);
                     }
@@ -998,6 +1303,9 @@ fn box_distance(p: V3, n: &PlantNode) -> f64 {
 /// Divisor of a segment's distance bound: the rate of its radius (branches) or width (leaves)
 /// change along it.
 fn seg_norm(s: &PlantSeg) -> f64 {
+    if s.tri != NO_TRI {
+        return 1.0;
+    }
     let len = (f3(s.b) - f3(s.a)).length().max(1e-10);
     let k = if s.leaf { 4.0 * s.ra as f64 / len } else { (s.ra as f64 - s.rb as f64) / len };
     (1.0 + k * k).sqrt()
@@ -1039,6 +1347,9 @@ pub fn seg_size(s: &PlantSeg) -> f32 {
 
 /// Bounding box of a segment (with its radius or half width).
 fn seg_box(s: &PlantSeg) -> ([f32; 3], [f32; 3]) {
+    if s.tri != NO_TRI {
+        return (std::array::from_fn(|k| s.a[k].min(s.b[k]).min(s.side[k])), std::array::from_fn(|k| s.a[k].max(s.b[k]).max(s.side[k])));
+    }
     let r = s.ra.max(s.rb);
     (std::array::from_fn(|k| s.a[k].min(s.b[k]) - r), std::array::from_fn(|k| s.a[k].max(s.b[k]) + r))
 }
@@ -1050,7 +1361,7 @@ fn build_bvh(segs: &mut [PlantSeg]) -> Vec<PlantNode> {
     if segs.is_empty() {
         return nodes;
     }
-    let centroid = |s: &PlantSeg| -> [f32; 3] { std::array::from_fn(|k| (s.a[k] + s.b[k]) * 0.5) };
+    let centroid = |s: &PlantSeg| -> [f32; 3] { if s.tri != NO_TRI { std::array::from_fn(|k| (s.a[k] + s.b[k] + s.side[k]) / 3.0) } else { std::array::from_fn(|k| (s.a[k] + s.b[k]) * 0.5) } };
     nodes.push(PlantNode { lo: [0.0; 3], hi: [0.0; 3], start: 0, count: 0, size: 0.0 });
     let mut stack = vec![(0usize, 0usize, segs.len())];
     while let Some((ni, s, e)) = stack.pop() {
@@ -1358,6 +1669,8 @@ pub struct PlantHit {
     pub species: usize,
     pub leaf: bool,
     pub height: f64,
+    /// Model plants: the color code of the surface ([`mesh_code`]).
+    pub mesh: Option<u32>,
 }
 
 /// Color value that stands for a plant color (`Shader::gradient` and march.wgsl `gradient`
@@ -1374,6 +1687,9 @@ impl PlantHit {
     /// stays below `PLANT_HEIGHT_MAX`: in f32 near 1e5 a value closer to the next integer rounds
     /// up to it (the GPU then decoded the next species).
     pub fn color_value(&self, object: usize) -> f64 {
+        if let Some(m) = self.mesh {
+            return MESH_COLOR + m as f64;
+        }
         PLANT_COLOR + 2.0 * (object * MAX_SPECIES + self.species) as f64 + if self.leaf { 1.0 } else { 0.0 } + self.height.clamp(0.0, PLANT_HEIGHT_MAX)
     }
 }
@@ -1444,7 +1760,7 @@ impl PlantField {
     /// `far_size`: plants shorter than this (local units) take their far volume (0: never).
     pub fn nearest(&self, a: &[f64; 16], q: V3, phase: f64, limit: f64, min_size: f64, far_size: f64) -> Option<PlantHit> {
         let level = ((sample_u() * FAR_LEVELS.len() as f64) as usize).min(FAR_LEVELS.len() - 1);
-        let mut best = PlantHit { d: limit, species: 0, leaf: false, height: 0.0 };
+        let mut best = PlantHit { d: limit, species: 0, leaf: false, height: 0.0, mesh: None };
         let land = self.kind == crate::compose::LANDSCAPE_KIND;
         let (steep, land_top) = if land { crate::landscape::bounds(a) } else { (0.0, 0.0) };
         let ground_top = if land { land_top } else { a[0].abs() + a[2].abs() };
@@ -1469,7 +1785,7 @@ impl PlantField {
             let edge = (q.x - (ci - 2) as f64 * c).min((ci + 3) as f64 * c - q.x).min(q.y - (cj - 2) as f64 * c).min((cj + 3) as f64 * c - q.y);
             let far = (edge - 0.2 * c).max(above);
             if far < best.d {
-                best = PlantHit { d: far, species: k, leaf: false, height: 0.0 };
+                best = PlantHit { d: far, species: k, leaf: false, height: 0.0, mesh: None };
             }
             // Above every plant of the 5 x 5 cells (their roots are within 3.6 cells).
             if q.z - top_at(3.6 * c) - s.height * t.top >= best.d {
@@ -1536,11 +1852,11 @@ impl PlantField {
                     let lim = best.d / size * warp;
                     full = Some(t.distance(p, lim, min_size / size).map_or((lim, None), |(d, seg)| (d, Some(seg))));
                 }
-                let (mut d, mut leaf, mut height) = (f64::MAX, false, (p.z / t.top).clamp(0.0, 1.0));
+                let (mut d, mut leaf, mut height, mut mesh) = (f64::MAX, false, (p.z / t.top).clamp(0.0, 1.0), None);
                 if let Some((df, seg)) = full {
                     d = df;
                     if let Some(seg) = seg {
-                        leaf = t.segs[seg].leaf;
+                        (leaf, mesh) = t.seg_look(seg, p);
                     }
                 }
                 if r < FAR_BLEND {
@@ -1548,7 +1864,7 @@ impl PlantField {
                     let w = ((r - 1.0) / (FAR_BLEND - 1.0)).clamp(0.0, 1.0);
                     let dm = if full.is_some() { df + (d - df) * w } else { df };
                     if full.is_none() || df < d {
-                        (leaf, height) = t.far.code(p);
+                        (leaf, height, mesh) = t.far.code(p);
                     }
                     d = dm;
                 }
@@ -1557,7 +1873,7 @@ impl PlantField {
                 }
                 let d = d * size / warp;
                 if d < best.d {
-                    best = PlantHit { d, species: k, leaf, height };
+                    best = PlantHit { d, species: k, leaf, height, mesh };
                 }
             }
         }
@@ -1568,6 +1884,65 @@ impl PlantField {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Model plants: the distance never exceeds the way to an opaque point of a triangle
+    /// (points sampled on the cards where the alpha distance map is 0), and it reaches
+    /// through the cards' empty parts.
+    #[test]
+    fn model_plants_stay_a_distance_bound() {
+        for name in ["Grass 1", "Palm straight", "Bush 1", "Rock 2"] {
+            let t = PlantTemplate::from_model(name).unwrap_or_else(|| panic!("{name}"));
+            assert!((t.top - 1.0).abs() < 1e-3, "{name}: top {}", t.top);
+            let model = &t.model.as_ref().unwrap().0;
+            let mut rng = Rng(7);
+            // Opaque points on the triangles.
+            let mut opaque = Vec::new();
+            let per = (3000 / t.segs.len()).clamp(12, 600);
+            for s in t.segs.iter().step_by((t.segs.len() / 300).max(1)) {
+                let tri = &t.tris[s.tri as usize];
+                for _ in 0..per {
+                    let (mut a, mut b) = (rng.next(), rng.next());
+                    if a + b > 1.0 {
+                        (a, b) = (1.0 - a, 1.0 - b);
+                    }
+                    let w = [1.0 - a - b, a, b];
+                    let (u, v) = tri_uv(tri, w);
+                    let am = model.textures.get(tri.texture as usize).and_then(|x| x.alpha.as_ref());
+                    if am.is_some_and(|am| am.distance(u, v) > 0.0) {
+                        continue;
+                    }
+                    // A map texel of 0 only says an opaque texel is within about one map texel.
+                    let tol = am.map_or(0.0, |am| 2.0 * ((1.0 / am.width as f64).powi(2) + (1.0 / am.height as f64).powi(2)).sqrt() * tri.alpha_scale as f64);
+                    opaque.push((f3(s.a) * w[0] + f3(s.b) * w[1] + f3(s.side) * w[2], tol));
+                }
+            }
+            assert!(opaque.len() > 100, "{name}: {} opaque points", opaque.len());
+            let mut through = 0;
+            for _ in 0..400 {
+                let p = v3((rng.next() - 0.5) * 2.0 * t.radius, (rng.next() - 0.5) * 2.0 * t.radius, rng.next() * 1.2 - 0.1);
+                let d = t.distance(p, 1e9, 0.0).map_or(1e9, |h| h.0);
+                let near = opaque.iter().map(|(x, tol)| (p - *x).length() + tol).fold(f64::MAX, f64::min);
+                assert!(d <= near + 1e-6, "{name}: {d} > {near} at {p:?}");
+                let plain = t.segs.iter().map(|s| tri_closest(f3(s.a), f3(s.b), f3(s.side), p).0).map(|c| (p - c).length()).fold(f64::MAX, f64::min);
+                if d > plain * 1.05 + 1e-4 {
+                    through += 1;
+                }
+            }
+            let cards = t.tris.iter().any(|x| x.alpha_scale > 0.0);
+            assert!(!cards || through > 0, "{name}: the alpha reached past the cards at {through} of 400 points");
+        }
+    }
+
+    #[test]
+    fn every_library_plant_makes_a_template() {
+        for name in PlantSpecies::model_names() {
+            let s = PlantSpecies::model_preset(name).unwrap();
+            assert!(s.check().is_none(), "{name}");
+            let t = PlantTemplate::grow(&s);
+            assert!(!t.tris.is_empty() && t.segs.len() == t.tris.len(), "{name}");
+            assert!(t.radius > 0.0 && t.radius < 50.0, "{name}: radius {}", t.radius);
+        }
+    }
 
     #[test]
     fn far_volumes_follow_the_plants() {

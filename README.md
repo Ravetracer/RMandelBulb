@@ -26,6 +26,9 @@ modern egui interface and import of Mandelbulb3D parameters.
   fast ambient occlusion, sky/ground ambient, gradient coloring (iterations, orbit trap, radius,
   normal), glossy reflections and frosted glass, depth fog with light scattering (light beams
   through gaps, lit haze), glow, depth of field, cutting planes, filmic tone mapping, vignette.
+- **Model library**: about 100 low-poly plants, trees, grass, rocks and animals, embedded in
+  a compressed pack (7.5 MB). Plants, trees and rocks grow on the seabed, on landscapes and on
+  any surface like the L-system plants; leaves on transparent cards are seen through.
 - **Drivers**: any scene value driven by an expression of time in animations
   (`value + 0.6 * sin(t * 3)`, `noise`, other values with `@path`).
 - **Render queue**: images and animations one after the other (File › Render queue…,
@@ -192,3 +195,9 @@ denoiser the noise pattern stays the same from frame to frame and does not flick
 ## License
 
 GNU LGPL 2.1 or later, like Mandelbulb3D (see `LICENSE` and `NOTICE`).
+
+The models of the built-in library come from OpenGameArt.org and are public domain (CC0),
+except these, used under the terms their author sets:
+
+- "Fern", "Fern 2" and "Free Palm" by Yughues (CC-BY): <https://yughues.artstation.com>
+- "Palm Tree V2" by Nobiax / Yughues (free to use with a link): <https://nobiax.deviantart.com>

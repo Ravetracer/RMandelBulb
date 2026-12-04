@@ -388,7 +388,7 @@ fn volumes_gpu(prog: &Program) -> Vec<u32> {
 }
 
 /// Words per flock block (march.wgsl `flock_de`).
-const FLOCK_BLOCK: usize = 20;
+const FLOCK_BLOCK: usize = 22;
 
 /// The flocks (march.wgsl `flock_de`): word 30 of the first header points to a directory
 /// (count, then one block offset per drawn flock). A block: kind, grid corner (3), cell, cells
@@ -407,12 +407,25 @@ fn flocks_gpu(prog: &Program, out: &mut Vec<u32>) {
         out[dir + 1 + k] = b as u32;
         out.resize(b + FLOCK_BLOCK, 0);
         out[b] = look.kind.index();
-        out[b + 11] = f(look.kind.reach());
         for i in 0..3 {
             out[b + 12 + i] = look.body[i].to_bits();
             out[b + 15 + i] = look.wing[i].to_bits();
         }
         out[b + 18] = look.shade.to_bits();
+        out[b + 11] = f(look.reach());
+        // Models: a table of the poses' templates (nodes, node count, segments) at word 20,
+        // the pose count at 21.
+        if let Some(m) = &look.model {
+            let tex_at = model_textures_gpu(out, &m.poses[0]);
+            let mut table = Vec::new();
+            for t in &m.poses {
+                let (nodes, segs) = template_gpu(out, t, &tex_at);
+                table.extend([nodes as u32, t.nodes.len() as u32, segs as u32]);
+            }
+            out[b + 20] = out.len() as u32;
+            out[b + 21] = m.poses.len() as u32;
+            out.extend(table);
+        }
         let Some(g) = &field.grids[k] else { continue };
         let starts = out.len();
         out.extend(&g.starts);
@@ -476,26 +489,64 @@ fn plants_gpu(prog: &Program, out: &mut Vec<u32>) {
     covers_gpu(prog, out);
 }
 
+/// Model plants and flocks: the model's textures (march.wgsl `plant_tri`): width, height,
+/// alpha width, alpha height, alpha offset (0: none), texels (r | g << 8 | b << 16), alpha
+/// distances. Returns each texture's offset.
+fn model_textures_gpu(out: &mut Vec<u32>, t: &rmb_core::plants::PlantTemplate) -> Vec<u32> {
+    let mut tex_at = Vec::new();
+    if let Some(m) = &t.model {
+        for tx in &m.0.textures {
+            tex_at.push(out.len() as u32);
+            let (aw, ah) = tx.alpha.as_ref().map_or((0, 0), |a| (a.width, a.height));
+            let at = out.len();
+            out.extend([tx.width, tx.height, aw, ah, 0]);
+            out.extend(tx.texels.iter().map(|c| c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16));
+            if let Some(a) = &tx.alpha {
+                out[at + 4] = out.len() as u32;
+                out.extend(a.dist.iter().map(|&d| d as u32));
+            }
+        }
+    }
+    tex_at
+}
+
+/// Appends a plant template (march.wgsl `plant_tpl`): its nodes, the triangles' extras (8
+/// words: texture coordinates, alpha scale, texture offset from `tex_at` or the color code |
+/// 1 << 31) and the segments (12 words; triangles: corners a, b, side, kind 2 in word 3, the
+/// extras' offset in word 11). Returns the offsets of the nodes and of the segments.
+fn template_gpu(out: &mut Vec<u32>, t: &rmb_core::plants::PlantTemplate, tex_at: &[u32]) -> (usize, usize) {
+    let nodes = out.len();
+    for n in &t.nodes {
+        out.extend(n.lo.iter().chain(&n.hi).map(|x| x.to_bits()));
+        out.extend([n.start, n.count, n.size.to_bits()]);
+    }
+    let extras = out.len();
+    for tri in &t.tris {
+        out.extend(tri.uv.iter().flatten().map(|x| x.to_bits()));
+        out.push(tri.alpha_scale.to_bits());
+        out.push(tex_at.get(tri.texture as usize).copied().unwrap_or(tri.code | 1 << 31));
+    }
+    let segs = out.len();
+    for g in &t.segs {
+        let tri = g.tri != rmb_core::plants::NO_TRI;
+        out.extend(g.a.map(f32::to_bits));
+        out.push(if tri { 2.0f32 } else if g.leaf { 1.0 } else { 0.0 }.to_bits());
+        out.extend(g.b.map(f32::to_bits));
+        out.push(g.ra.to_bits());
+        out.extend(g.side.map(f32::to_bits));
+        out.push(if tri { (extras + g.tri as usize * 8) as u32 } else { g.rb.to_bits() });
+    }
+    (nodes, segs)
+}
+
 /// Writes species `s` into the block at `b` (march.wgsl `PLANT_BLOCK`; its template's nodes
 /// and segments are appended): cell, share, clumping, height, variation, sway, salt, radius,
 /// top, nodes, node count, segments, colors at 12..23, norm at 24, reach at 25.
 fn species_block(out: &mut Vec<u32>, b: usize, s: &rmb_core::plants::PlacedSpecies, reach: f64) {
     let f = |x: f64| (x as f32).to_bits();
     let t = &s.template;
-    let nodes = out.len();
-    for n in &t.nodes {
-        out.extend(n.lo.iter().chain(&n.hi).map(|x| x.to_bits()));
-        out.extend([n.start, n.count, n.size.to_bits()]);
-    }
-    let segs = out.len();
-    for g in &t.segs {
-        out.extend(g.a.map(f32::to_bits));
-        out.push(if g.leaf { 1.0f32 } else { 0.0 }.to_bits());
-        out.extend(g.b.map(f32::to_bits));
-        out.push(g.ra.to_bits());
-        out.extend(g.side.map(f32::to_bits));
-        out.push(g.rb.to_bits());
-    }
+    let tex_at = model_textures_gpu(out, t);
+    let (nodes, segs) = template_gpu(out, t, &tex_at);
     let head = [f(s.cell), f(s.share), f(s.clumping), f(s.height), f(s.variation), f(s.sway), s.salt as u32, f(t.radius), f(t.top), nodes as u32, t.nodes.len() as u32, segs as u32];
     out[b..b + head.len()].copy_from_slice(&head);
     let colors = s.branch_colors.iter().chain(&s.leaf_colors).flatten().map(|c| c.to_bits());

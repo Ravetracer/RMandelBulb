@@ -11,6 +11,8 @@ fn main() {
     let n: u32 = args.get(k + 1).and_then(|s| s.parse().ok()).unwrap_or(4);
     let h = (w as f64 / scene.aspect()).round() as u32;
     let t = std::time::Instant::now();
+    let missing = rmb_core::compose::load_models(&scene);
+    assert!(missing.is_empty(), "{missing:?}");
     let mut r = rmb_core::render::cpu::CpuRenderer::new(scene.clone(), w, h);
     for _ in 0..n {
         r.render_pass();

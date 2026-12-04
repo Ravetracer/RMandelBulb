@@ -1241,6 +1241,9 @@ fn seabed_color(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, q: vec3<f32>, size: 
 // (u32), lowest and highest height above the sea, steepest slope (26..29). A segment: a, leaf (1),
 // b, ra, side, rb (12 words); nodes as the models' (8 words).
 const PLANT_COLOR: f32 = 100000.0;
+// Mirrors plants::MESH_COLOR: model plants' colors (code: 7 bits sRGB per channel).
+const MESH_COLOR: f32 = 4000000.0;
+const MESH_SHINE: f32 = 0.2;
 // Mirrors plants::PLANT_HEIGHT_MAX (f32 steps are 1/128 near PLANT_COLOR).
 const PLANT_HEIGHT_MAX: f32 = 0.98;
 const PLANT_SPECIES: u32 = 4u;
@@ -1248,8 +1251,138 @@ const PLANT_BLOCK: u32 = 32u;
 const PLANT_SWAY: f32 = 0.15;
 const PLANT_STACK: u32 = 16u;
 
-// Mirrors plants::seg_distance.
+// Mirrors plants::tri_closest: barycentric weights of the closest point of triangle a b c to p.
+fn plant_tri_closest(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
+    let ab = b - a;
+    let ac = c - a;
+    let ap = p - a;
+    let d1 = dot(ab, ap);
+    let d2 = dot(ac, ap);
+    if (d1 <= 0.0 && d2 <= 0.0) {
+        return vec3<f32>(1.0, 0.0, 0.0);
+    }
+    let bp = p - b;
+    let d3 = dot(ab, bp);
+    let d4 = dot(ac, bp);
+    if (d3 >= 0.0 && d4 <= d3) {
+        return vec3<f32>(0.0, 1.0, 0.0);
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if (vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0) {
+        let v = d1 / (d1 - d3);
+        return vec3<f32>(1.0 - v, v, 0.0);
+    }
+    let cp = p - c;
+    let d5 = dot(ab, cp);
+    let d6 = dot(ac, cp);
+    if (d6 >= 0.0 && d5 <= d6) {
+        return vec3<f32>(0.0, 0.0, 1.0);
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if (vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0) {
+        let w = d2 / (d2 - d6);
+        return vec3<f32>(1.0 - w, 0.0, w);
+    }
+    let va = d3 * d6 - d5 * d4;
+    if (va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0) {
+        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return vec3<f32>(0.0, 1.0 - w, w);
+    }
+    let denom = 1.0 / max(va + vb + vc, 1.0e-30);
+    let v = vb * denom;
+    let w = vc * denom;
+    return vec3<f32>(1.0 - v - w, v, w);
+}
+
+// Texture coordinates of a model triangle's extras e at barycentric weights w.
+fn tri_uv(e: u32, w: vec3<f32>) -> vec2<f32> {
+    return vec2<f32>(vol_f(e), vol_f(e + 1u)) * w.x + vec2<f32>(vol_f(e + 2u), vol_f(e + 3u)) * w.y + vec2<f32>(vol_f(e + 4u), vol_f(e + 5u)) * w.z;
+}
+
+// Texel (i, j) of a w × h map at base, repeating.
+fn tex_index(base: u32, w: u32, h: u32, i: f32, j: f32) -> u32 {
+    let x = u32(((i32(i) % i32(w)) + i32(w)) % i32(w));
+    let y = u32(((i32(j) % i32(h)) + i32(h)) % i32(h));
+    return base + y * w + x;
+}
+
+// Mirrors assets::AlphaMap::distance for texture header t.
+fn plant_alpha(t: u32, uv: vec2<f32>) -> f32 {
+    let w = vols[t + 2u];
+    let h = vols[t + 3u];
+    let base = vols[t + 4u];
+    let x = (uv.x - floor(uv.x)) * f32(w) - 0.5;
+    let y = (1.0 - (uv.y - floor(uv.y))) * f32(h) - 0.5;
+    let x0 = floor(x);
+    let y0 = floor(y);
+    let a = f32(vols[tex_index(base, w, h, x0, y0)]);
+    let b = f32(vols[tex_index(base, w, h, x0 + 1.0, y0)]);
+    let c = f32(vols[tex_index(base, w, h, x0, y0 + 1.0)]);
+    let d = f32(vols[tex_index(base, w, h, x0 + 1.0, y0 + 1.0)]);
+    let top = mix(a, b, x - x0);
+    let bottom = mix(c, d, x - x0);
+    return mix(top, bottom, y - y0) / 255.0 * 0.25 - 0.5 * sqrt(1.0 / f32(w * w) + 1.0 / f32(h * h));
+}
+
+// Mirrors plants::texture_srgb for texture header t.
+fn plant_texture(t: u32, uv: vec2<f32>) -> vec3<f32> {
+    let w = vols[t];
+    let h = vols[t + 1u];
+    let base = t + 5u;
+    let x = (uv.x - floor(uv.x)) * f32(w) - 0.5;
+    let y = (1.0 - (uv.y - floor(uv.y))) * f32(h) - 0.5;
+    let x0 = floor(x);
+    let y0 = floor(y);
+    let a = unpack4x8unorm(vols[tex_index(base, w, h, x0, y0)]).xyz;
+    let b = unpack4x8unorm(vols[tex_index(base, w, h, x0 + 1.0, y0)]).xyz;
+    let c = unpack4x8unorm(vols[tex_index(base, w, h, x0, y0 + 1.0)]).xyz;
+    let d = unpack4x8unorm(vols[tex_index(base, w, h, x0 + 1.0, y0 + 1.0)]).xyz;
+    return mix(mix(a, b, x - x0), mix(c, d, x - x0), y - y0);
+}
+
+// Mirrors PlantTemplate::seg_distance for a model's triangle (segment record o).
+fn plant_tri(o: u32, p: vec3<f32>) -> f32 {
+    let a = vol_v3(o);
+    let b = vol_v3(o + 4u);
+    let c = vol_v3(o + 8u);
+    let w = plant_tri_closest(a, b, c, p);
+    let x = a * w.x + b * w.y + c * w.z;
+    var d2 = dot(p - x, p - x);
+    let e = vols[o + 11u];
+    let asc = vol_f(e + 6u);
+    if (asc > 0.0) {
+        let ad = max(plant_alpha(vols[e + 7u], tri_uv(e, w)), 0.0) * asc;
+        d2 += ad * ad;
+    }
+    return sqrt(d2);
+}
+
+// Mirrors PlantTemplate::seg_look for a model's triangle: 2 + the color code at p.
+fn plant_tri_look(o: u32, p: vec3<f32>) -> f32 {
+    let e = vols[o + 11u];
+    let t = vols[e + 7u];
+    if (t >= 0x80000000u) {
+        return 2.0 + f32(t & 0x7fffffffu);
+    }
+    let w = plant_tri_closest(vol_v3(o), vol_v3(o + 4u), vol_v3(o + 8u), p);
+    let q = vec3<u32>(round(clamp(plant_texture(t, tri_uv(e, w)), vec3<f32>(0.0), vec3<f32>(1.0)) * 127.0));
+    return 2.0 + f32((q.x << 14u) | (q.y << 7u) | q.z);
+}
+
+// Leaf (1), branch (0) or a model's color (2 + code) of segment record o at p.
+fn plant_look(o: u32, p: vec3<f32>) -> f32 {
+    let k = vol_f(o + 3u);
+    if (MESH_PLANTS && k > 1.5) {
+        return plant_tri_look(o, p);
+    }
+    return k;
+}
+
+// Mirrors plants::seg_distance (and PlantTemplate::seg_distance for triangles).
 fn plant_seg(o: u32, p: vec3<f32>) -> f32 {
+    if (MESH_PLANTS && vol_f(o + 3u) > 1.5) {
+        return plant_tri(o, p);
+    }
     let a = vol_v3(o);
     let b = vol_v3(o + 4u);
     let ra = vol_f(o + 7u);
@@ -1562,7 +1695,7 @@ fn plant_de(j: u32, kind: u32, a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: v
                 if (r.y >= 0.0) {
                     d = r.x;
                     full_hit = true;
-                    leaf = vol_f(segs + u32(r.y) * 12u + 3u);
+                    leaf = plant_look(segs + u32(r.y) * 12u, p);
                 }
             }
             if (FAR_PLANTS && rr < FAR_BLEND) {
@@ -1575,8 +1708,13 @@ fn plant_de(j: u32, kind: u32, a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: v
                 }
                 if (!has_full || df < d) {
                     let code = far_code(fv, p);
-                    leaf = select(0.0, 1.0, code >= 1.0);
-                    hgt = fract(code);
+                    if (code >= 2.0) {
+                        leaf = code;
+                        hgt = 0.0;
+                    } else {
+                        leaf = select(0.0, 1.0, code >= 1.0);
+                        hgt = fract(code);
+                    }
                 }
                 d = dm;
             }
@@ -1634,7 +1772,7 @@ fn cover_root(sb: u32, rb: u32, q: vec3<f32>, phase: f32, min_size: f32, best_in
     if (r.y >= 0.0) {
         let dd = r.x * size / warp;
         if (dd < best.x) {
-            best = vec4<f32>(dd, f32(k), vol_f(segs + u32(r.y) * 12u + 3u), clamp(p.z / top, 0.0, 1.0));
+            best = vec4<f32>(dd, f32(k), plant_look(segs + u32(r.y) * 12u, p), clamp(p.z / top, 0.0, 1.0));
         }
     }
     return best;
@@ -1729,6 +1867,9 @@ fn cover_union(p: vec3<f32>, o_in: Orbit) -> Orbit {
             b.escaped = true;
             b.obj = host;
             b.pc = PLANT_COLOR + 2.0 * f32((COVER_BASE + c) * PLANT_SPECIES + u32(r.y)) + r.z + min(r.w, PLANT_HEIGHT_MAX);
+            if (MESH_PLANTS && r.z >= 2.0) {
+                b.pc = MESH_COLOR + r.z - 2.0;
+            }
             o = b;
         }
     }
@@ -1738,8 +1879,9 @@ fn cover_union(p: vec3<f32>, o_in: Orbit) -> Orbit {
 // Flocks (mirrors flock.rs; renderer.rs flocks_gpu): vols[30] points to a directory (count,
 // then one block of FLOCK_BLOCK words per drawn flock: kind, grid corner (3), cell, cells per
 // axis (3), cell starts offset, boids offset, largest reach, shape reach, body color (3), wing
-// color (3), shade, has boids); boids of 12 words (position, size, heading, wing angle, up,
-// shade). Color values from FLOCK_COLOR (flock::FLOCK_COLOR): 2 × flock + part + shade.
+// color (3), shade, has boids, models: pose table (nodes, node count, segments per pose; 0:
+// the simple shape), pose count); boids of 12 words (position, size, heading, wing angle or
+// models' pose, up, shade). Color values from FLOCK_COLOR (flock::FLOCK_COLOR): 2 × flock + part + shade.
 const FLOCK_COLOR: f32 = 60000.0;
 
 // Mirrors flock::round_cone.
@@ -1907,7 +2049,18 @@ fn flock_de(p: vec3<f32>, limit: f32) -> vec4<f32> {
                         let bx = vol_v3(b + 4u);
                         let bz = vol_v3(b + 8u);
                         let by = cross(bz, bx);
-                        let sh = boid_shape(kind, vec3<f32>(dot(d, bx), dot(d, by), dot(d, bz)) / size, vol_f(b + 7u));
+                        let q = vec3<f32>(dot(d, bx), dot(d, by), dot(d, bz)) / size;
+                        // Models (mirrors FlockField::nearest): the template of the beat's pose.
+                        let table = vols[fb + 20u];
+                        if (MESH_PLANTS && table != 0u) {
+                            let e = table + min(u32(vol_f(b + 7u)), vols[fb + 21u] - 1u) * 3u;
+                            let r = plant_tpl(vols[e], vols[e + 1u], vols[e + 2u], 1.0, q, best.x / size, 0.0);
+                            if (r.y >= 0.0 && r.x * size < best.x) {
+                                best = vec4<f32>(r.x * size, f32(fi), plant_look(vols[e + 2u] + u32(r.y) * 12u, q), vol_f(b + 11u));
+                            }
+                            continue;
+                        }
+                        let sh = boid_shape(kind, q, vol_f(b + 7u));
                         let dd = sh.x * size;
                         if (dd < best.x) {
                             best = vec4<f32>(dd, f32(fi), sh.y, vol_f(b + 11u));
@@ -1930,6 +2083,9 @@ fn flock_union(p: vec3<f32>, o_in: Orbit) -> Orbit {
         b.escaped = true;
         b.obj = 0u;
         b.pc = FLOCK_COLOR + 2.0 * r.y + r.z + min(r.w, 0.98);
+        if (MESH_PLANTS && r.z >= 2.0) {
+            b.pc = MESH_COLOR + r.z - 2.0;
+        }
         o = b;
     }
     return o;
@@ -4604,6 +4760,9 @@ fn color_value(h: Hit, n: vec3<f32>, pos: vec3<f32>) -> f32 {
                 let ground = max(prim_de(kind, ob.prim, ob.prim2, ob.prim3, ob.julia, q), h.eps / ob.inv0.w);
                 let ph = plant_de(o.obj - 1u, kind, ob.prim, ob.prim2, ob.prim3, ob.julia, ob.mat2.z, q, ob.comb.x, ground, plant_lod(pos, ob.inv0.w), plant_far(pos, ob.inv0.w));
                 if (ph.x < ground) {
+                    if (MESH_PLANTS && ph.z >= 2.0) {
+                        return MESH_COLOR + ph.z - 2.0;
+                    }
                     return PLANT_COLOR + 2.0 * f32((o.obj - 1u) * PLANT_SPECIES + u32(ph.y)) + ph.z + min(ph.w, PLANT_HEIGHT_MAX);
                 }
             }
@@ -4669,11 +4828,12 @@ fn gradient(obj: u32, v_in: f32, dist: f32) -> Colors {
     // Plants (mirrors plants::decode_color): their own colors, the highlight of the
     // material's first color.
     var v = v_in;
-    let plant = (PLANTS || COVER) && v_in >= PLANT_COLOR;
+    let mesh = MESH_PLANTS && v_in >= MESH_COLOR;
+    let plant = (PLANTS || COVER) && v_in >= PLANT_COLOR && !mesh;
     // Flocks (mirrors FlockField::color): their own colors, the highlight of the material's
     // first color.
     let flock = FLOCKS && v_in >= FLOCK_COLOR && v_in < PLANT_COLOR;
-    if (plant || flock) {
+    if (plant || flock || mesh) {
         v = 0.0;
     }
     let ms = mat_of(obj);
@@ -4732,6 +4892,14 @@ fn gradient(obj: u32, v_in: f32, dist: f32) -> Colors {
         }
         let s = blocks + ((k / 2u) % PLANT_SPECIES) * PLANT_BLOCK + 12u + (k % 2u) * 6u;
         c.base = mix(vol_v3(s), vol_v3(s + 3u), f);
+        c.trans = 0.0;
+        c.emis = 0.0;
+    }
+    if (mesh) {
+        // Mirrors plants::mesh_color.
+        let code = u32(v_in - MESH_COLOR);
+        c.base = srgb_decode3(vec3<f32>(f32((code >> 14u) & 127u), f32((code >> 7u) & 127u), f32(code & 127u)) / 127.0);
+        c.spec = c.spec * MESH_SHINE;
         c.trans = 0.0;
         c.emis = 0.0;
     }
