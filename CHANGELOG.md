@@ -12,6 +12,8 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+## [1.18.0] - 2026-12-05
+
 - Fractal relief on a planet (object › Fractal relief): a Julia or Mandelbrot set laid on the
   sphere becomes a high plateau with mountain ridges along its filaments, the land far from
   it sinks toward the sea floor. It adds to the noise relief and stays exact close up.
