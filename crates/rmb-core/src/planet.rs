@@ -13,8 +13,9 @@ use crate::math::{V3, v3};
 use crate::scene::ColorStop;
 use serde::{Deserialize, Serialize};
 
-/// Most noise octaves.
-pub const OCTAVES: usize = 16;
+/// Most noise octaves (24: down to about 1/8,000,000 of the size, centimetres on the
+/// default planet).
+pub const OCTAVES: usize = 24;
 /// Strength of the erosion term at erosion 1.
 const EROSION: f64 = 0.35;
 /// Largest gradient of the 3D value noise (-1..1, quintic fade): 2 × 1.875 per axis.
@@ -34,16 +35,28 @@ fn turn(m: &[[f64; 3]; 3], p: V3) -> V3 {
     v3(m[0][0] * p.x + m[0][1] * p.y + m[0][2] * p.z, m[1][0] * p.x + m[1][1] * p.y + m[1][2] * p.z, m[2][0] * p.x + m[2][1] * p.y + m[2][2] * p.z)
 }
 
+/// The integer lattice cell of the floored coordinate `x` (wrapping beyond the i32 range: far
+/// out the cells repeat, which the hashes do not mind; march.wgsl gets the cells the same way
+/// from the CPU).
+fn cell(x: f64) -> i32 {
+    x as i64 as i32
+}
+
 /// 3D value noise -1..1 with its gradient (quintic fade; corner values from `hash3`, the
 /// seed's salt added to z).
 pub(crate) fn noise3_d(p: V3, salt: i32) -> (f64, V3) {
-    let (ix, iy, iz) = (p.x.floor(), p.y.floor(), p.z.floor());
-    let (fx, fy, fz) = (p.x - ix, p.y - iy, p.z - iz);
+    let f = v3(p.x.floor(), p.y.floor(), p.z.floor());
+    noise3_at([cell(f.x), cell(f.y), cell(f.z)], p - f, salt)
+}
+
+/// [`noise3_d`] in the lattice cell `c` at the fraction `f` (0..1 per axis).
+pub(crate) fn noise3_at(c: [i32; 3], f: V3, salt: i32) -> (f64, V3) {
+    let (fx, fy, fz) = (f.x, f.y, f.z);
     let fade = |t: f64| t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
     let dfade = |t: f64| 30.0 * t * t * (t * (t - 2.0) + 1.0);
     let (u, v, w) = (fade(fx), fade(fy), fade(fz));
     let (du, dv, dw) = (dfade(fx), dfade(fy), dfade(fz));
-    let (i, j, k) = (ix as i32, iy as i32, (iz as i32).wrapping_add(salt));
+    let (i, j, k) = (c[0], c[1], c[2].wrapping_add(salt));
     let h = |a: i32, b: i32, c: i32| crate::render::hash3(i.wrapping_add(a), j.wrapping_add(b), k.wrapping_add(c)) as f64;
     let (c000, c100, c010, c110) = (h(0, 0, 0), h(1, 0, 0), h(0, 1, 0), h(1, 1, 0));
     let (c001, c101, c011, c111) = (h(0, 0, 1), h(1, 0, 1), h(0, 1, 1), h(1, 1, 1));
@@ -88,6 +101,13 @@ pub fn planet_detail(a: &[f64; 16], footprint: f64) -> f64 {
 /// The octave sum -1..1-ish at the noise point `p` (= the point on the sphere / size), `up` the
 /// outward direction (the erosion damps by the slope along the ground).
 fn relief(a: &[f64; 16], p: V3, up: V3, detail: f64) -> f64 {
+    relief_walk(a, p, up, detail, OCTAVES, |_, _, _, _| {})
+}
+
+/// [`relief`] over at most `octaves` octaves, calling `each(k, sum, g, n)` after octave `k`
+/// with the sum so far, the summed gradient (in the base frame) the erosion uses and the
+/// octave's noise value.
+fn relief_walk(a: &[f64; 16], p: V3, up: V3, detail: f64, octaves: usize, mut each: impl FnMut(usize, f64, V3, f64)) -> f64 {
     let erosion = a[3].clamp(0.0, 1.0) * EROSION;
     let ridges = a[4].clamp(0.0, 1.0);
     let (salt, gain) = (salt(a), gain(a));
@@ -97,18 +117,18 @@ fn relief(a: &[f64; 16], p: V3, up: V3, detail: f64) -> f64 {
     let mut o = p;
     // Rows of the turn from the base frame to this octave's.
     let mut b = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-    for k in 0..OCTAVES {
+    for k in 0..octaves.min(OCTAVES) {
         let w = (detail - k as f64).clamp(0.0, 1.0);
         if w <= 0.0 {
             break;
         }
-        let off = k as f64 * 17.31;
-        let (n, dn) = noise3_d(o + v3(off, -off, 0.5 * off), salt);
+        let (n, dn) = noise3_d(o + octave_offset(k), salt);
         let v = n + ridges * (1.0 - 2.0 * n.abs() - n);
         // Bᵀ · ∇n: the gradient in the base frame.
         g += v3(b[0][0] * dn.x + b[1][0] * dn.y + b[2][0] * dn.z, b[0][1] * dn.x + b[1][1] * dn.y + b[2][1] * dn.z, b[0][2] * dn.x + b[1][2] * dn.y + b[2][2] * dn.z);
         let gt = g - up * g.dot(up);
         sum += w * amp * v / (1.0 + erosion * gt.dot(gt));
+        each(k, sum, g, n);
         amp *= gain;
         o = turn(&TURN, o) * 2.0;
         b = [0, 1, 2].map(|r| [0, 1, 2].map(|c| TURN[r][0] * b[0][c] + TURN[r][1] * b[1][c] + TURN[r][2] * b[2][c]));
@@ -116,18 +136,35 @@ fn relief(a: &[f64; 16], p: V3, up: V3, detail: f64) -> f64 {
     sum
 }
 
+/// Where octave `k` samples its noise: its point plus this offset.
+fn octave_offset(k: usize) -> V3 {
+    let off = k as f64 * 17.31;
+    v3(off, -off, 0.5 * off)
+}
+
+/// Offsets of the warp's three noises (at half the base frequency).
+const WARP_OFFSETS: [[f64; 3]; 3] = [[5.2, 1.3, 7.7], [1.7, 9.2, 3.4], [8.3, 2.8, 6.1]];
+
+/// The warp's shift of the base point `b` (the point on the sphere / size) and the gradients
+/// (by `b`) of its three components.
+fn warp_shift(a: &[f64; 16], b: V3) -> (V3, [V3; 3]) {
+    let warp = a[5].clamp(0.0, 1.0);
+    if warp <= 0.0 {
+        return (V3::ZERO, [V3::ZERO; 3]);
+    }
+    let s = salt(a);
+    let h = b * 0.5;
+    let k = warp * 0.5;
+    let n = [0, 1, 2].map(|i| noise3_d(h + V3::from_array(WARP_OFFSETS[i]), s + 5 + i as i32));
+    (v3(n[0].0, n[1].0, n[2].0) * k, n.map(|(_, g)| g * (k * 0.5)))
+}
+
 /// Height of the ground above the radius in the direction `u` (unit vector, local), with
 /// `detail` octaves.
 pub fn planet_height(a: &[f64; 16], u: V3, detail: f64) -> f64 {
     let size = a[1].abs().max(1e-6);
-    let mut p = u * (radius(a) / size);
-    let warp = a[5].clamp(0.0, 1.0);
-    if warp > 0.0 {
-        let s = salt(a);
-        let h = p * 0.5;
-        let w = v3(noise3_d(h + v3(5.2, 1.3, 7.7), s + 5).0, noise3_d(h + v3(1.7, 9.2, 3.4), s + 6).0, noise3_d(h + v3(8.3, 2.8, 6.1), s + 7).0);
-        p += w * (warp * 0.5);
-    }
+    let b = u * (radius(a) / size);
+    let p = b + warp_shift(a, b).0;
     a[0].abs() * 0.5 * relief(a, p, u, detail)
 }
 
@@ -177,6 +214,188 @@ pub fn planet_distance(a: &[f64; 16], q: V3, footprint: f64) -> f64 {
         d.min(below)
     } else {
         d
+    }
+}
+
+/// Octave sums the GPU can take from a Taylor expansion at the camera ([`NearFrame::taylor`]).
+pub const NEAR_TAYLOR: usize = 12;
+/// Octave k's sum comes from the expansion while the point lies closer to the camera than
+/// this share of the octave's lattice cell (stretched by the warp), where the expansion's error
+/// stays at f32 rounding (test `near_taylor_stays_at_rounding`).
+const NEAR_ZONE: f64 = 5.0e-4;
+/// The same for the warp's noises.
+const NEAR_WARP_ZONE: f64 = 5.0e-4;
+
+/// One octave near the camera, as functions of the base point (the point on the sphere /
+/// size): second-order expansions of its noise (smooth; the ridges' crease and the erosion are
+/// applied to it exactly) and of the erosion's summed gradient after it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct NearTaylor {
+    /// The noise value at the camera, its gradient and Hessian (xx, yy, zz, xy, yz, zx).
+    pub n: f64,
+    pub grad: V3,
+    pub hess: [f64; 6],
+    /// The erosion's summed gradient after this octave, the rows of its Jacobian and the
+    /// Hessians of its components.
+    pub g: V3,
+    pub g_jac: [V3; 3],
+    pub g_hess: [[f64; 6]; 3],
+    /// The camera's height over the ground of the octaves up to this one (local units).
+    pub above: f64,
+}
+
+/// The planet seen from a reference point (the GPU's origin; around a planet the GPU renders
+/// relative to the camera). The GPU takes positions, the octaves' lattice points and the height
+/// as the reference point's values (computed here in f64) plus small differences, so f32 stays
+/// exact near the camera however far it is from the planet's center (march.wgsl
+/// `planet_distance_near`, uniforms `pnear` / `pcell`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct NearFrame {
+    /// Local position of the reference point.
+    pub cam: V3,
+    /// Rows of the map from a world offset (from the reference point) to a local offset.
+    pub rows: [V3; 3],
+    /// Radius of the mean ground, |cam|² − radius², |cam| and |cam| − radius (local units).
+    pub ground: f64,
+    pub a: f64,
+    pub r: f64,
+    pub alt: f64,
+    /// Base units per local unit along the sphere (radius / size).
+    pub base: f64,
+    /// 1 / the Taylor zone of octave 0 and of the warp (in base units).
+    pub zone: f64,
+    pub warp_zone: f64,
+    /// The warp's shift at the reference point, its Jacobian rows and Hessians.
+    pub w: V3,
+    pub w_jac: [V3; 3],
+    pub w_hess: [[f64; 6]; 3],
+    /// Lattice cell and fraction of the warp's noises and of every octave at the reference point.
+    pub warp_cells: [([i32; 3], V3); 3],
+    pub octaves: [([i32; 3], V3); OCTAVES],
+    /// Expansions of the sums of the first 1, 2, … octaves.
+    pub taylor: [NearTaylor; NEAR_TAYLOR],
+}
+
+/// The cell and fraction of a lattice point.
+fn split_point(p: V3) -> ([i32; 3], V3) {
+    let f = v3(p.x.floor(), p.y.floor(), p.z.floor());
+    ([cell(f.x), cell(f.y), cell(f.z)], p - f)
+}
+
+/// Five-point central difference of `f` along `axis` at step `h` (error of order h⁴).
+fn diff5<T: Copy + std::ops::Add<Output = T> + std::ops::Sub<Output = T> + std::ops::Mul<f64, Output = T>>(f: &mut impl FnMut(V3) -> T, at: V3, axis: usize, h: f64) -> T {
+    let mut e = V3::ZERO;
+    match axis {
+        0 => e.x = h,
+        1 => e.y = h,
+        _ => e.z = h,
+    }
+    let (p1, m1, p2, m2) = (f(at + e), f(at - e), f(at + e * 2.0), f(at - e * 2.0));
+    (p1 - m1) * (8.0 / (12.0 * h)) - (p2 - m2) * (1.0 / (12.0 * h))
+}
+
+/// Hessian pairs in the order of [`NearTaylor::hess`].
+const HESS_PAIRS: [(usize, usize); 6] = [(0, 0), (1, 1), (2, 2), (0, 1), (1, 2), (2, 0)];
+
+impl NearFrame {
+    /// The scene's planet seen from the world point `origin` (None without a planet).
+    pub fn new(scene: &crate::scene::Scene, origin: V3) -> Option<NearFrame> {
+        let (o, prim) = scene_planet(scene)?;
+        let t = &o.transform;
+        let inv = t.inverse_rotation();
+        let size = t.size();
+        let cam = crate::compose::to_local(&inv, t.position, size, origin);
+        let rows = [0, 1, 2].map(|i| V3::from_array(inv[i]) * (1.0 / [size.x, size.y, size.z][i]));
+        Some(NearFrame::local(&prim.params(), cam, rows))
+    }
+
+    /// The planet with the parameters `a` seen from the local point `cam`.
+    pub fn local(a: &[f64; 16], cam: V3, rows: [V3; 3]) -> NearFrame {
+        let rg = radius(a);
+        let r = cam.length().max(rg * 1e-6);
+        let base = rg / a[1].abs().max(1e-6);
+        let bc = if cam.length() > 0.0 { cam * (base / cam.length()) } else { v3(0.0, 0.0, base) };
+        // The warp at the camera: shift, gradients, Hessians (differences of the gradients).
+        let (w, w_jac) = warp_shift(a, bc);
+        let hw = NEAR_WARP_ZONE * 2.0 / 4.0;
+        let mut w_hess = [[0.0; 6]; 3];
+        for (n, &(j, k)) in HESS_PAIRS.iter().enumerate() {
+            let mut grads = |b: V3| {
+                let g = warp_shift(a, b).1;
+                v3(g[0].to_array()[j], g[1].to_array()[j], g[2].to_array()[j])
+            };
+            let d = diff5(&mut grads, bc, k, hw);
+            for (i, h) in w_hess.iter_mut().enumerate() {
+                h[n] = d.to_array()[i];
+            }
+        }
+        // The warp stretches the lattice by up to this factor.
+        let stretch = 1.0 + w_jac.iter().map(|g| g.dot(*g)).sum::<f64>().sqrt();
+        let pc = bc + w;
+        let mut octaves = [([0; 3], V3::ZERO); OCTAVES];
+        let mut o = pc;
+        for (k, oct) in octaves.iter_mut().enumerate() {
+            *oct = split_point(o + octave_offset(k));
+            o = turn(&TURN, o) * 2.0;
+        }
+        let warp_cells = [0, 1, 2].map(|i| split_point(bc * 0.5 + V3::from_array(WARP_OFFSETS[i])));
+        let hh = a[0].abs() * 0.5;
+        let alt = cam.length() - rg;
+        let mut taylor = [NearTaylor::default(); NEAR_TAYLOR];
+        for (n, t) in taylor.iter_mut().enumerate() {
+            // Octave n's noise, the erosion's gradient after it and the sum up to it at the base
+            // point b + d (off the sphere too: smooth functions of d).
+            let f = |d: V3| {
+                let b = bc + d;
+                let (mut s, mut g, mut nv) = (0.0, V3::ZERO, 0.0);
+                relief_walk(a, b + warp_shift(a, b).0, b.normalize(), (n + 1) as f64, n + 1, |k, sum, gk, nk| {
+                    if k == n {
+                        (s, g, nv) = (sum, gk, nk);
+                    }
+                });
+                (nv, g, s)
+            };
+            let h = NEAR_ZONE / (stretch * (1u64 << n) as f64) / 4.0;
+            let (n0, g0, s0) = f(V3::ZERO);
+            let mut val = |d: V3| f(d).0;
+            let grad = v3(diff5(&mut val, V3::ZERO, 0, h), diff5(&mut val, V3::ZERO, 1, h), diff5(&mut val, V3::ZERO, 2, h));
+            let mut gv = |d: V3| f(d).1;
+            let cols = [0, 1, 2].map(|j| diff5(&mut gv, V3::ZERO, j, h));
+            let hess = HESS_PAIRS.map(|(j, k)| {
+                let mut dj = |d: V3| diff5(&mut val, d, j, h);
+                diff5(&mut dj, V3::ZERO, k, h)
+            });
+            let ghess = HESS_PAIRS.map(|(j, k)| {
+                let mut dj = |d: V3| diff5(&mut gv, d, j, h);
+                diff5(&mut dj, V3::ZERO, k, h).to_array()
+            });
+            *t = NearTaylor {
+                n: n0,
+                grad,
+                hess,
+                g: g0,
+                g_jac: [0, 1, 2].map(|i| v3(cols[0].to_array()[i], cols[1].to_array()[i], cols[2].to_array()[i])),
+                g_hess: [0, 1, 2].map(|i| ghess.map(|h| h[i])),
+                above: alt - hh * s0,
+            };
+        }
+        NearFrame {
+            cam,
+            rows,
+            ground: rg,
+            a: (cam.length() - rg) * (cam.length() + rg),
+            r,
+            alt,
+            base,
+            zone: stretch / NEAR_ZONE,
+            warp_zone: 0.5 / NEAR_WARP_ZONE,
+            w,
+            w_jac,
+            w_hess,
+            warp_cells,
+            octaves,
+            taylor,
+        }
     }
 }
 
@@ -1033,6 +1252,164 @@ mod tests {
         let phi = crate::render::hash3(i, 2, salt) as f64 * std::f64::consts::TAU;
         let s = (1.0 - z * z).sqrt();
         v3(s * phi.cos(), s * phi.sin(), z)
+    }
+
+    fn quad(h: [f64; 6], v: V3) -> f64 {
+        h[0] * v.x * v.x + h[1] * v.y * v.y + h[2] * v.z * v.z + 2.0 * (h[3] * v.x * v.y + h[4] * v.y * v.z + h[5] * v.z * v.x)
+    }
+
+    fn near_noise((c, f): ([i32; 3], V3), d: V3, salt: i32) -> (f64, V3) {
+        let x = f + d;
+        let fl = v3(x.x.floor(), x.y.floor(), x.z.floor());
+        noise3_at([c[0].wrapping_add(cell(fl.x)), c[1].wrapping_add(cell(fl.y)), c[2].wrapping_add(cell(fl.z))], x - fl, salt)
+    }
+
+    /// march.wgsl `planet_distance_near` in f64: the distance at the world offset `pr` from the
+    /// reference point, and the number of octaves taken from the Taylor expansions.
+    fn near_distance(nf: &NearFrame, a: &[f64; 16], pr: V3, footprint: f64) -> (f64, usize) {
+        let c = nf.cam;
+        let d = v3(nf.rows[0].dot(pr), nf.rows[1].dot(pr), nf.rows[2].dot(pr));
+        let rg = nf.ground;
+        let rc = nf.r.max(rg * 1e-6);
+        let q = c + d;
+        let r = q.length();
+        let s2 = 2.0 * c.dot(d) + d.dot(d);
+        let alt = (nf.a + s2) / (r + rg);
+        let detail = planet_detail(a, footprint);
+        let (steep, high) = bounds(a, detail);
+        let above = alt - high;
+        if above > high.max(rg * 1e-4) {
+            return (above, 0);
+        }
+        let below = alt + high;
+        if r < rg * 1e-6 {
+            return (below, 0);
+        }
+        let dr = s2 / (r + rc);
+        let dalt = (s2 - nf.alt * dr) / (r + rg);
+        let up = q * (1.0 / r);
+        let db = (d * (1.0 / r) - c * (dr / (r * rc))) * nf.base;
+        let lb = db.length();
+        let mut dp = db;
+        let warp = a[5].clamp(0.0, 1.0);
+        if warp > 0.0 {
+            if lb * nf.warp_zone < 1.0 {
+                let lin = v3(nf.w_jac[0].dot(db), nf.w_jac[1].dot(db), nf.w_jac[2].dot(db));
+                let qd = v3(quad(nf.w_hess[0], db), quad(nf.w_hess[1], db), quad(nf.w_hess[2], db));
+                dp += lin + qd * 0.5;
+            } else {
+                let s = salt(a);
+                let w = [0, 1, 2].map(|i| near_noise(nf.warp_cells[i], db * 0.5, s + 5 + i as i32).0);
+                dp += v3(w[0], w[1], w[2]) * (warp * 0.5) - nf.w;
+            }
+        }
+        let kcap = NEAR_TAYLOR.min(detail.floor() as usize);
+        let x = lb * nf.zone;
+        let kt = if x >= 1.0 {
+            0
+        } else if x > 0.0 {
+            kcap.min((-x.log2()).ceil() as usize)
+        } else {
+            kcap
+        };
+        let erosion = a[3].clamp(0.0, 1.0) * EROSION;
+        let ridges = a[4].clamp(0.0, 1.0);
+        let (salt, gain) = (salt(a), gain(a));
+        let (mut amp, mut o, mut fine) = (1.0, dp, 0.0);
+        // The expanded octaves: each term's change from the camera's, exact in its parts.
+        let (mut base, mut g) = (nf.alt, V3::ZERO);
+        let du = db * (1.0 / nf.base);
+        let uc = c * (1.0 / rc);
+        for t in &nf.taylor[..kt] {
+            let dn = t.grad.dot(db) + 0.5 * quad(t.hess, db);
+            let n = t.n + dn;
+            let dg = v3(t.g_jac[0].dot(db), t.g_jac[1].dot(db), t.g_jac[2].dot(db)) + v3(quad(t.g_hess[0], db), quad(t.g_hess[1], db), quad(t.g_hess[2], db)) * 0.5;
+            g = t.g + dg;
+            let gtc = t.g - uc * t.g.dot(uc);
+            let dgt = dg - (du * g.dot(up) + uc * (dg.dot(up) + t.g.dot(du)));
+            let gt = gtc + dgt;
+            let (e, ec) = (1.0 / (1.0 + erosion * gt.dot(gt)), 1.0 / (1.0 + erosion * gtc.dot(gtc)));
+            let de = -erosion * dgt.dot(gt + gtc) * e * ec;
+            let s = n.abs() + t.n.abs();
+            let dabs = if s > 0.0 { dn * (n + t.n) / s } else { 0.0 };
+            let vc = t.n + ridges * (1.0 - 2.0 * t.n.abs() - t.n);
+            let dv = dn + ridges * (-2.0 * dabs - dn);
+            fine += amp * (dv * e + vc * de);
+            base = t.above;
+            amp *= gain;
+        }
+        o = (0..kt).fold(o, |o, _| turn(&TURN, o) * 2.0);
+        let mut b = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        for _ in 0..kt {
+            b = [0, 1, 2].map(|r| [0, 1, 2].map(|c| TURN[r][0] * b[0][c] + TURN[r][1] * b[1][c] + TURN[r][2] * b[2][c]));
+        }
+        for k in kt..OCTAVES {
+            let w = (detail - k as f64).clamp(0.0, 1.0);
+            if w <= 0.0 {
+                break;
+            }
+            {
+                let (n, dn) = near_noise(nf.octaves[k], o, salt);
+                let v = n + ridges * (1.0 - 2.0 * n.abs() - n);
+                g += v3(b[0][0] * dn.x + b[1][0] * dn.y + b[2][0] * dn.z, b[0][1] * dn.x + b[1][1] * dn.y + b[2][1] * dn.z, b[0][2] * dn.x + b[1][2] * dn.y + b[2][2] * dn.z);
+                let gt = g - up * g.dot(up);
+                fine += w * amp * v / (1.0 + erosion * gt.dot(gt));
+            }
+            amp *= gain;
+            o = turn(&TURN, o) * 2.0;
+            b = [0, 1, 2].map(|r| [0, 1, 2].map(|c| TURN[r][0] * b[0][c] + TURN[r][1] * b[1][c] + TURN[r][2] * b[2][c]));
+        }
+        let k = steep * rg / r.max(rg - high).max(rg * 1e-3);
+        let dd = (base + dalt - a[0].abs() * 0.5 * fine) / (1.0 + k * k).sqrt();
+        let dd = if above > 0.0 {
+            dd.max(above)
+        } else if below < 0.0 {
+            dd.min(below)
+        } else {
+            dd
+        };
+        (dd, kt)
+    }
+
+    /// A camera `alt` above the ground of the planet `a` in the direction `u`, its near frame
+    /// (identity map from world to local offsets) and the planet's parameters at full detail.
+    fn landed(a: &[f64; 16], u: V3, alt: f64) -> NearFrame {
+        let cam = u * (radius(a) + planet_height(a, u, OCTAVES as f64) + alt);
+        NearFrame::local(a, cam, [v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, 0.0, 1.0)])
+    }
+
+    #[test]
+    fn near_frame_matches_the_distance() {
+        // The camera's values plus differences give the planet's distance near the camera and
+        // far from it (the expansions' error stays far below the needed precision).
+        let mut worst: f64 = 0.0;
+        let mut taylor = 0;
+        for k in 0..16 {
+            let mut a = if k < 5 { PlanetPreset::ALL[k as usize].primitive().params() } else { random_params(k) };
+            a[2] = OCTAVES as f64;
+            let rg = radius(&a);
+            for i in 0..40 {
+                let u = random_dir(i, 300 + k);
+                let alt = rg * PLANET_METRE * [1.0, 10.0, 300.0, 5000.0][i as usize % 4];
+                let nf = landed(&a, u, alt);
+                for j in 0..30 {
+                    // Points along the ground and down to it, from a centimetre to far away.
+                    let dist = rg * PLANET_METRE * 0.01 * 10f64.powf(j as f64 / 30.0 * 7.0);
+                    let dir = (random_dir(j + 100 * i, 400 + k) - u * 0.5).normalize();
+                    let pr = dir * dist;
+                    let fp = 1e-3 * dist;
+                    let exact = planet_distance(&a, nf.cam + pr, fp);
+                    let (near, kt) = near_distance(&nf, &a, pr, fp);
+                    if kt > 0 {
+                        taylor += 1;
+                    }
+                    // Relative to a pixel there (1e-3 of the distance).
+                    worst = worst.max((near - exact).abs() / fp);
+                }
+            }
+        }
+        assert!(taylor > 1000, "expansions used {taylor} times");
+        assert!(worst < 1e-3, "near frame off by {worst} pixels");
     }
 
     #[test]

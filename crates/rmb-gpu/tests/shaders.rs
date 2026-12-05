@@ -934,6 +934,27 @@ fn gpu_matches_cpu_with_a_planet() {
 }
 
 #[test]
+fn gpu_keeps_a_planet_ground_exact_close_up() {
+    // A metre and a half above the ground, looking at it a few metres ahead: in world
+    // coordinates f32 steps there are centimetres (the planet's radius is 3); the camera-relative
+    // render keeps the finest octaves as sharp as the CPU's.
+    use rmb_core::planet::{OCTAVES, PLANET_METRE, PlanetPreset, planet_height};
+    let a = PlanetPreset::Earthlike.primitive().params();
+    let up = (0..200)
+        .map(|i| rmb_core::v3((i as f64 * 0.37).sin(), (i as f64 * 0.53).cos(), (i as f64 * 0.11).sin()).normalize())
+        .find(|u| planet_height(&a, *u, OCTAVES as f64) > a[7] + 0.002)
+        .expect("land");
+    let mut scene = planet_scene(120.0, 35.0);
+    let ground = planet_height(&a, up, OCTAVES as f64);
+    scene.camera.position = up * (3.0 * (1.0 + ground + 1.5 * PLANET_METRE));
+    let fwd = rmb_core::v3(0.0, 0.0, 1.0).cross(up).normalize();
+    scene.camera.look_at(scene.camera.position + fwd - up * 0.6, up);
+    if let Some((mean, big, n)) = gpu_cpu_difference(scene) {
+        assert!(mean < 4.0 && big * 50 < n, "mean {mean}, {big} of {n} channels far off");
+    }
+}
+
+#[test]
 fn gpu_matches_cpu_around_a_planet_with_weather() {
     // Space around the planet: the cloud shell and the cirrus from orbit, city lights and the
     // aurora on the night side, rain and the environment light under the clouds near the
@@ -2359,4 +2380,51 @@ fn gpu_matches_cpu_with_flocks() {
     assert!(prog.flocks.as_ref().unwrap().looks.iter().all(|l| l.model.is_some()));
     assert!(prog.mesh_plants);
     parity(scene);
+}
+
+/// The CPU picture around a planet does not change when the scene is moved to the camera
+/// (`render::shifted_scene`, as the GPU renders it): clouds, rain, a storm and the sky's
+/// environment.
+#[test]
+fn cpu_planet_renders_do_not_change_with_the_shift() {
+    for case in 0..3 {
+        let mut scene = planet_scene(0.0, 0.0);
+        rmb_core::planet::space_sky(&mut scene);
+        scene.sky.placement = rmb_core::sky::SunPlacement::Manual;
+        let sky = &mut scene.sky;
+        let up = rmb_core::v3(-0.2, -0.55, 0.81).normalize();
+        (sky.azimuth, sky.elevation) = (30.0, 40.0);
+        sky.clouds.enabled = true;
+        sky.clouds.apply_preset("Overcast");
+        sky.clouds.base = 3.0;
+        if case != 1 {
+            sky.weather.apply_preset("Downpour");
+            sky.weather.lens_drops = 0.0;
+        }
+        sky.environment = case == 2;
+        if case == 1 {
+            sky.storm.enabled = true;
+            sky.storm.mode = rmb_core::storm::StrikeMode::Fixed;
+            sky.storm.distance = 6.0;
+        }
+        let ground = rmb_core::planet::planet_height(&rmb_core::planet::PlanetPreset::Earthlike.primitive().params(), up, 16.0).max(0.002);
+        scene.camera.position = up * (3.0 * (1.0 + ground) + 0.002);
+        let fwd = rmb_core::v3(1.0, 0.0, 0.0);
+        let fwd = (fwd - up * fwd.dot(up)).normalize();
+        scene.camera.look_at(scene.camera.position + fwd - up * 0.05, up);
+        if case == 1 {
+            let a = rmb_core::planet::Anchor::for_scene(&scene).unwrap();
+            scene.sky.storm.direction = fwd.dot(a.basis[1]).atan2(fwd.dot(a.basis[0])).to_degrees();
+        }
+        rmb_core::sky::sync_sun(&mut scene);
+        let shifted = rmb_core::render::shifted_scene(&scene, scene.camera.position);
+        let img = |s: Scene| {
+            let mut c = rmb_core::render::cpu::CpuRenderer::new(s, 48, 32);
+            c.render_pass();
+            c.rgba8()
+        };
+        let (a, b) = (img(scene), img(shifted));
+        let mean = a.iter().zip(&b).map(|(x, y)| (*x as i32 - *y as i32).abs()).sum::<i32>() as f64 / a.len() as f64;
+        assert!(mean < 0.02, "case {case}: the shift changes the picture by {mean:.3}");
+    }
 }

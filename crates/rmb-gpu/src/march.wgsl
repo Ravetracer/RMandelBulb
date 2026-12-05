@@ -181,6 +181,24 @@ struct U {
     // a unit vector across the axis, width (radians); [8] lower and upper radius, the
     // pattern's unit, w: 1 with an aurora.
     planet: array<vec4<f32>, 9>,
+    // The planet seen from a reference point (planet::NearFrame, planet_distance_near; around
+    // a planet the GPU renders relative to the camera, which is then the reference point):
+    // [0] the point in the planet's frame; [1..3] rows of the map from world offsets to local
+    // ones, w: mean ground radius, |c|² − radius², |c|; [4] base units per local unit, the
+    // point's height over the mean ground, 1 / the octaves' Taylor zone, 1 / the warp's;
+    // [5] the warp's shift there; [6..8] its Jacobian rows; [9..14] its Hessians (two entries
+    // each); [15..17] the warp noises' lattice fractions; [18..41] the octaves'; [42..197]
+    // 13 entries per expanded octave (planet::NearTaylor): the noise's gradient, w: its value;
+    // its Hessian (two entries; [2].z: the point's height over the ground of the octaves up to
+    // this one); the erosion's gradient; its Jacobian rows; its components' Hessians (two
+    // entries each); [198] the reference point (world).
+    pnear: array<vec4<f32>, 199>,
+    // Lattice cells (i32 bits) at the reference point: the warp's noises [0..2], the octaves
+    // [3..26].
+    pcell: array<vec4<u32>, 27>,
+    // World position of the GPU's origin (Program::origin: the camera in deep zooms and around
+    // a planet; zero otherwise). World-anchored patterns add it back.
+    origin: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> u: U;
@@ -1080,12 +1098,16 @@ fn land_rules(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, z: f32, line: f32, slo
 // Mirrors planet::noise3_d: x the value -1..1, yzw its gradient.
 fn planet_noise(p: vec3<f32>, salt: i32) -> vec4<f32> {
     let i = floor(p);
-    let f = p - i;
+    return planet_noise_at(vec3<i32>(i), p - i, salt);
+}
+
+// Mirrors planet::noise3_at: the noise in the lattice cell c at the fraction f.
+fn planet_noise_at(c: vec3<i32>, f: vec3<f32>, salt: i32) -> vec4<f32> {
     let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
     let du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
-    let ix = i32(i.x);
-    let iy = i32(i.y);
-    let iz = i32(i.z) + salt;
+    let ix = c.x;
+    let iy = c.y;
+    let iz = c.z + salt;
     let c000 = hash3(ix, iy, iz);
     let c100 = hash3(ix + 1, iy, iz);
     let c010 = hash3(ix, iy + 1, iz);
@@ -1118,7 +1140,7 @@ fn planet_turn(p: vec3<f32>) -> vec3<f32> {
 
 // Mirrors planet::planet_detail: octaves where a pixel covers `footprint`.
 fn planet_detail(a: vec4<f32>, footprint: f32) -> f32 {
-    let d = clamp(a.z, 1.0, 16.0);
+    let d = clamp(a.z, 1.0, 24.0);
     if (footprint <= 0.0) {
         return d;
     }
@@ -1139,7 +1161,7 @@ fn planet_relief(a: vec4<f32>, a2: vec4<f32>, a4: vec4<f32>, p: vec3<f32>, up: v
     var b0 = vec3<f32>(1.0, 0.0, 0.0);
     var b1 = vec3<f32>(0.0, 1.0, 0.0);
     var b2 = vec3<f32>(0.0, 0.0, 1.0);
-    for (var k = 0; k < 16; k++) {
+    for (var k = 0; k < 24; k++) {
         let w = clamp(detail - f32(k), 0.0, 1.0);
         if (w <= 0.0) {
             break;
@@ -1186,7 +1208,7 @@ fn planet_bounds(a: vec4<f32>, a2: vec4<f32>, a4: vec4<f32>, detail: f32) -> vec
     var slope = 0.0;
     var amp = 1.0;
     var f = 1.0;
-    for (var o = 0; o < 16; o++) {
+    for (var o = 0; o < 24; o++) {
         let w = clamp(detail - f32(o), 0.0, 1.0);
         top += w * amp;
         slope += w * amp * f;
@@ -1227,6 +1249,147 @@ fn planet_distance(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, q:
         return min(d, below);
     }
     return d;
+}
+
+// The noise at a lattice point given as the reference point's cell c and fraction f
+// (u.pcell, u.pnear) plus the offset d in cells.
+fn planet_noise_near(c: vec4<u32>, f: vec3<f32>, d: vec3<f32>, salt: i32) -> vec4<f32> {
+    let x = f + d;
+    let fl = floor(x);
+    return planet_noise_at(bitcast<vec3<i32>>(c.xyz) + vec3<i32>(fl), x - fl, salt);
+}
+
+// Quadratic form of a symmetric matrix (xx, yy, zz, xy in h, yz, zx in h2.xy).
+fn planet_quad(h: vec4<f32>, h2: vec4<f32>, v: vec3<f32>) -> f32 {
+    return h.x * v.x * v.x + h.y * v.y * v.y + h.z * v.z * v.z + 2.0 * (h.w * v.x * v.y + h2.x * v.y * v.z + h2.y * v.z * v.x);
+}
+
+// planet_distance at the world point p relative to the GPU's origin (planet::NearFrame in
+// u.pnear / u.pcell; around a planet the origin is the camera). Positions, the octaves'
+// lattice points and the height are the origin's values (f64 on the CPU) plus differences
+// that stay small near it, so f32 keeps the ground exact close to the camera: the first
+// octaves come from a Taylor expansion at the origin while the point is within their zone, the
+// rest from the noise at the origin's lattice point plus the offset.
+fn planet_distance_near(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, p: vec3<f32>, footprint: f32) -> f32 {
+    let c = u.pnear[0].xyz;
+    let pr = p - u.pnear[198].xyz;
+    let d = vec3<f32>(dot(u.pnear[1].xyz, pr), dot(u.pnear[2].xyz, pr), dot(u.pnear[3].xyz, pr));
+    let rg = u.pnear[1].w;
+    let rc = max(u.pnear[3].w, rg * 1.0e-6);
+    let n4 = u.pnear[4];
+    let q = c + d;
+    let r = length(q);
+    // |q|² − |c|² and the height over the mean ground, both exact for small d.
+    let s2 = 2.0 * dot(c, d) + dot(d, d);
+    let alt = (u.pnear[2].w + s2) / (r + rg);
+    let detail = planet_detail(a, footprint);
+    let b = planet_bounds(a, a2, a4, detail);
+    let above = alt - b.y;
+    if (above > max(b.y, rg * 1.0e-4)) {
+        return above;
+    }
+    let below = alt + b.y;
+    if (r < rg * 1.0e-6) {
+        return below;
+    }
+    let dr = s2 / (r + rc);
+    let dalt = (s2 - n4.y * dr) / (r + rg);
+    let up = q / r;
+    // The base point's offset (point on the sphere / size).
+    let db = (d / r - c * (dr / (r * rc))) * n4.x;
+    let lb = length(db);
+    var dp = db;
+    let warp = clamp(a2.y, 0.0, 1.0);
+    if (warp > 0.0) {
+        if (lb * n4.w < 1.0) {
+            let lin = vec3<f32>(dot(u.pnear[6].xyz, db), dot(u.pnear[7].xyz, db), dot(u.pnear[8].xyz, db));
+            let quad = vec3<f32>(planet_quad(u.pnear[9], u.pnear[10], db), planet_quad(u.pnear[11], u.pnear[12], db), planet_quad(u.pnear[13], u.pnear[14], db));
+            dp += lin + 0.5 * quad;
+        } else {
+            let s = planet_salt(a2);
+            let hd = db * 0.5;
+            let w = vec3<f32>(planet_noise_near(u.pcell[0], u.pnear[15].xyz, hd, s + 5).x, planet_noise_near(u.pcell[1], u.pnear[16].xyz, hd, s + 6).x, planet_noise_near(u.pcell[2], u.pnear[17].xyz, hd, s + 7).x);
+            dp += w * (warp * 0.5) - u.pnear[5].xyz;
+        }
+    }
+    // Octaves from the expansion: those whose zone holds the point.
+    let kcap = min(12, i32(floor(detail)));
+    var kt = kcap;
+    let x = lb * n4.z;
+    if (x >= 1.0) {
+        kt = 0;
+    } else if (x > 0.0) {
+        kt = min(kcap, i32(ceil(-log2(x))));
+    }
+    let erosion = clamp(a.w, 0.0, 1.0) * 0.35;
+    let ridges = clamp(a2.x, 0.0, 1.0);
+    let salt = planet_salt(a2);
+    let gain = clamp(a4.z, 0.35, 0.65);
+    var amp = 1.0;
+    // The expanded octaves (planet::NearTaylor): each term's change from the camera's, exact
+    // in its parts (the ridges' crease, the erosion).
+    var base = n4.y;
+    var g = vec3<f32>(0.0);
+    var fine = 0.0;
+    let du = db / n4.x;
+    let uc = c / rc;
+    for (var k = 0; k < kt; k++) {
+        let t = 42 + 13 * k;
+        let t0 = u.pnear[t];
+        let dn = dot(t0.xyz, db) + 0.5 * planet_quad(u.pnear[t + 1], u.pnear[t + 2], db);
+        let n = t0.w + dn;
+        let gc = u.pnear[t + 3].xyz;
+        let dg = vec3<f32>(dot(u.pnear[t + 4].xyz, db), dot(u.pnear[t + 5].xyz, db), dot(u.pnear[t + 6].xyz, db)) + 0.5 * vec3<f32>(planet_quad(u.pnear[t + 7], u.pnear[t + 8], db), planet_quad(u.pnear[t + 9], u.pnear[t + 10], db), planet_quad(u.pnear[t + 11], u.pnear[t + 12], db));
+        g = gc + dg;
+        let gtc = gc - uc * dot(gc, uc);
+        let dgt = dg - (du * dot(g, up) + uc * (dot(dg, up) + dot(gc, du)));
+        let gt = gtc + dgt;
+        let e = 1.0 / (1.0 + erosion * dot(gt, gt));
+        let ec = 1.0 / (1.0 + erosion * dot(gtc, gtc));
+        let de = -erosion * dot(dgt, gt + gtc) * e * ec;
+        let s = abs(n) + abs(t0.w);
+        let dabs = select(0.0, dn * (n + t0.w) / s, s > 0.0);
+        let vc = t0.w + ridges * (1.0 - 2.0 * abs(t0.w) - t0.w);
+        let dv = dn + ridges * (-2.0 * dabs - dn);
+        fine += amp * (dv * e + vc * de);
+        base = u.pnear[t + 2].z;
+        amp *= gain;
+    }
+    // The other octaves from the noise (mirrors planet_relief from octave kt on).
+    var o = dp;
+    var b0 = vec3<f32>(1.0, 0.0, 0.0);
+    var b1 = vec3<f32>(0.0, 1.0, 0.0);
+    var b2 = vec3<f32>(0.0, 0.0, 1.0);
+    for (var k = 0; k < 24; k++) {
+        let w = clamp(detail - f32(k), 0.0, 1.0);
+        if (w <= 0.0) {
+            break;
+        }
+        if (k >= kt) {
+            let nd = planet_noise_near(u.pcell[3 + k], u.pnear[18 + k].xyz, o, salt);
+            let v = nd.x + ridges * (1.0 - 2.0 * abs(nd.x) - nd.x);
+            g += b0 * nd.y + b1 * nd.z + b2 * nd.w;
+            let gt = g - up * dot(g, up);
+            fine += w * amp * v / (1.0 + erosion * dot(gt, gt));
+            amp *= gain;
+        }
+        o = planet_turn(o) * 2.0;
+        let n0 = 0.8 * b1 + 0.6 * b2;
+        let n1 = -0.8 * b0 + 0.36 * b1 - 0.48 * b2;
+        let n2 = -0.6 * b0 - 0.48 * b1 + 0.64 * b2;
+        b0 = n0;
+        b1 = n1;
+        b2 = n2;
+    }
+    let k = b.x * rg / max(max(r, rg - b.y), rg * 1.0e-3);
+    let dd = (base + dalt - abs(a.x) * 0.5 * fine) / sqrt(1.0 + k * k);
+    if (above > 0.0) {
+        return max(dd, above);
+    }
+    if (below < 0.0) {
+        return min(dd, below);
+    }
+    return dd;
 }
 
 // Mirrors planet::polar_line.
@@ -3299,10 +3462,11 @@ fn map_color(h: Hit, pos: vec3<f32>, n: vec3<f32>, v: f32, base: vec3<f32>, roug
 }
 
 // Mirrors render::shimmer: factor of the emitted light at `p` (u.shim: amount, size, phase).
-fn shimmer(p: vec3<f32>) -> f32 {
+fn shimmer(pr: vec3<f32>) -> f32 {
     if (u.shim.x <= 0.0) {
         return 1.0;
     }
+    let p = pr + u.origin.xyz;
     let g = max(u.shim.y, 1.0e-9);
     let step = floor(u.shim.z);
     let f = u.shim.z - step;
@@ -3331,7 +3495,8 @@ const FILM_RGB = array<vec3<f32>, 16>(
 
 // Mirrors render::film_tint / spectrum::thin_film: factor of the specular color by the thin
 // film's interference at `p`, seen at `cos_i`.
-fn film_tint(p: vec3<f32>, cos_i: f32) -> vec3<f32> {
+fn film_tint(pr: vec3<f32>, cos_i: f32) -> vec3<f32> {
+    let p = pr + u.origin.xyz;
     let g = max(u.film.w, 1.0e-9);
     let k = u.film2.y;
     let q = vec3<f32>(p.x / g + k * 0.37, p.y / g - k * 0.23, p.z / g + k * 0.61);
@@ -4583,7 +4748,8 @@ fn night_aurora(d: vec3<f32>) -> vec3<f32> {
 
 // Mirrors night::window_light: lit windows at `p` with the geometric normal `n`; `eps` is
 // the size of a pixel there.
-fn window_light(p: vec3<f32>, n: vec3<f32>, eps: f32) -> vec3<f32> {
+fn window_light(pr: vec3<f32>, n: vec3<f32>, eps: f32) -> vec3<f32> {
+    let p = pr + u.origin.xyz;
     let steep = smoothstep(0.8, 0.5, abs(n.z));
     if (steep <= 0.0) {
         return vec3<f32>(0.0);
@@ -6383,7 +6549,7 @@ fn vol_density(x: vec3<f32>) -> f32 {
     if (dust <= 0.0) {
         return 1.0;
     }
-    let q = x / u.vol[1].x;
+    let q = (x + u.origin.xyz) / u.vol[1].x;
     let n = (value_noise(q) * 2.0 + value_noise(q * 2.13)) / 3.0;
     return max(1.0 + dust * (4.0 * n - 2.0), 0.0);
 }

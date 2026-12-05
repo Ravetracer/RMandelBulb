@@ -407,7 +407,7 @@ distance** to at least 20.
 | Radius | Radius of the mean ground. All heights below are measured from it. |
 | Height | Height of the highest mountains above the deepest sea floor. The Earth's is about 0.003 of its radius; the presets use about ten times more, so the relief shows from space. |
 | Size | How wide the largest land masses are. |
-| Detail | Most layers of finer relief (16 = down to a hundred-thousandth of the size). |
+| Detail | Most layers of finer relief (24 = down to about an eight-millionth of the size: centimetres on the presets). |
 | Roughness | How strong the fine relief is against the large shapes. |
 | Erosion, Ridges, Warp, Seed | As for the landscape. |
 | Sea level | Height of the sea above the radius. The scene's water becomes the planet's sea at this height. |
@@ -417,6 +417,11 @@ distance** to at least 20.
 The planet draws only the relief a pixel can show: layers whose features are shorter than
 two pixels are left out where the camera is far away, so a planet seen whole renders about as
 fast as a sphere, and the detail grows as the camera comes closer.
+
+The graphics card computes the planet relative to the camera, so the ground stays sharp
+however close you come: standing a metre above it, stones and cracks a few centimetres
+across still show (with Detail 24). Scenes saved with an older version keep their Detail
+of 16, whose finest relief is a few metres on the presets; raise it for close-ups.
 
 #### The sea
 

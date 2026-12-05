@@ -183,6 +183,10 @@ struct Uniforms {
     vol: [[f32; 4]; 2],
     /// The planet and its air (`planet_gpu`).
     planet: [[f32; 4]; 9],
+    /// The planet seen from the GPU's origin (`near_gpu`).
+    pnear: [[f32; 4]; NEAR_VEC4],
+    pcell: [[u32; 4]; NEAR_CELLS],
+    origin: [f32; 4],
 }
 
 /// The planet (march.wgsl `u.planet`, mirrors `planet::PlanetFrame`; zeros without one).
@@ -202,6 +206,67 @@ fn planet_gpu(scene: &Scene, fr: &rmb_core::render::Frame) -> [[f32; 4]; 9] {
         [a.e1.x as f32, a.e1.y as f32, a.e1.z as f32, a.width as f32],
         [a.lo as f32, a.hi as f32, a.unit as f32, on],
     ]
+}
+
+/// Entries of the near frame (march.wgsl `u.pnear`, `u.pcell`).
+const NEAR_VEC4: usize = 199;
+const NEAR_CELLS: usize = 3 + rmb_core::planet::OCTAVES;
+
+/// The planet seen from the GPU's origin (march.wgsl `planet_distance_near`, layout in the
+/// `pnear` field of `U`; zeros without a planet). The reference point is the scene's camera
+/// (the origin of the camera-relative renders around a planet), rounded to f32 as the shader
+/// subtracts it; when the camera is near the planet's center (mesh exports render in world
+/// coordinates), a point on its mean ground.
+fn near_gpu(scene: &Scene) -> ([[f32; 4]; NEAR_VEC4], [[u32; 4]; NEAR_CELLS]) {
+    use rmb_core::planet::{NEAR_TAYLOR, NearFrame};
+    let mut v = [[0.0f32; 4]; NEAR_VEC4];
+    let mut c = [[0u32; 4]; NEAR_CELLS];
+    let f32r = |p: rmb_core::V3| rmb_core::v3(p.x as f32 as f64, p.y as f32 as f64, p.z as f32 as f64);
+    let Some(mut nf) = NearFrame::new(scene, f32r(scene.camera.position)) else { return (v, c) };
+    let mut origin = f32r(scene.camera.position);
+    if nf.cam.length() < nf.ground * 0.01
+        && let Some((o, _)) = rmb_core::planet::scene_planet(scene)
+    {
+        let r = o.transform.rotation_matrix();
+        origin = f32r(o.transform.position + rmb_core::v3(r[0][2], r[1][2], r[2][2]) * rmb_core::planet::ground_radius(scene).unwrap_or(1.0));
+        nf = NearFrame::new(scene, origin).unwrap_or(nf);
+    }
+    let f = |x: f64| x as f32;
+    let q = |p: rmb_core::V3, w: f64| [f(p.x), f(p.y), f(p.z), f(w)];
+    let cell = |k: [i32; 3]| [k[0] as u32, k[1] as u32, k[2] as u32, 0];
+    v[0] = q(nf.cam, 0.0);
+    v[1] = q(nf.rows[0], nf.ground);
+    v[2] = q(nf.rows[1], nf.a);
+    v[3] = q(nf.rows[2], nf.r);
+    v[4] = [f(nf.base), f(nf.alt), f(nf.zone), f(nf.warp_zone)];
+    v[5] = q(nf.w, 0.0);
+    for i in 0..3 {
+        v[6 + i] = q(nf.w_jac[i], 0.0);
+        let h = nf.w_hess[i];
+        v[9 + 2 * i] = [f(h[0]), f(h[1]), f(h[2]), f(h[3])];
+        v[10 + 2 * i] = [f(h[4]), f(h[5]), 0.0, 0.0];
+        v[15 + i] = q(nf.warp_cells[i].1, 0.0);
+        c[i] = cell(nf.warp_cells[i].0);
+    }
+    for (k, (cl, fr)) in nf.octaves.iter().enumerate() {
+        v[18 + k] = q(*fr, 0.0);
+        c[3 + k] = cell(*cl);
+    }
+    for (n, t) in nf.taylor.iter().enumerate().take(NEAR_TAYLOR) {
+        let e = 42 + 13 * n;
+        v[e] = q(t.grad, t.n);
+        v[e + 1] = [f(t.hess[0]), f(t.hess[1]), f(t.hess[2]), f(t.hess[3])];
+        v[e + 2] = [f(t.hess[4]), f(t.hess[5]), f(t.above), 0.0];
+        v[e + 3] = q(t.g, 0.0);
+        for i in 0..3 {
+            v[e + 4 + i] = q(t.g_jac[i], 0.0);
+            let h = t.g_hess[i];
+            v[e + 7 + 2 * i] = [f(h[0]), f(h[1]), f(h[2]), f(h[3])];
+            v[e + 8 + 2 * i] = [f(h[4]), f(h[5]), 0.0, 0.0];
+        }
+    }
+    v[198] = q(origin, 0.0);
+    (v, c)
 }
 
 /// Splits an f64 into the high and low f32 of a double-float.
@@ -422,6 +487,8 @@ const FLOCK_BLOCK: usize = 22;
 fn flocks_gpu(prog: &Program, out: &mut Vec<u32>) {
     let Some(field) = &prog.flocks else { return };
     let f = |x: f64| (x as f32).to_bits();
+    // Positions relative to the GPU's origin.
+    let o = prog.origin;
     let dir = out.len();
     out[30] = dir as u32;
     out.push(field.looks.len() as u32);
@@ -455,14 +522,14 @@ fn flocks_gpu(prog: &Program, out: &mut Vec<u32>) {
         out.extend(&g.starts);
         let boids = out.len();
         for p in &g.boids {
-            out.extend(p.pos.map(f32::to_bits));
+            out.extend([0, 1, 2].map(|i| f(p.pos[i] as f64 - o[i])));
             out.push(p.size.to_bits());
             out.extend(p.x.map(f32::to_bits));
             out.push(p.angle.to_bits());
             out.extend(p.z.map(f32::to_bits));
             out.push(p.shade.to_bits());
         }
-        let head = [f(g.origin.x), f(g.origin.y), f(g.origin.z), f(g.cell), g.n[0] as u32, g.n[1] as u32, g.n[2] as u32, starts as u32, boids as u32, f(g.r_max)];
+        let head = [f(g.origin.x - o[0]), f(g.origin.y - o[1]), f(g.origin.z - o[2]), f(g.cell), g.n[0] as u32, g.n[1] as u32, g.n[2] as u32, starts as u32, boids as u32, f(g.r_max)];
         out[b + 1..b + 11].copy_from_slice(&head);
         out[b + 19] = 1;
     }
@@ -1079,6 +1146,7 @@ fn uniforms(scene: &Scene, prog: &Program, w: u32, h: u32, fast: bool, tile: Opt
     };
     let m = &scene.material;
     let fog = &scene.fog;
+    let (pnear, pcell) = if prog.planet.is_some() { near_gpu(scene) } else { ([[0.0; 4]; NEAR_VEC4], [[0; 4]; NEAR_CELLS]) };
     Uniforms {
         cam_pos: v4(cam.position, fr.tan_half),
         cam_right: v4(cam.right, fr.aspect),
@@ -1232,6 +1300,9 @@ fn uniforms(scene: &Scene, prog: &Program, w: u32, h: u32, fast: bool, tile: Opt
         atmo: sky_gpu(&rmb_core::sky::SkyFrame::for_scene(scene)),
         night: night_gpu(scene, &rmb_core::sky::SkyFrame::for_scene(scene)),
         planet: planet_gpu(scene, &fr),
+        pnear,
+        pcell,
+        origin: [prog.origin[0] as f32, prog.origin[1] as f32, prog.origin[2] as f32, 0.0],
         vol: match &fr.volumetric {
             Some(v) => [[v.steps as f32, v.reach as f32, v.forward as f32, v.dust as f32], [v.dust_size as f32, v.lights.len() as f32, 0.0, 0.0]],
             None => [[0.0; 4]; 2],
@@ -1296,13 +1367,14 @@ fn post_uniforms(scene: &Scene, w: u32, h: u32) -> PostUniforms {
 
 /// The program the GPU renders for `scene` (`prog` = `Program::for_scene(scene)`), and in deep
 /// zoom the scene shifted relative to the camera that it renders instead.
-fn render_program(scene: &Scene, mut prog: Program, deep: bool) -> (Option<Scene>, Program) {
+fn render_program(scene: &Scene, mut prog: Program, deep: bool, relative: bool) -> (Option<Scene>, Program) {
     let mut shifted = None;
     if deep {
         // Deep zoom: everything relative to the camera, the fractal in double-float.
         let r = scene.camera.position;
         let s = rmb_core::render::shifted_scene(scene, r);
         prog = Program::for_scene(&s);
+        prog.origin = r.to_array();
         // A placed main fractal iterates from the camera in its own coordinates; the shader then
         // only turns and scales the local position (uniforms: no offset).
         prog.deep = Some(prog.main_transform.map_or(r, |t| t.local(rmb_core::V3::ZERO)).to_array());
@@ -1311,6 +1383,21 @@ fn render_program(scene: &Scene, mut prog: Program, deep: bool) -> (Option<Scene
         // Nor flocks (world positions in f32), nor window lights.
         prog.flocks = None;
         prog.windows = false;
+        shifted = Some(s);
+    } else if relative && prog.planet.is_some() {
+        // Around a planet: relative to the camera too, so f32 stays exact near it
+        // (planet::NearFrame); everything else keeps f32 as before.
+        let r = scene.camera.position;
+        let s = rmb_core::render::shifted_scene(scene, r);
+        // The flocks keep their simulation (cached by the scene's positions) and move with
+        // the shift when they are uploaded.
+        let (flocks, mesh_plants) = (prog.flocks.take(), prog.mesh_plants);
+        let mut bare = s.clone();
+        bare.flocks.clear();
+        prog = Program::for_scene(&bare);
+        prog.flocks = flocks;
+        prog.mesh_plants |= mesh_plants;
+        prog.origin = r.to_array();
         shifted = Some(s);
     }
     let s = shifted.as_ref().unwrap_or(scene);
@@ -1327,7 +1414,7 @@ fn render_uniform_words(scene: &Scene, prog: Program, width: u32, height: u32) -
         Precision::Double => true,
         Precision::Auto => rmb_core::render::zoom_ratio(scene, &prog, height) < rmb_core::render::DEEP_ZOOM_RATIO,
     };
-    let (shifted, prog) = render_program(scene, prog, deep);
+    let (shifted, prog) = render_program(scene, prog, deep, true);
     let shade = rmb_core::render::shading_scene(shifted.as_ref().unwrap_or(scene));
     let un = uniforms(&shade, &prog, width, height, false, None);
     bytemuck::cast_slice(bytemuck::bytes_of(&un)).to_vec()
@@ -1664,7 +1751,8 @@ impl GpuRenderer {
         }
         let prog = Program::for_scene(scene);
         let deep = self.deep_mode(scene, &prog, self.tile.map_or(height, |t| t[3]));
-        let (shifted, prog) = render_program(scene, prog, deep);
+        // Mesh exports sample the world's grid (no shift).
+        let (shifted, prog) = render_program(scene, prog, deep, !self.grid_only);
         let scene = shifted.as_ref().unwrap_or(scene);
         self.ensure_target(width, height);
         // Parameters
@@ -1741,6 +1829,8 @@ impl GpuRenderer {
             })
             .chain(prog.covers.iter().map(|c| std::sync::Arc::as_ptr(&c.field) as usize ^ c.host))
             .chain(prog.flocks.iter().map(|f| f.key as usize))
+            // Boids move with the GPU's origin.
+            .chain(prog.flocks.iter().flat_map(|_| prog.origin.map(|v| v.to_bits() as usize)))
             .collect();
         if key == self.vols_key && self.vols.size() >= (4 * MODEL_HEADER * prog.objects.len().max(1)) as u64 {
             return;

@@ -313,7 +313,8 @@ impl CloudFrame {
         (sc.base, sc.thickness, sc.size, sc.wind_speed) = (c.base * km, c.thickness * km, c.size * km, c.wind_speed * km);
         let mut cf = CloudFrame::new(&sky, f);
         {
-            cf.center = o.transform.position;
+            // World position (the renderer's shift moves the scene, `origin` brings it back).
+            cf.center = o.transform.position + V3::from_array(c.origin);
             cf.radius = ground;
             let r = o.transform.rotation_matrix();
             cf.axis = v3(r[0][2], r[1][2], r[2][2]);
@@ -606,7 +607,7 @@ fn light_depth(cf: &CloudFrame, p: V3, fp: f64) -> f64 {
     depth * cf.sigma
 }
 
-/// The clouds along a view ray from `o` (world) in direction `d` up to `t_end` (`f64::MAX`
+/// The clouds along a view ray from `o` (scene coordinates) in direction `d` up to `t_end` (`f64::MAX`
 /// for rays that miss the scene): what passes (`keep`, 0..1) and the light they add.
 /// `jitter` (0..1) offsets the steps; `air` is the sky's air color in direction `d` (far
 /// clouds fade into it); `flash`: lightning inside the clouds (`storm::StormFrame`).

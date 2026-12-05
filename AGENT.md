@@ -248,7 +248,8 @@ cargo clippy -j 8 --workspace --all-targets
   position, so marching, normals, AO and shadows are exact in f32 near the camera.
   `Program::deep` holds the reference point; only the main fractal's iteration adds it back, in
   double-float (`codegen::chain_dd`, `df64.wgsl`, `formula::wgsl::emit_iter_dd`). Composed
-  objects stay f32 (local coordinates).
+  objects stay f32 (local coordinates). A planet scene is shifted the same way even without deep mode
+  (see Planet › Precision).
 - df64 needs `dd_one` (1.0 read from the uniforms): without it the NVIDIA compiler simplifies
   `(a + b) - a` to `b` and every result drops to f32 precision. `tests/df64.rs` checks every
   function on the GPU against f64.
@@ -991,7 +992,21 @@ cargo clippy -j 8 --workspace --all-targets
   (`WindowFrame::planet_dusk`, `night[18].z`; the global dusk is off with a planet). Tests
   `around_a_planet_*`, `city_lights_*`, `the_clouds_wrap_*`, `the_weather_works_*`, GPU
   `gpu_matches_cpu_around_a_planet_with_weather`.
-- Precision: f32 on the GPU limits ground detail to about a millionth of the radius.
+- Precision (GPU): around a planet `GpuRenderer::render_program` renders
+  `render::shifted_scene(scene, camera)` without df64 (`Program::origin` = world position of
+  the GPU origin; deep zoom sets it too). `planet::NearFrame` keeps the camera's values in f64
+  and the shader (`planet_distance_near`, uniforms `pnear[199]` / `pcell[27]`, layout in the
+  `U` struct) adds small deltas: exact altitude `(A + s2) / (r + rg)`, each octave's lattice
+  as integer cell + fraction at the camera, the warp and the first `NEAR_TAYLOR` (12)
+  octaves' smooth noise and erosion gradient as 2nd-order Taylor series around the camera's
+  base point (while `|db| · zone · 2^k < 1`, `NEAR_ZONE`; ridges and erosion applied exactly
+  in difference form), the finer octaves directly. `OCTAVES` = 24 (Detail up to 24, ~cm on the
+  presets; old scenes keep 16). Flocks simulate unshifted and are shifted at upload; shimmer,
+  film, volumetric dust and window lights add `u.origin`; cloud shell `center` is world,
+  `planet::Anchor` stays in scene coordinates; `WeatherFrame::origin` is zero around a planet;
+  the `sky_env` planet cache key is shift-invariant. Mesh export (`grid_only`) stays unshifted.
+  Tests `near_frame_matches_the_distance` (f64 mirror of the WGSL, < 1e-3 px),
+  `gpu_keeps_a_planet_ground_exact_close_up`, `cpu_planet_renders_do_not_change_with_the_shift`.
 - Navigation (phase 3): `planet::planet_spot(scene, p)` (center, radial up, surface radius
   with all octaves or the sea, altitude); `level()` below `LEVEL_ALTITUDE` (0.1 R). The
   viewport's `turn` yaws about the radial up and `shift` calls `carry_horizon` after a move;

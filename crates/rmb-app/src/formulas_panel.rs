@@ -976,7 +976,7 @@ fn primitive_params(ui: &mut Ui, p: &mut Primitive) {
             widgets::slider_log(ui, "Radius", "Radius of the planet's mean ground (before the object's scale). Heights below are measured from it", radius, 0.001..=1000.0, 1.0);
             widgets::slider_log(ui, "Height", "Height of the highest mountains above the deepest sea floor (the Earth's: about 0.003 of its radius; larger values give a more rugged planet)", height, 0.0..=10.0, d[0]);
             widgets::slider_log(ui, "Size", "How wide the largest land masses are (continents)", size, 0.001..=1000.0, d[1]);
-            widgets::slider(ui, "Detail", "Most layers of finer and finer relief (16 = down to a hundred-thousandth of the size). Layers smaller than two pixels are left out by themselves, so the planet stays fast from far away", detail, 1.0..=16.0, d[2]);
+            widgets::slider(ui, "Detail", "Most layers of finer and finer relief (24 = down to an eight-millionth of the size: centimetres on the presets). Layers smaller than two pixels are left out by themselves, so the planet stays fast from far away", detail, 1.0..=24.0, d[2]);
             widgets::slider(ui, "Roughness", "How strong the fine relief is against the large shapes (0.35 = smooth plains, 0.65 = rugged everywhere)", roughness, 0.35..=0.65, d[14]);
             widgets::slider(ui, "Erosion", "Eroded look: smooth valley floors, sharp slopes and gullies where the land is steep (0 = plain noise)", erosion, 0.0..=1.0, d[3]);
             widgets::slider(ui, "Ridges", "Sharp crests instead of round tops (0 = round hills, 1 = knife-edge ridges)", ridges, 0.0..=1.0, d[4]);

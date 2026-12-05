@@ -12,6 +12,15 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- A planet's ground stays sharp close up on the GPU: the planet is computed relative to the
+  camera, so stones and cracks a few centimetres across show from a metre away. Before, the
+  ground turned into steps below about a millionth of the planet's size.
+- Planet Detail now goes up to 24 (centimetres on the presets); saved scenes keep their value.
+- Clouds, weather and lightning around a planet on the GPU now match the CPU reference more
+  closely.
+- In deep zooms the glitter, the thin-film colors, the volumetric dust and the window lights
+  stay fixed in the world.
+
 ## [1.17.0] - 2026-12-04
 
 - Lightning around a planet: the thunderstorm strikes around the ground near the camera (its

@@ -130,7 +130,8 @@ Double precision has its costs:
 - Only the main fractal is computed in double precision. Objects added in the scene
   composition (chapter "Scene composition") stay in single precision. *Auto* therefore only
   switches when the main fractal is in front of the camera: flying close to a planet's ground
-  or another composed object keeps single precision.
+  or another composed object keeps single precision. A planet needs no double precision: it
+  is computed relative to the camera, so its ground stays exact close up.
 
 The CPU renderer of the command line program (`rmb-cli render --cpu`) always computes in double
 precision. Zooms deeper than about 1e11 need it.

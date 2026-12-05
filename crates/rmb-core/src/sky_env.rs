@@ -98,10 +98,21 @@ fn planet_env(scene: &crate::Scene) -> Option<Arc<SkyEnv>> {
     let surface = under.surface.max(under.ground);
     let o = spot.center + up * ((q.length() / g).round() * g).max(surface + 2.0 * spot.metre());
     let ground = scene.sky.ground_color.map(|c| c as f64);
-    type Key = (SkyFrame, Option<CloudFrame>, crate::planet::PlanetFrame, V3, [f64; 3]);
+    // The key does not change with the renderer's shift (renders around a planet are relative
+    // to the camera, `render::shifted_scene`): the place as snapped cells from the planet's
+    // center, the center as world cells, the frames without their positions.
+    let origin = V3::from_array(scene.sky.clouds.origin);
+    let cells = |v: V3, g: f64| [(v.x / g).round() as i64, (v.y / g).round() as i64, (v.z / g).round() as i64];
+    let place = (cells(q, g), (q.length() / g).round() as i64, cells(spot.center + origin, g));
+    let (mut kcf, mut kpf) = (cf, pf);
+    if let Some(c) = kcf.as_mut() {
+        (c.origin, c.center) = (V3::ZERO, V3::ZERO);
+    }
+    kpf.center = V3::ZERO;
+    type Key = (SkyFrame, Option<CloudFrame>, crate::planet::PlanetFrame, ([i64; 3], i64, [i64; 3]), [f64; 3]);
     type Cache = Option<(Key, Arc<SkyEnv>)>;
     static CACHE: Mutex<Cache> = Mutex::new(None);
-    let key = (f, cf, pf, o, ground);
+    let key = (f, kcf, kpf, place, ground);
     if let Ok(c) = CACHE.lock()
         && let Some((k, env)) = c.as_ref()
         && *k == key
@@ -115,7 +126,7 @@ fn planet_env(scene: &crate::Scene) -> Option<Arc<SkyEnv>> {
     Some(env)
 }
 
-/// Bakes the maps around a planet at `o` (world): the planet's air, the ground (a sphere of
+/// Bakes the maps around a planet at `o` (scene coordinates): the planet's air, the ground (a sphere of
 /// radius `surface` lit by the sun through the air, `ground` its color) and the cloud shell.
 /// Divided by the planet's daylight at `o`: the shading multiplies the ambient by the
 /// daylight at each point, so the place of the bake keeps its own light and the night side
@@ -146,7 +157,7 @@ pub fn bake_planet(pf: &crate::planet::PlanetFrame, cf: Option<&CloudFrame>, o: 
             let air = [0, 1, 2].map(|k| behind[k] * keep[k] + add[k]);
             let c = match cf {
                 Some(cf) => {
-                    let (keep, add) = crate::clouds::march(cf, o - cf.origin, d, hit.unwrap_or(f64::MAX), 0.5, air, &[]);
+                    let (keep, add) = crate::clouds::march(cf, o, d, hit.unwrap_or(f64::MAX), 0.5, air, &[]);
                     [0, 1, 2].map(|k| air[k] * keep + add[k])
                 }
                 None => air,

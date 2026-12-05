@@ -105,6 +105,10 @@ pub struct Program {
     /// double-float arithmetic at this reference point plus the local position (all other
     /// positions are relative to it, see `render::shifted_scene`).
     pub deep: Option<[f64; 3]>,
+    /// World position of the GPU's origin (set by the renderer: deep zooms and renders around
+    /// a planet are relative to the camera; zero otherwise). World-anchored patterns (shimmer,
+    /// thin film, volumetric dust, window lights) and the flocks' boids add it back.
+    pub origin: [f64; 3],
     /// Inside rendering (the estimate is inverted around the surface threshold).
     pub inside: bool,
     /// Objects combined with this fractal (scene composition), in order.
@@ -437,6 +441,7 @@ impl Program {
             blend: None,
             reflections: false,
             deep: None,
+            origin: [0.0; 3],
             color2: (0, 1.0),
             color_on_it: -1,
             inside: f.inside,

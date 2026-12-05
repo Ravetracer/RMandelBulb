@@ -399,7 +399,7 @@ fn objects(prog: &Program) -> String {
                 );
             }
             ObjectShape::Primitive(rmb_core::compose::PLANET_KIND, _) => {
-                let _ = writeln!(s, "        b.de = planet_distance(ob.prim, ob.prim2, ob.prim3, ob.julia, q, planet_footprint(p, sc)) * sc;\n        b.escaped = true;");
+                let _ = writeln!(s, "        b.de = planet_distance_near(ob.prim, ob.prim2, ob.prim3, ob.julia, p, planet_footprint(p, sc)) * sc;\n        b.escaped = true;");
             }
             ObjectShape::Primitive(kind, _) if o.plants.is_some() => {
                 let _ = writeln!(s, "        b.de = prim_de({kind}u, ob.prim, ob.prim2, ob.prim3, ob.julia, q);\n        b.de = plant_de({j}u, {kind}u, ob.prim, ob.prim2, ob.prim3, ob.julia, ob.mat2.z, q, ob.comb.x, b.de, plant_lod(p, sc), plant_far(p, sc)).x * sc;\n        b.escaped = true;");

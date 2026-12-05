@@ -308,6 +308,8 @@ impl StormFrame {
         // Around a planet the storm's lengths are planet kilometres, laid out on a flat frame
         // near the camera (`planet::Anchor`) and bent onto the sphere; bolts end on the ground
         // or the sea under them.
+        // The anchor is in scene coordinates (relative to the camera, so the renderer's shift
+        // leaves it alone); flat storms are in world coordinates, less the shift.
         let anchor = crate::planet::Anchor::for_scene(scene);
         let c = &scene.sky.clouds;
         let (top, thick) = if c.enabled { (c.base, c.thickness.max(0.1)) } else { (s.top, 1.0) };
@@ -318,10 +320,10 @@ impl StormFrame {
         // by km² so a strike lights the ground as much as it would at the same distance in
         // scene units.
         let km = anchor.map_or(1.0, |a| a.km);
-        let place = |p: V3| anchor.map_or(p, |a| a.world(p)) - origin;
+        let place = |p: V3| anchor.map_or(p - origin, |a| a.world(p));
         let color = s.color.map(|v| v as f64 * s.brightness.max(0.0));
         let split = if anchor.is_some() { top * km } else { top - origin.z };
-        let planet = anchor.map(|a| (a.center - origin, a.ground));
+        let planet = anchor.map(|a| (a.center, a.ground));
         let mut f = StormFrame { chunks: Vec::new(), color, split, halo_width: s.width.max(1e-4) * HALO_WIDTHS * km, cloud_lights: Vec::new(), scene_light: None, planet };
         // A fixed bolt is placed from the ground under the camera; random strikes stay tied
         // to the anchor, so they keep their places while the camera flies.

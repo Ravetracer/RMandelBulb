@@ -235,7 +235,7 @@ pub struct WeatherFrame {
     pub lens_drops: f64,
     pub ripple_cell: f64,
     pub time: f64,
-    /// Added to positions to get world positions (deep zoom).
+    /// Added to positions to get world positions (deep zoom; zero around a planet).
     pub origin: V3,
     /// Around a planet: the haze, the mist and the faces' tilt work in the frame of the ground
     /// under the camera (rows east, north, up; z = height over the mean ground), anchored at
@@ -426,7 +426,9 @@ impl WeatherFrame {
             lens_drops: if kind == Precipitation::Rain || kind == Precipitation::Hail { w.lens_drops.clamp(0.0, 1.0) * w.intensity.clamp(0.0, 1.0) } else { 0.0 },
             ripple_cell: radius * RIPPLE_CELL,
             time: w.time,
-            origin,
+            // Around a planet the haze and the mist work in the ground's frame, which needs no
+            // shift.
+            origin: if local.is_some() { V3::ZERO } else { origin },
             local,
             lat,
         })
