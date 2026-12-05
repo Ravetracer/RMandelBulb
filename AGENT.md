@@ -905,8 +905,9 @@ cargo clippy -j 8 --workspace --all-targets
 
 - `rmb-core/src/planet.rs` (`Primitive::Planet`, `PLANET_KIND` 12, once per scene; params:
   height, size, detail, erosion | ridges, warp, seed, sea level | sand, snow line, rock
-  slope, snow | radius, polar caps, roughness, 0 = GPU `prim`, `prim2`, `prim3`, `julia`):
-  3D quintic value noise with gradient (`noise3_d`, seed salt added to z), up to 16 octaves
+  slope, snow | radius, polar caps, roughness, fractal relief id = GPU `prim`, `prim2`,
+  `prim3`, `julia`):
+  3D quintic value noise with gradient (`noise3_d`, seed salt added to z), up to 24 octaves
   turned by `TURN` and doubled, erosion by the tangential part of the summed gradients,
   ridges, 3D warp. Heights from the radius (mean ground). `bounds` like the landscape's
   (`SLOPE_SHARE` from test `planet_stays_a_distance_bound`, ratio ~0.59); the distance is
@@ -995,7 +996,7 @@ cargo clippy -j 8 --workspace --all-targets
 - Precision (GPU): around a planet `GpuRenderer::render_program` renders
   `render::shifted_scene(scene, camera)` without df64 (`Program::origin` = world position of
   the GPU origin; deep zoom sets it too). `planet::NearFrame` keeps the camera's values in f64
-  and the shader (`planet_distance_near`, uniforms `pnear[199]` / `pcell[27]`, layout in the
+  and the shader (`planet_distance_near`, uniforms `pnear[206]` / `pcell[33]`, layout in the
   `U` struct) adds small deltas: exact altitude `(A + s2) / (r + rg)`, each octave's lattice
   as integer cell + fraction at the camera, the warp and the first `NEAR_TAYLOR` (12)
   octaves' smooth noise and erosion gradient as 2nd-order Taylor series around the camera's
@@ -1007,6 +1008,22 @@ cargo clippy -j 8 --workspace --all-targets
   the `sky_env` planet cache key is shift-invariant. Mesh export (`grid_only`) stays unshifted.
   Tests `near_frame_matches_the_distance` (f64 mirror of the WGSL, < 1e-3 px),
   `gpu_keeps_a_planet_ground_exact_close_up`, `cpu_planet_renders_do_not_change_with_the_shift`.
+- Fractal relief (phase 4, `planet_relief.rs`, `Primitive::Planet::fractal`): Julia /
+  Mandelbrot set through the stereographic projection from local −x (plane center at +x),
+  field `2 exp(−d / width) − 1` (d = distance estimate in radians, 1 inside). Baked per shape
+  into a cube map (`FACE` 512 + `BORDER` 16 per side, faces blended within `BLEND` of an
+  edge), read with the uniform cubic B-spline on CPU and GPU from the same f32 texels (GPU:
+  `maps` under `RELIEF_KEY`, `relief_field`). Param 15 = registry id (`planet_relief::id`,
+  registered and baked in `params()`; `get` / `of` look it up, thread-local last hit). Height
+  = amount × height / 2 × field; `bounds` adds its range and `ReliefMap::slope` (steepest texel
+  step per radian × 1.25). Near the camera `NearRelief`: per face the camera's texel cell +
+  fraction, offsets in difference form `(d_s c_n − c_s d_n) / (q_n c_n)`, texels minus the
+  camera's f32 value (`pnear[199..205]`, `pcell[27..32]`; `pnear[205].w` = the height over the
+  ground before any octave, also folded into every `NearTaylor::above`). Bakes never block on
+  another thread (rayon workers bake serially): a worker waiting on a lock or `OnceLock` whose
+  holder needs the pool deadlocks it (it hung `clouds::volume` before; now set-once without
+  waiting). Tests `planet_relief::tests`, fractal planets in the `planet::tests` bound and
+  near-frame tests, GPU `gpu_matches_cpu_with_a_fractal_planet`.
 - Navigation (phase 3): `planet::planet_spot(scene, p)` (center, radial up, surface radius
   with all octaves or the sea, altitude); `level()` below `LEVEL_ALTITUDE` (0.1 R). The
   viewport's `turn` yaws about the radial up and `shift` calls `carry_horizon` after a move;

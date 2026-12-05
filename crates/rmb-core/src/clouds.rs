@@ -127,28 +127,42 @@ impl Clouds {
 /// The baked noise volume: 64³ texels, red = Perlin-Worley shape, green/blue/alpha = Worley
 /// fBm at rising frequencies; texel (x, y, z) at index (z · 64 + y) · 64 + x, channels
 /// packed red | green << 8 | blue << 16 | alpha << 24. Built once (deterministic).
+///
+/// Nobody waits for another thread's bake: a rayon worker blocked on it could hold up the
+/// very pool the bake needs. Whoever finds it missing bakes it (rarely twice at the start),
+/// and the first result stays.
 pub fn volume() -> &'static [u32] {
     static V: OnceLock<Vec<u32>> = OnceLock::new();
-    V.get_or_init(bake_volume)
+    if let Some(v) = V.get() {
+        return v;
+    }
+    let _ = V.set(bake_volume());
+    V.get().expect("set above")
 }
 
+/// Inside a rayon worker the bake runs on that thread: waiting for the pool there could make
+/// the worker take on another job that asks for the volume and so wait for itself.
 fn bake_volume() -> Vec<u32> {
     use rayon::prelude::*;
     let n = NOISE_N;
-    (0..n * n * n)
-        .into_par_iter()
-        .map(|i| {
-            let (x, y, z) = (i % n, (i / n) % n, i / (n * n));
-            let p = [(x as f64 + 0.5) / n as f64, (y as f64 + 0.5) / n as f64, (z as f64 + 0.5) / n as f64];
-            let perlin = (0..4).map(|o| value_noise_tiled(p, 4 << o, 11 + o) * 0.5f64.powi(o)).sum::<f64>() / 1.875;
-            let wf = |f: i32, seed: i32| worley(p, f, seed) * 0.625 + worley(p, f * 2, seed + 1) * 0.25 + worley(p, f * 4, seed + 2) * 0.125;
-            let shape_worley = wf(4, 100);
-            // Perlin-Worley: billowy cells with Perlin's continuity.
-            let r = (shape_worley + perlin * (1.0 - shape_worley) - 0.35) / 0.65;
-            let q = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
-            q(r) | q(wf(2, 200)) << 8 | q(wf(4, 300)) << 16 | q(wf(8, 400)) << 24
-        })
-        .collect()
+    if rayon::current_thread_index().is_some() {
+        return (0..n * n * n).map(volume_texel).collect();
+    }
+    (0..n * n * n).into_par_iter().map(volume_texel).collect()
+}
+
+/// Texel `i` of the noise volume.
+fn volume_texel(i: usize) -> u32 {
+    let n = NOISE_N;
+    let (x, y, z) = (i % n, (i / n) % n, i / (n * n));
+    let p = [(x as f64 + 0.5) / n as f64, (y as f64 + 0.5) / n as f64, (z as f64 + 0.5) / n as f64];
+    let perlin = (0..4).map(|o| value_noise_tiled(p, 4 << o, 11 + o) * 0.5f64.powi(o)).sum::<f64>() / 1.875;
+    let wf = |f: i32, seed: i32| worley(p, f, seed) * 0.625 + worley(p, f * 2, seed + 1) * 0.25 + worley(p, f * 4, seed + 2) * 0.125;
+    let shape_worley = wf(4, 100);
+    // Perlin-Worley: billowy cells with Perlin's continuity.
+    let r = (shape_worley + perlin * (1.0 - shape_worley) - 0.35) / 0.65;
+    let q = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+    q(r) | q(wf(2, 200)) << 8 | q(wf(4, 300)) << 16 | q(wf(8, 400)) << 24
 }
 
 /// Inverted Worley (cellular) noise of period 1 at `freq` cells: 1 at a feature point.

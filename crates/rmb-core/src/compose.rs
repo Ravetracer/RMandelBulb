@@ -383,7 +383,8 @@ pub enum Primitive {
     /// features `size` across; fewer noise octaves where a pixel covers more ground. Colors as
     /// the landscape's (`Pattern::Landscape`), heights measured from the radius; polar caps
     /// lower the snow line toward the poles (local z). The scene's water becomes its sea, at
-    /// `sea_level` above the radius. Its air: `atmosphere`.
+    /// `sea_level` above the radius. Its air: `atmosphere`; `fractal` adds a Julia or
+    /// Mandelbrot set to the relief.
     Planet {
         radius: f64,
         height: f64,
@@ -404,6 +405,9 @@ pub enum Primitive {
         /// How strong the fine detail is against the large shapes (0.35..0.65).
         roughness: f64,
         atmosphere: crate::planet::Atmosphere,
+        /// A Julia or Mandelbrot set shaping the large relief (`planet_relief`).
+        #[serde(default)]
+        fractal: crate::planet_relief::FractalRelief,
     },
 }
 
@@ -542,8 +546,8 @@ impl Primitive {
             Primitive::Landscape { height, size, detail, erosion, ridges, warp, seed, sea_level, sand, snow_line, rock_slope, snow, island, coast, terraces, terrace_sharpness, .. } => {
                 [height, size, detail, erosion, ridges, warp, seed, sea_level, sand, snow_line, rock_slope, snow, island, coast, terraces, terrace_sharpness]
             }
-            Primitive::Planet { radius, height, size, detail, erosion, ridges, warp, seed, sea_level, sand, snow_line, rock_slope, snow, polar_caps, roughness, .. } => {
-                [height, size, detail, erosion, ridges, warp, seed, sea_level, sand, snow_line, rock_slope, snow, radius, polar_caps, roughness, 0.0]
+            Primitive::Planet { radius, height, size, detail, erosion, ridges, warp, seed, sea_level, sand, snow_line, rock_slope, snow, polar_caps, roughness, ref fractal, .. } => {
+                [height, size, detail, erosion, ridges, warp, seed, sea_level, sand, snow_line, rock_slope, snow, radius, polar_caps, roughness, crate::planet_relief::id(fractal) as f64]
             }
         }
     }

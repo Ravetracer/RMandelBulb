@@ -165,7 +165,8 @@ pub fn planet_height(a: &[f64; 16], u: V3, detail: f64) -> f64 {
     let size = a[1].abs().max(1e-6);
     let b = u * (radius(a) / size);
     let p = b + warp_shift(a, b).0;
-    a[0].abs() * 0.5 * relief(a, p, u, detail)
+    let fractal = crate::planet_relief::of(a).map_or(0.0, |r| r.setting.amount * r.map.value(u));
+    a[0].abs() * 0.5 * (relief(a, p, u, detail) + fractal)
 }
 
 /// The steepest slope (height per distance along the ground) and the highest point above the
@@ -186,7 +187,9 @@ pub fn bounds(a: &[f64; 16], detail: f64) -> (f64, f64) {
     // The warp moves the noise point by up to warp × 0.5 × noise of half the frequency.
     let warp = 1.0 + a[5].clamp(0.0, 1.0) * 0.5 * 0.5 * NOISE_SLOPE * 1.732_050_807_568_877_2;
     let steep = height * 0.5 / size * slope * NOISE_SLOPE * (1.0 + ridges) * warp * SLOPE_SHARE;
-    (steep, height * 0.5 * top)
+    // The fractal relief: within ±amount, its slope from the map (per radian, so / radius).
+    let (fs, ft) = crate::planet_relief::of(a).map_or((0.0, 0.0), |r| (r.setting.amount * r.map.slope / radius(a), r.setting.amount));
+    (steep + height * 0.5 * fs, height * 0.5 * (top + ft))
 }
 
 /// Distance bound of the planet at the local point `q` where a pixel covers `footprint`
@@ -274,6 +277,11 @@ pub struct NearFrame {
     pub octaves: [([i32; 3], V3); OCTAVES],
     /// Expansions of the sums of the first 1, 2, … octaves.
     pub taylor: [NearTaylor; NEAR_TAYLOR],
+    /// The fractal relief seen from the reference point.
+    pub relief: Option<crate::planet_relief::NearRelief>,
+    /// The reference point's height over the ground before any octave (with the fractal
+    /// relief at its f32 value, `NearRelief::at_ref`).
+    pub above: f64,
 }
 
 /// The cell and fraction of a lattice point.
@@ -340,6 +348,8 @@ impl NearFrame {
         }
         let warp_cells = [0, 1, 2].map(|i| split_point(bc * 0.5 + V3::from_array(WARP_OFFSETS[i])));
         let hh = a[0].abs() * 0.5;
+        let relief = crate::planet_relief::of(a).map(|r| crate::planet_relief::NearRelief::new(&r, a, cam));
+        let lift = relief.map_or(0.0, |r| r.height * r.at_ref);
         let alt = cam.length() - rg;
         let mut taylor = [NearTaylor::default(); NEAR_TAYLOR];
         for (n, t) in taylor.iter_mut().enumerate() {
@@ -376,7 +386,7 @@ impl NearFrame {
                 g: g0,
                 g_jac: [0, 1, 2].map(|i| v3(cols[0].to_array()[i], cols[1].to_array()[i], cols[2].to_array()[i])),
                 g_hess: [0, 1, 2].map(|i| ghess.map(|h| h[i])),
-                above: alt - hh * s0,
+                above: alt - hh * s0 - lift,
             };
         }
         NearFrame {
@@ -395,6 +405,8 @@ impl NearFrame {
             warp_cells,
             octaves,
             taylor,
+            relief,
+            above: alt - lift,
         }
     }
 }
@@ -1205,6 +1217,7 @@ impl PlanetPreset {
             polar_caps: polar,
             roughness,
             atmosphere,
+            fractal: crate::planet_relief::FractalRelief::default(),
         };
         let air = Atmosphere::default();
         match self {
@@ -1317,7 +1330,7 @@ mod tests {
         let (salt, gain) = (salt(a), gain(a));
         let (mut amp, mut o, mut fine) = (1.0, dp, 0.0);
         // The expanded octaves: each term's change from the camera's, exact in its parts.
-        let (mut base, mut g) = (nf.alt, V3::ZERO);
+        let (mut base, mut g) = (nf.above, V3::ZERO);
         let du = db * (1.0 / nf.base);
         let uc = c * (1.0 / rc);
         for t in &nf.taylor[..kt] {
@@ -1360,7 +1373,11 @@ mod tests {
             b = [0, 1, 2].map(|r| [0, 1, 2].map(|c| TURN[r][0] * b[0][c] + TURN[r][1] * b[1][c] + TURN[r][2] * b[2][c]));
         }
         let k = steep * rg / r.max(rg - high).max(rg * 1e-3);
-        let dd = (base + dalt - a[0].abs() * 0.5 * fine) / (1.0 + k * k).sqrt();
+        let lift = match (nf.relief, crate::planet_relief::of(a)) {
+            (Some(nr), Some(r)) => nr.height * nr.delta(&r.map, c, d),
+            _ => 0.0,
+        };
+        let dd = (base + dalt - a[0].abs() * 0.5 * fine - lift) / (1.0 + k * k).sqrt();
         let dd = if above > 0.0 {
             dd.max(above)
         } else if below < 0.0 {
@@ -1369,6 +1386,21 @@ mod tests {
             dd
         };
         (dd, kt)
+    }
+
+    /// A fractal relief setting (Julia and Mandelbrot, narrow and wide ridges), registered.
+    fn fractal_id(k: i32) -> u32 {
+        let k = k as usize;
+        let f = crate::planet_relief::FractalRelief {
+            amount: 0.5 + (k % 3) as f64 * 0.5,
+            mandelbrot: k % 2 == 1,
+            c: [-0.8 + (k % 5) as f64 * 0.05, 0.156],
+            center: if k % 2 == 1 { [-0.5, 0.0] } else { [0.0, 0.0] },
+            zoom: 0.8 + (k % 4) as f64 * 0.3,
+            width: [0.01, 0.03, 0.1][k % 3],
+            iterations: 150,
+        };
+        crate::planet_relief::id(&f)
     }
 
     /// A camera `alt` above the ground of the planet `a` in the direction `u`, its near frame
@@ -1387,6 +1419,9 @@ mod tests {
         for k in 0..16 {
             let mut a = if k < 5 { PlanetPreset::ALL[k as usize].primitive().params() } else { random_params(k) };
             a[2] = OCTAVES as f64;
+            if k >= 12 {
+                a[15] = fractal_id(k) as f64;
+            }
             let rg = radius(&a);
             for i in 0..40 {
                 let u = random_dir(i, 300 + k);
@@ -1429,8 +1464,11 @@ mod tests {
         // The slope along the ground never exceeds the bound (finite differences over
         // random planets and points).
         let mut worst: f64 = 0.0;
-        for k in 0..40 {
-            let a = random_params(k);
+        for k in 0..46 {
+            let mut a = random_params(k);
+            if k >= 40 {
+                a[15] = fractal_id(k) as f64;
+            }
             let rg = radius(&a);
             let detail = a[2];
             let (steep, high) = bounds(&a, detail);
@@ -1452,8 +1490,11 @@ mod tests {
     #[test]
     fn distance_never_overshoots_the_surface() {
         // March along random rays toward the planet: every step stays within the free space.
-        for k in 0..12 {
-            let a = random_params(k);
+        for k in 0..16 {
+            let mut a = random_params(k);
+            if k >= 12 {
+                a[15] = fractal_id(k) as f64;
+            }
             let rg = radius(&a);
             for i in 0..40 {
                 let target = random_dir(i, 50 + k);

@@ -423,6 +423,28 @@ however close you come: standing a metre above it, stones and cracks a few centi
 across still show (with Detail 24). Scenes saved with an older version keep their Detail
 of 16, whose finest relief is a few metres on the presets; raise it for close-ups.
 
+#### Fractal relief
+
+The **Fractal relief** section lays a Julia or Mandelbrot set on the planet. The complex plane
+wraps around the sphere: the plane's center sits on the object's x axis, and the far outside
+meets on the opposite side, so there is no seam. The set becomes a high plateau, its
+filaments become mountain ridges, and the land far from it sinks toward the sea floor. This
+shape adds to the noise relief, which still brings the detail.
+
+| Setting | What it does |
+|---------|--------------|
+| Amount | Height of the fractal relief as a share of Height (0 = off). Around 0.5 the set blends with the noise relief; from 1 on its shape dominates, and its plateau may rise above the snow line. |
+| Mandelbrot set | The Mandelbrot set instead of a Julia set. |
+| Julia constant re, im | The Julia set's constant. Constants inside the Mandelbrot set give one connected land; constants outside it give scattered islands. |
+| Center re, im | The point of the plane at the relief's center. |
+| Zoom | 1: a set of radius 2 fills a hemisphere. Larger values enlarge a part of the plane. |
+| Ridge width | How far the ridges and the coast reach from the set, as a share of the radius. |
+| Iterations | More iterations give finer filaments near the set. |
+
+The set is prepared once per setting as a map of the whole planet, with texels of about a
+sixth of a degree (1.5 km on the presets). Changing a setting prepares it again,
+which takes a moment. Finer shapes than that come from the noise relief.
+
 #### The sea
 
 With a planet in the scene, the first water object becomes its sea: a sphere around the

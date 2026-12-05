@@ -462,6 +462,11 @@ impl FormulasPanel {
                 {
                     water_medium_params(ui, medium);
                 }
+                if let Primitive::Planet { fractal, .. } = p
+                    && widgets::section(ui, "Fractal relief", false).open
+                {
+                    planet_fractal(ui, fractal);
+                }
                 if let Primitive::Planet { atmosphere, .. } = p
                     && widgets::section(ui, "Atmosphere", true).open
                 {
@@ -874,6 +879,28 @@ fn planet_sea() -> SceneObject {
 }
 
 /// The air of a planet.
+fn planet_fractal(ui: &mut Ui, f: &mut rmb_core::planet_relief::FractalRelief) {
+    let d = rmb_core::planet_relief::FractalRelief::default();
+    widgets::grid(ui, "planet-fractal", |ui| {
+        widgets::slider(ui, "Amount", "Height of the fractal relief as a share of the relief's Height (0 = off): the set becomes a high plateau, its filaments mountain ridges, the land far from it sinks toward the sea floor. It adds to the noise relief", &mut f.amount, 0.0..=3.0, 0.0);
+        if !f.active() {
+            return;
+        }
+        widgets::checkbox(ui, "Mandelbrot set", "On: the Mandelbrot set; off: the Julia set of the constant below", &mut f.mandelbrot);
+        if !f.mandelbrot {
+            widgets::slider(ui, "Julia constant re", "Real part of the Julia set's constant: each constant gives another shape (inside the Mandelbrot set: one connected land, outside: scattered islands)", &mut f.c[0], -2.0..=2.0, d.c[0]);
+            widgets::slider(ui, "Julia constant im", "Imaginary part of the Julia set's constant", &mut f.c[1], -2.0..=2.0, d.c[1]);
+        }
+        widgets::slider(ui, "Center re", "Real part of the point of the complex plane at the relief's center (the object's x axis on the planet)", &mut f.center[0], -3.0..=3.0, if f.mandelbrot { -0.5 } else { 0.0 });
+        widgets::slider(ui, "Center im", "Imaginary part of the point at the relief's center", &mut f.center[1], -3.0..=3.0, 0.0);
+        widgets::slider_log(ui, "Zoom", "How much of the plane covers the planet: 1 = a set of radius 2 fills a hemisphere, larger values enlarge a part of it", &mut f.zoom, 0.1..=10000.0, d.zoom);
+        widgets::slider_log(ui, "Ridge width", "How far the ridges and the coast reach from the set, as a share of the radius (smaller values: narrow ridges and steep coasts)", &mut f.width, 0.002..=0.5, d.width);
+        let mut it = f.iterations as f64;
+        widgets::slider(ui, "Iterations", "Most iterations: more give finer filaments near the set (and take longer to prepare)", &mut it, 10.0..=2000.0, d.iterations as f64);
+        f.iterations = it.round().clamp(10.0, 2000.0) as u32;
+    });
+}
+
 fn planet_air(ui: &mut Ui, a: &mut rmb_core::planet::Atmosphere) {
     let d = rmb_core::planet::Atmosphere::default();
     widgets::grid(ui, "planet-air", |ui| {

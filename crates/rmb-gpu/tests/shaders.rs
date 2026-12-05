@@ -954,6 +954,41 @@ fn gpu_keeps_a_planet_ground_exact_close_up() {
     }
 }
 
+/// The planet scene with a fractal relief (a Julia set, or the Mandelbrot set).
+fn fractal_planet_scene(mandelbrot: bool) -> Scene {
+    let mut scene = planet_scene(120.0, 30.0);
+    if let rmb_core::compose::Shape::Primitive(rmb_core::compose::Primitive::Planet { fractal, .. }) = &mut scene.objects[0].shape {
+        *fractal = rmb_core::planet_relief::FractalRelief { amount: 1.5, mandelbrot, center: if mandelbrot { [-0.5, 0.0] } else { [0.0, 0.0] }, width: 0.03, ..Default::default() };
+    }
+    scene
+}
+
+#[test]
+fn gpu_matches_cpu_with_a_fractal_planet() {
+    // From space (the Julia set's plateau and ridges, the Mandelbrot continent), then two
+    // metres above the plateau (the relief's near form must keep the ground exact).
+    use rmb_core::planet::{OCTAVES, PLANET_METRE, planet_height};
+    for case in 0..3 {
+        let mut scene = fractal_planet_scene(case == 1);
+        if case < 2 {
+            scene.camera.position = rmb_core::v3(11.0, 3.0, 2.0);
+            scene.camera.look_at(rmb_core::V3::ZERO, rmb_core::v3(0.0, 0.0, 1.0));
+        } else {
+            let rmb_core::compose::Shape::Primitive(p) = &scene.objects[0].shape else { unreachable!() };
+            let a = p.params();
+            let up = rmb_core::v3(1.0, 0.02, 0.03).normalize();
+            let ground = planet_height(&a, up, OCTAVES as f64);
+            scene.camera.position = up * (3.0 * (1.0 + ground + 2.0 * PLANET_METRE));
+            let fwd = rmb_core::v3(0.0, 0.0, 1.0).cross(up).normalize();
+            scene.camera.look_at(scene.camera.position + fwd - up * 0.4, up);
+        }
+        if let Some((mean, big, n)) = gpu_cpu_difference(scene) {
+            eprintln!("case {case}: mean {mean:.2}, {big} of {n} far off");
+            assert!(mean < 4.0 && big * 50 < n, "case {case}: mean {mean}, {big} of {n} channels far off");
+        }
+    }
+}
+
 #[test]
 fn gpu_matches_cpu_around_a_planet_with_weather() {
     // Space around the planet: the cloud shell and the cirrus from orbit, city lights and the

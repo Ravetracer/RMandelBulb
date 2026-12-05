@@ -209,8 +209,8 @@ fn planet_gpu(scene: &Scene, fr: &rmb_core::render::Frame) -> [[f32; 4]; 9] {
 }
 
 /// Entries of the near frame (march.wgsl `u.pnear`, `u.pcell`).
-const NEAR_VEC4: usize = 199;
-const NEAR_CELLS: usize = 3 + rmb_core::planet::OCTAVES;
+const NEAR_VEC4: usize = 206;
+const NEAR_CELLS: usize = 3 + rmb_core::planet::OCTAVES + 6;
 
 /// The planet seen from the GPU's origin (march.wgsl `planet_distance_near`, layout in the
 /// `pnear` field of `U`; zeros without a planet). The reference point is the scene's camera
@@ -266,6 +266,17 @@ fn near_gpu(scene: &Scene) -> ([[f32; 4]; NEAR_VEC4], [[u32; 4]; NEAR_CELLS]) {
         }
     }
     v[198] = q(origin, 0.0);
+    if let Some(r) = nf.relief {
+        for (k, face) in r.faces.iter().enumerate() {
+            if let Some((cl, fr)) = face {
+                v[199 + k] = [f(fr[0]), f(fr[1]), 1.0, 0.0];
+                c[27 + k] = [cl[0] as i32 as u32, cl[1] as i32 as u32, 0, 0];
+            }
+        }
+        v[205] = [f(r.height), f(r.steep), f(r.at_ref), f(nf.above)];
+    } else {
+        v[205] = [0.0, 0.0, 0.0, f(nf.above)];
+    }
     (v, c)
 }
 
@@ -1850,9 +1861,12 @@ impl GpuRenderer {
         let b = &scene.background;
         let layers = layer_images(scene);
         let light_maps: Vec<String> = scene.lighting.light_maps.iter().filter(|m| m.enabled && m.intensity > 0.0).take(rmb_core::scene::MAX_LIGHT_MAPS).map(|m| format!("{}:{}", m.image.trim(), m.spread)).collect();
-        let background = format!("{}|{}|{}|{}|{}|{}|{}|{}|{}", b.image.trim(), b.image_smooth, b.image_spherical, b.image_fit_border, scene.material.color_map.image.trim(), layers.join("|"), prog.clouds, light_maps.join("|"), rmb_core::maps::generation());
+        // The planet's fractal relief (planet_relief; only with a planet in the program).
+        let relief_id = if prog.planet.is_some() { rmb_core::planet::scene_planet(scene).map_or(0, |(_, p)| p.params()[15].round().max(0.0) as u32) } else { 0 };
+        let relief = rmb_core::planet_relief::get(relief_id);
+        let background = format!("{}|{}|{}|{}|{}|{}|{}|{}|{}|{}", b.image.trim(), b.image_smooth, b.image_spherical, b.image_fit_border, scene.material.color_map.image.trim(), layers.join("|"), prog.clouds, light_maps.join("|"), rmb_core::maps::generation(), relief.as_ref().map_or(0, |r| std::sync::Arc::as_ptr(&r.map) as usize));
         // New buffers are zeroed: no maps (count 0) until the first upload.
-        let none = b.image.trim().is_empty() && scene.material.color_map.image.trim().is_empty() && layers.is_empty() && !prog.clouds && light_maps.is_empty();
+        let none = b.image.trim().is_empty() && scene.material.color_map.image.trim().is_empty() && layers.is_empty() && !prog.clouds && light_maps.is_empty() && relief.is_none();
         if numbers == self.map_numbers && background == self.map_background && !(numbers.is_empty() && none && self.maps.size() > 16) {
             return;
         }
@@ -1879,7 +1893,7 @@ impl GpuRenderer {
         }
         // The clouds' noise volume (64 × 4096 texels, already packed) under its own key.
         let cloud = prog.clouds.then(rmb_core::clouds::volume);
-        let count = maps.len() + cloud.is_some() as usize;
+        let count = maps.len() + cloud.is_some() as usize + relief.is_some() as usize;
         let mut data: Vec<u32> = vec![count as u32];
         let mut offset = 1 + 4 * count as u32;
         // Pixels of each distinct image once: (index of the first map with the image, offset).
@@ -1894,9 +1908,14 @@ impl GpuRenderer {
                 }
             }
         }
-        if cloud.is_some() {
+        if let Some(v) = cloud {
             let n = rmb_core::clouds::NOISE_N as u32;
             data.extend_from_slice(&[rmb_core::clouds::NOISE_KEY, n, n * n, offset]);
+            offset += v.len() as u32;
+        }
+        if relief.is_some() {
+            let side = rmb_core::planet_relief::SIDE as u32;
+            data.extend_from_slice(&[rmb_core::planet_relief::RELIEF_KEY, side, 6 * side, offset]);
         }
         // Blue | green << 8 | red << 16 | alpha << 24 (255 without an alpha channel).
         for (_, m) in stored.iter().map(|(i, _)| &maps[*i]) {
@@ -1907,6 +1926,9 @@ impl GpuRenderer {
         }
         if let Some(v) = cloud {
             data.extend_from_slice(v);
+        }
+        if let Some(r) = &relief {
+            data.extend(r.map.texels.iter().map(|t| t.to_bits()));
         }
         let bytes = (data.len() * 4) as u64;
         if self.maps.size() < bytes {

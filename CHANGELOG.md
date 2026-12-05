@@ -12,6 +12,12 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- Fractal relief on a planet (object › Fractal relief): a Julia or Mandelbrot set laid on the
+  sphere becomes a high plateau with mountain ridges along its filaments, the land far from
+  it sinks toward the sea floor. It adds to the noise relief and stays exact close up.
+- Fixed a rare hang when the clouds and the environment light were first prepared at the
+  same moment.
+
 - A planet's ground stays sharp close up on the GPU: the planet is computed relative to the
   camera, so stones and cracks a few centimetres across show from a metre away. Before, the
   ground turned into steps below about a millionth of the planet's size.

@@ -20,6 +20,7 @@ pub mod gradient;
 pub mod io;
 pub mod landscape;
 pub mod planet;
+pub mod planet_relief;
 pub mod maps;
 pub mod material_look;
 pub mod mesh;

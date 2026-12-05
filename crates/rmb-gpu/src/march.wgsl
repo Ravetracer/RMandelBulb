@@ -191,11 +191,14 @@ struct U {
     // 13 entries per expanded octave (planet::NearTaylor): the noise's gradient, w: its value;
     // its Hessian (two entries; [2].z: the point's height over the ground of the octaves up to
     // this one); the erosion's gradient; its Jacobian rows; its components' Hessians (two
-    // entries each); [198] the reference point (world).
-    pnear: array<vec4<f32>, 199>,
+    // entries each); [198] the reference point (world); [199..204] per face of the fractal
+    // relief's cube map the reference point's texel fraction, z: 1 if the face is in use
+    // there; [205] the relief's height, its slope bound, its field at the reference point
+    // (f32), the point's height over the ground before any octave (planet_relief::NearRelief).
+    pnear: array<vec4<f32>, 206>,
     // Lattice cells (i32 bits) at the reference point: the warp's noises [0..2], the octaves
-    // [3..26].
-    pcell: array<vec4<u32>, 27>,
+    // [3..26], the relief's texel cell per face [27..32].
+    pcell: array<vec4<u32>, 33>,
     // World position of the GPU's origin (Program::origin: the camera in deep zooms and around
     // a planet; zero otherwise). World-anchored patterns add it back.
     origin: vec4<f32>,
@@ -1185,9 +1188,9 @@ fn planet_relief(a: vec4<f32>, a2: vec4<f32>, a4: vec4<f32>, p: vec3<f32>, up: v
 }
 
 // Mirrors planet::planet_height: the ground above the radius in the direction u.
-fn planet_height(a: vec4<f32>, a2: vec4<f32>, a4: vec4<f32>, u: vec3<f32>, detail: f32) -> f32 {
+fn planet_height(a: vec4<f32>, a2: vec4<f32>, a4: vec4<f32>, dir: vec3<f32>, detail: f32) -> f32 {
     let size = max(abs(a.y), 1.0e-6);
-    var p = u * (max(abs(a4.x), 1.0e-6) / size);
+    var p = dir * (max(abs(a4.x), 1.0e-6) / size);
     let warp = clamp(a2.y, 0.0, 1.0);
     if (warp > 0.0) {
         let s = planet_salt(a2);
@@ -1195,7 +1198,101 @@ fn planet_height(a: vec4<f32>, a2: vec4<f32>, a4: vec4<f32>, u: vec3<f32>, detai
         let w = vec3<f32>(planet_noise(hh + vec3<f32>(5.2, 1.3, 7.7), s + 5).x, planet_noise(hh + vec3<f32>(1.7, 9.2, 3.4), s + 6).x, planet_noise(hh + vec3<f32>(8.3, 2.8, 6.1), s + 7).x);
         p += w * (warp * 0.5);
     }
-    return abs(a.x) * 0.5 * planet_relief(a, a2, a4, p, u, detail);
+    var fractal = 0.0;
+    if (u.pnear[205].x > 0.0) {
+        fractal = u.pnear[205].x * relief_field(dir, vec3<f32>(0.0), false);
+    }
+    return abs(a.x) * 0.5 * planet_relief(a, a2, a4, p, dir, detail) + fractal;
+}
+
+// The planet's fractal relief (mirrors planet_relief): a cube map of SIDE² texels per face
+// (f32 bits) in `maps` under 0xffffffd0, read with a cubic B-spline; faces blend near edges.
+const RELIEF_FACE: f32 = 512.0;
+const RELIEF_BORDER: f32 = 16.0;
+const RELIEF_SIDE: i32 = 544;
+const RELIEF_BLEND: f32 = 0.04;
+
+// Start of the relief's texels in `maps`, 0 when missing.
+fn relief_base() -> u32 {
+    let i = map_find_u(0xffffffd0u);
+    if (i < 0) {
+        return 0u;
+    }
+    return maps[1u + 4u * u32(i) + 3u];
+}
+
+fn relief_axis(i: i32) -> vec3<f32> {
+    return vec3<f32>(f32(i == 0), f32(i == 1), f32(i == 2));
+}
+
+fn relief_texel(a: f32) -> f32 {
+    return (a + 1.0) * 0.5 * RELIEF_FACE - 0.5 + RELIEF_BORDER;
+}
+
+fn relief_face_weight(r: f32) -> f32 {
+    let t = clamp((r - (1.0 - RELIEF_BLEND)) / RELIEF_BLEND, 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+
+// Mirrors ReliefMap::spline: face f at the cell (cx, cy) and fraction t, texels minus `minus`.
+fn relief_spline(base: u32, f: i32, cx: i32, cy: i32, t: vec2<f32>, minus: f32) -> f32 {
+    let wx = spline_weights(t.x);
+    let wy = spline_weights(t.y);
+    var s = 0.0;
+    for (var b = 0; b < 4; b++) {
+        let j = clamp(cy + b - 1, 0, RELIEF_SIDE - 1);
+        var row = 0.0;
+        for (var a = 0; a < 4; a++) {
+            let i = clamp(cx + a - 1, 0, RELIEF_SIDE - 1);
+            row += wx[a] * (bitcast<f32>(maps[base + u32((f * RELIEF_SIDE + j) * RELIEF_SIDE + i)]) - minus);
+        }
+        s += wy[b] * row;
+    }
+    return s;
+}
+
+// The relief's field at the local point c + d minus the field at the reference point; `near`:
+// faces in use at the reference point take its texel cell and fraction plus the offset in
+// difference form (exact for small d; planet_relief::NearRelief::delta), otherwise (and for
+// `near` false, with c + d any local point and nothing subtracted) the direct lookup.
+fn relief_field(c: vec3<f32>, d: vec3<f32>, near: bool) -> f32 {
+    let base = relief_base();
+    if (base == 0u) {
+        return 0.0;
+    }
+    let q = c + d;
+    let ax = abs(q);
+    let m = max(max(ax.x, ax.y), max(ax.z, 1.0e-30));
+    let minus = select(0.0, u.pnear[205].z, near);
+    var v = 0.0;
+    var ws = 0.0;
+    for (var i = 0; i < 3; i++) {
+        let w = relief_face_weight(ax[i] / m);
+        if (w <= 0.0) {
+            continue;
+        }
+        let neg = q[i] < 0.0;
+        let f = 2 * i + select(0, 1, neg);
+        let n = relief_axis(i) * select(1.0, -1.0, neg);
+        let s = relief_axis((i + 1) % 3);
+        let t = relief_axis((i + 2) % 3);
+        let qn = dot(q, n);
+        var x = relief_texel(dot(q, s) / qn);
+        var y = relief_texel(dot(q, t) / qn);
+        var cell = vec2<i32>(0);
+        let fr = u.pnear[199 + f];
+        if (near && fr.z > 0.5) {
+            let cn = dot(c, n);
+            let k = 0.5 * RELIEF_FACE / (qn * cn);
+            x = fr.x + (dot(d, s) * cn - dot(c, s) * dot(d, n)) * k;
+            y = fr.y + (dot(d, t) * cn - dot(c, t) * dot(d, n)) * k;
+            cell = vec2<i32>(bitcast<i32>(u.pcell[27 + f].x), bitcast<i32>(u.pcell[27 + f].y));
+        }
+        let fl = floor(vec2<f32>(x, y));
+        v += w * relief_spline(base, f, cell.x + i32(fl.x), cell.y + i32(fl.y), vec2<f32>(x, y) - fl, minus);
+        ws += w;
+    }
+    return v / max(ws, 1.0e-30);
 }
 
 // Mirrors planet::bounds: x the steepest slope, y the highest point above the radius.
@@ -1217,7 +1314,7 @@ fn planet_bounds(a: vec4<f32>, a2: vec4<f32>, a4: vec4<f32>, detail: f32) -> vec
     }
     let ns = 3.75 * 1.7320508075688772;
     let warp = 1.0 + clamp(a2.y, 0.0, 1.0) * 0.25 * ns * 1.7320508075688772;
-    return vec2<f32>(height * 0.5 / size * slope * ns * (1.0 + ridges) * warp * 0.2, height * 0.5 * top);
+    return vec2<f32>(height * 0.5 / size * slope * ns * (1.0 + ridges) * warp * 0.2 + u.pnear[205].y, height * 0.5 * top + u.pnear[205].x);
 }
 
 // Mirrors Program::planet_footprint: the ground one pixel covers (planet units).
@@ -1328,7 +1425,7 @@ fn planet_distance_near(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32
     var amp = 1.0;
     // The expanded octaves (planet::NearTaylor): each term's change from the camera's, exact
     // in its parts (the ridges' crease, the erosion).
-    var base = n4.y;
+    var base = u.pnear[205].w;
     var g = vec3<f32>(0.0);
     var fine = 0.0;
     let du = db / n4.x;
@@ -1382,7 +1479,11 @@ fn planet_distance_near(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32
         b2 = n2;
     }
     let k = b.x * rg / max(max(r, rg - b.y), rg * 1.0e-3);
-    let dd = (base + dalt - abs(a.x) * 0.5 * fine) / sqrt(1.0 + k * k);
+    var lift = 0.0;
+    if (u.pnear[205].x > 0.0) {
+        lift = u.pnear[205].x * relief_field(c, d, true);
+    }
+    let dd = (base + dalt - abs(a.x) * 0.5 * fine - lift) / sqrt(1.0 + k * k);
     if (above > 0.0) {
         return max(dd, above);
     }

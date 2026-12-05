@@ -61,7 +61,8 @@ example before and after. Real-time features (live input, VR preview) are out of
             systems from orbit, lightning, cirrus and aurora around a planet
       - [x] Environment light around a planet (baked at the camera near the ground)
       - [x] Ground detail below the f32 limit (camera-relative planet, Detail up to 24)
-      - [ ] Phase 4: fractal relief on the planet; plants and flocks on it
+      - [x] Phase 4: fractal relief (Julia / Mandelbrot set on the sphere)
+      - [ ] Phase 4: plants and flocks on the planet
 - [x] Breeding: pick two (or more) scenes as parents; children mix formulas, parameters,
       colors, materials and lighting (crossover per setting group plus a little mutation);
       the Explore lane shows a generation, the chosen children become the next parents
