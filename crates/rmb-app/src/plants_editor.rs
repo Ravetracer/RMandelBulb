@@ -21,13 +21,18 @@ pub enum Place {
     Seabed,
     /// On a landscape (endless, filtered by its zones, heights and slope).
     Land,
+    /// On a planet (all around it, filtered as on land; lengths in metres).
+    Planet,
     /// Baked onto any surface (plant cover).
     Surface,
 }
 
 pub fn plants_editor(ui: &mut Ui, plants: &mut Vec<PlantSpecies>, place: Place) {
     let surface = place == Place::Surface;
-    let intro = if place == Place::Land {
+    let land = matches!(place, Place::Land | Place::Planet);
+    let intro = if place == Place::Planet {
+        "Plants grown by L-systems: a start string is rewritten by rules a number of times, then a turtle draws the result. Up to four kinds grow all around the planet, each on the zones of the planet's colors it likes (grass, sand, rock, snow), between its heights and up to its steepest slope; each takes its colors from its own settings. Sizes and heights are in metres. Plants cost render time near the ground: start with few kinds and wide spacings."
+    } else if place == Place::Land {
         "Plants grown by L-systems: a start string is rewritten by rules a number of times, then a turtle draws the result. Up to four kinds grow on the land, each on the zones of the landscape's colors it likes (grass, sand, rock, snow), between its heights and up to its steepest slope; each takes its colors from its own settings."
     } else if surface {
         "Plants grown by L-systems: a start string is rewritten by rules a number of times, then a turtle draws the result. Up to four kinds grow on this surface; each takes its colors from its own settings. Their places are baked once (again when the surface or the placement changes)."
@@ -39,15 +44,18 @@ pub fn plants_editor(ui: &mut Ui, plants: &mut Vec<PlantSpecies>, place: Place) 
         ui.add_enabled_ui(plants.len() < 8, |ui| {
             ui.menu_button(format!("{}  Add plant", icons::PLUS), |ui| {
                 // Land plants first on landscapes.
-                let land = PlantSpecies::land_preset_names();
+                let land_names = PlantSpecies::land_preset_names();
                 let mut names = PlantSpecies::preset_names();
-                if place == Place::Land {
-                    names.sort_by_key(|n| !land.contains(n));
+                if land {
+                    names.sort_by_key(|n| !land_names.contains(n));
                 }
                 for name in names {
                     if ui.button(name).on_hover_text(format!("Add the preset '{name}'")).clicked() {
                         if let Some(mut p) = PlantSpecies::preset(name) {
                             p.seed = plants.len() as u32 + 1;
+                            if place == Place::Planet {
+                                p = p.in_metres();
+                            }
                             plants.push(p);
                         }
                         ui.close();
@@ -62,7 +70,7 @@ pub fn plants_editor(ui: &mut Ui, plants: &mut Vec<PlantSpecies>, place: Place) 
                 if let Some(name) = crate::model_library::picker(ui, &cats, 56.0)
                     && let Some(p) = PlantSpecies::model_preset(&name)
                 {
-                    plants.push(p);
+                    plants.push(if place == Place::Planet { p.in_metres() } else { p });
                     ui.close();
                 }
             })
@@ -104,11 +112,16 @@ pub fn plants_editor(ui: &mut Ui, plants: &mut Vec<PlantSpecies>, place: Place) 
 
 fn species_editor(ui: &mut Ui, p: &mut PlantSpecies, i: usize, at: Place) {
     let surface = at == Place::Surface;
+    let planet = at == Place::Planet;
     let model = !p.model.is_empty();
-    let d = if model { PlantSpecies::model_preset(&p.model) } else { PlantSpecies::preset(&p.name) }.unwrap_or_default();
+    let mut d = if model { PlantSpecies::model_preset(&p.model) } else { PlantSpecies::preset(&p.name) }.unwrap_or_default();
+    if planet {
+        d = d.in_metres();
+    }
     let (place, units) = match at {
         Place::Surface => ("surface", "the object's own units"),
         Place::Land => ("land", "the landscape's own units"),
+        Place::Planet => ("planet", "metres"),
         Place::Seabed => ("ground", "seabed units"),
     };
     widgets::grid(ui, &format!("plant-{i}"), |ui| {
@@ -142,19 +155,21 @@ fn species_editor(ui: &mut Ui, p: &mut PlantSpecies, i: usize, at: Place) {
         let spacing_tip = if surface {
             "Distance between neighbouring plants (the object's own units). Small spacings on large surfaces make many plants: the bake raises it when there would be too many".to_string()
         } else {
-            "Distance between neighbouring plants (seabed units). Raised automatically so wide plants do not reach past their neighbours".to_string()
+            format!("Distance between neighbouring plants ({units}). Raised automatically so wide plants do not reach past their neighbours")
         };
-        widgets::slider_log(ui, "Spacing", &spacing_tip, &mut p.spacing, 0.0005..=100.0, d.spacing);
-        widgets::slider_log(ui, "Height", &format!("Height of the tallest plants ({units})"), &mut p.height, 0.0005..=100.0, d.height);
+        let sizes = if planet { 0.05..=200.0 } else { 0.0005..=100.0 };
+        widgets::slider_log(ui, "Spacing", &spacing_tip, &mut p.spacing, sizes.clone(), d.spacing);
+        widgets::slider_log(ui, "Height", &format!("Height of the tallest plants ({units})"), &mut p.height, sizes, d.height);
         widgets::slider(ui, "Size variation", "How much smaller some plants are (0 = all alike)", &mut p.size_variation, 0.0..=0.95, d.size_variation);
         let sway_tip = match at {
             Place::Surface => "Swaying, timed by the section's sway speed (0 = still)",
-            Place::Land => "Swaying in the wind, timed by the section's sway speed and time (0 = still)",
+            Place::Land | Place::Planet => "Swaying in the wind, timed by the section's sway speed and time (0 = still)",
             Place::Seabed => "Swaying in the current, timed by the seabed's sway speed and time (0 = still)",
         };
         widgets::slider(ui, "Sway", sway_tip, &mut p.sway, 0.0..=1.0, d.sway);
-        if at == Place::Land {
-            widgets::label(ui, "Grows on", "The zones of the landscape's colors where this plant grows");
+        if matches!(at, Place::Land | Place::Planet) {
+            let ground = if planet { "planet" } else { "landscape" };
+            widgets::label(ui, "Grows on", &format!("The zones of the {ground}'s colors where this plant grows"));
             ui.horizontal(|ui| {
                 for (zone, name, tip) in [
                     (rmb_core::landscape::ZONE_GRASS, "Grass", "Meadows between the shore and the snow"),
@@ -170,19 +185,20 @@ fn species_editor(ui: &mut Ui, p: &mut PlantSpecies, i: usize, at: Place) {
             });
             ui.end_row();
             let lim = rmb_core::plants::NO_HEIGHT_LIMIT;
+            let (heights, tree_line) = if planet { (-2000.0..=10000.0, 2000.0) } else { (-100.0..=100.0, 1.0) };
             let mut low = p.min_height > -lim;
-            if widgets::checkbox(ui, "Lowest height", "Plants grow only above a height (above the sea level, the landscape's own units)", &mut low).changed() {
+            if widgets::checkbox(ui, "Lowest height", &format!("Plants grow only above a height (above the sea level, {units})"), &mut low).changed() {
                 p.min_height = if low { 0.0 } else { -lim };
             }
             if low {
-                widgets::slider(ui, "From height", "Height above the sea level where the plants begin", &mut p.min_height, -100.0..=100.0, 0.0);
+                widgets::slider(ui, "From height", &format!("Height above the sea level where the plants begin ({units})"), &mut p.min_height, heights.clone(), 0.0);
             }
             let mut high = p.max_height < lim;
             if widgets::checkbox(ui, "Highest height", "Plants grow only below a height above the sea level, like a tree line", &mut high).changed() {
-                p.max_height = if high { 1.0 } else { lim };
+                p.max_height = if high { tree_line } else { lim };
             }
             if high {
-                widgets::slider(ui, "Up to height", "Height above the sea level where the plants end (tree line)", &mut p.max_height, -100.0..=100.0, 1.0);
+                widgets::slider(ui, "Up to height", &format!("Height above the sea level where the plants end (tree line, {units})"), &mut p.max_height, heights, tree_line);
             }
             widgets::slider(ui, "Steepest slope", "Plants grow only where the land is at most this steep (degrees; 90 = anywhere)", &mut p.max_slope, 0.0..=90.0, d.max_slope.min(90.0));
         }

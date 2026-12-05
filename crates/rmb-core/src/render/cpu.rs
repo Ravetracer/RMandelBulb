@@ -1716,6 +1716,21 @@ impl<'a> Shader<'a> {
         let mut bailout2 = self.prog.bailout2;
         if let Some(ob) = (o.object > 0).then(|| self.prog.objects.get(o.object as usize - 1)).flatten() {
             match &ob.shape {
+                crate::fractal::ObjectShape::Primitive(crate::compose::PLANET_KIND, a) if ob.plants.is_some() || mat.pattern == crate::compose::Pattern::Landscape.index() => {
+                    let q = ob.local(hit.pos);
+                    let detail = crate::planet::planet_detail(a, self.prog.planet_footprint(hit.pos, ob.scale));
+                    if let Some(f) = &ob.plants {
+                        let ground = crate::planet::planet_distance(a, q, self.prog.planet_footprint(hit.pos, ob.scale)).max(hit.eps / ob.scale);
+                        if let Some(h) = f.nearest_planet(a, q, detail, f.phase, ground, self.prog.plant_min_size(hit.pos, ob.scale), self.prog.plant_far_size(hit.pos, ob.scale)) {
+                            return h.color_value(o.object as usize - 1);
+                        }
+                    }
+                    return if mat.pattern == crate::compose::Pattern::Landscape.index() {
+                        crate::planet::planet_color(a, q, mat.pattern_size, detail)
+                    } else {
+                        crate::compose::pattern_value(mat.pattern, mat.pattern_size, q)
+                    };
+                }
                 crate::fractal::ObjectShape::Primitive(kind, a) if ob.plants.is_some() => {
                     // The nearest plant, if it is nearer than the ground or within the hit's
                     // threshold (small, far plants next to the ground keep their color).
@@ -1737,10 +1752,6 @@ impl<'a> Shader<'a> {
                 }
                 crate::fractal::ObjectShape::Primitive(crate::compose::LANDSCAPE_KIND, a) if mat.pattern == crate::compose::Pattern::Landscape.index() => {
                     return crate::compose::landscape_color(a, ob.local(hit.pos), mat.pattern_size);
-                }
-                crate::fractal::ObjectShape::Primitive(crate::compose::PLANET_KIND, a) if mat.pattern == crate::compose::Pattern::Landscape.index() => {
-                    let detail = crate::planet::planet_detail(a, self.prog.planet_footprint(hit.pos, ob.scale));
-                    return crate::planet::planet_color(a, ob.local(hit.pos), mat.pattern_size, detail);
                 }
                 crate::fractal::ObjectShape::Primitive(..) | crate::fractal::ObjectShape::Model(_) => {
                     let q = ob.local(hit.pos);

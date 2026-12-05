@@ -996,7 +996,7 @@ cargo clippy -j 8 --workspace --all-targets
 - Precision (GPU): around a planet `GpuRenderer::render_program` renders
   `render::shifted_scene(scene, camera)` without df64 (`Program::origin` = world position of
   the GPU origin; deep zoom sets it too). `planet::NearFrame` keeps the camera's values in f64
-  and the shader (`planet_distance_near`, uniforms `pnear[206]` / `pcell[33]`, layout in the
+  and the shader (`planet_distance_near`, uniforms `pnear[235]` / `pcell[58]`, layout in the
   `U` struct) adds small deltas: exact altitude `(A + s2) / (r + rg)`, each octave's lattice
   as integer cell + fraction at the camera, the warp and the first `NEAR_TAYLOR` (12)
   octaves' smooth noise and erosion gradient as 2nd-order Taylor series around the camera's
@@ -1024,6 +1024,24 @@ cargo clippy -j 8 --workspace --all-targets
   holder needs the pool deadlocks it (it hung `clouds::volume` before; now set-once without
   waiting). Tests `planet_relief::tests`, fractal planets in the `planet::tests` bound and
   near-frame tests, GPU `gpu_matches_cpu_with_a_fractal_planet`.
+- Plants (phase 4, `plants/planet.rs`, `PlantField::nearest_planet`, WGSL `plant_de_planet`):
+  species lengths in metres (`PlacedSpecies::scaled`, `PlantField::unit` = radius ×
+  `PLANET_METRE`; editor `Place::Planet`, `PlantSpecies::in_metres`). Roots on one lattice per
+  cube face (`planet_relief::face_axes`): U = R atan(s/n), V = R atan(t/n); a face owns roots
+  with |U|, |V| < R π/4 (`owned`, whole cells + fraction so CPU and GPU agree); per species
+  every face with n > 0 whose plane gap `(max − n) / √2 · min(R − top, r)` minus the reach can
+  beat the best is searched (5 × 5 cells), salt + `FACE_SALT` × (face + 1). Offsets to roots
+  come from the lattice offset times `lattice_axes` at the point (no f64 positions needed);
+  culls scale lattice lengths by `LATTICE_SHRINK` / `LATTICE_STRETCH` (test bounds the
+  stretch). Root z = alt(q) − h(root); GPU: `planet_distance_near` leaves `pn_*` (offset,
+  alt, dalt, detail, ground under q) for the call right after it, roots without cache use
+  `planet_above_near(d + T)` + dalt(q) − dalt(d + T). Camera lattice per face and species:
+  cells `pcell[33..56]`, fractions `pnear[206..229]`, edge `pcell[57]` / `pnear[230..233].x`,
+  `pnear[230..233].y` = camera alt − cache base, `pnear[234]` = face mask, metre. Root caches
+  (`attach_planet_root_caches`): the camera's face only, values relative to `RootCache::base`
+  (header `i0, j0, n, face` for land too). Per-plant work shared as `plant_hit` / WGSL
+  `plant_one`. Tests `plants::planet::tests`, GPU `gpu_matches_cpu_with_plants_on_a_planet`
+  (mid-face and across an edge).
 - Navigation (phase 3): `planet::planet_spot(scene, p)` (center, radial up, surface radius
   with all octaves or the sea, altitude); `level()` below `LEVEL_ALTITUDE` (0.1 R). The
   viewport's `turn` yaws about the radial up and `shift` calls `carry_horizon` after a move;

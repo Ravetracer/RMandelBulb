@@ -396,6 +396,35 @@ impl PlantSpecies {
         Some(s)
     }
 
+    /// Sets height and spacing in metres for a planet (whose plants' lengths are metres), by
+    /// the preset or the model's category.
+    pub fn in_metres(mut self) -> PlantSpecies {
+        use crate::assets::Category;
+        let (height, spacing) = if !self.model.is_empty() {
+            let lib = crate::assets::library();
+            match lib.find(&self.model).map(|i| lib.entries[i].category) {
+                Some(Category::Tree) => (15.0, 9.0),
+                Some(Category::Grass) => (0.5, 0.35),
+                Some(Category::Rock) => (1.5, 5.0),
+                _ => (1.0, 1.0),
+            }
+        } else {
+            match self.name.as_str() {
+                "Pine" => (20.0, 8.0),
+                "Broadleaf tree" => (18.0, 10.0),
+                "Bush" => (2.0, 2.5),
+                "Grass tuft" => (0.5, 0.5),
+                "Flowers" => (0.5, 0.8),
+                "Monopodial tree" => (15.0, 12.0),
+                "Ternary tree" => (12.0, 10.0),
+                _ => (2.0, 2.0),
+            }
+        };
+        self.height = height;
+        self.spacing = spacing;
+        self
+    }
+
     /// Names of the library models that can grow as plants (plants, grass, trees, rocks).
     pub fn model_names() -> Vec<&'static str> {
         use crate::assets::Category;
@@ -1475,12 +1504,18 @@ pub struct PlacedSpecies {
 
 impl PlacedSpecies {
     pub fn new(s: &PlantSpecies, index: usize) -> PlacedSpecies {
+        Self::scaled(s, index, 1.0)
+    }
+
+    /// The species with its lengths (height, spacing, height range) given in units of `unit`
+    /// local units (planets: metres).
+    pub fn scaled(s: &PlantSpecies, index: usize, unit: f64) -> PlacedSpecies {
         let template = template(s);
-        let height = s.height.abs();
+        let height = s.height.abs() * unit;
         let sway = s.sway.clamp(0.0, 1.0);
         let reach = height * (template.radius + PLANT_SWAY * sway * template.top * template.top);
         PlacedSpecies {
-            cell: s.spacing.abs().max(reach / 0.45).max(1e-4),
+            cell: (s.spacing.abs() * unit).max(reach / 0.45).max(1e-4 * unit),
             share: s.density.clamp(0.0, 1.0),
             clumping: s.clumping.clamp(0.0, 1.0),
             height,
@@ -1488,8 +1523,8 @@ impl PlacedSpecies {
             sway,
             salt: 200 + index as i32,
             zones: s.zones,
-            min_height: s.min_height,
-            max_height: s.max_height,
+            min_height: s.min_height * unit,
+            max_height: s.max_height * unit,
             max_slope: if s.max_slope >= 89.0 { 1.0e9 } else { s.max_slope.max(0.0).to_radians().tan() },
             branch_colors: s.branch_colors,
             leaf_colors: s.leaf_colors,
@@ -1530,6 +1565,10 @@ pub struct RootCache {
     pub j0: i32,
     pub n: usize,
     pub gz: Vec<f32>,
+    /// Planets: the cube face of the cells and the height the values are relative to (the
+    /// ground under a root is `base + gz`); 0 on landscapes.
+    pub face: u32,
+    pub base: f64,
 }
 
 impl RootCache {
@@ -1554,9 +1593,11 @@ impl RootCache {
                 land_root(s, a, rx, ry, zone_size).map_or(NO_ROOT, |g| g as f32)
             })
             .collect();
-        RootCache { i0, j0, n, gz }
+        RootCache { i0, j0, n, gz, face: 0, base: 0.0 }
     }
 }
+
+pub mod planet;
 
 /// Background bakes of root caches (key: landscape, species placement, cells); changes of
 /// `root_generation` make renderers build their program again.
@@ -1657,8 +1698,11 @@ pub struct PlantField {
     pub zone_size: f64,
     /// The swaying's moment.
     pub phase: f64,
-    /// Landscapes: the root caches near the camera per species (`attach_root_caches`).
+    /// Landscapes and planets: the root caches near the camera per species
+    /// (`attach_root_caches`).
     pub roots: Option<Vec<Option<Arc<RootCache>>>>,
+    /// Planets: one metre in local units (the species' lengths are metres); else 1.
+    pub unit: f64,
 }
 
 /// Where the nearest plant is: its distance, which species, whether a leaf, and how high up
@@ -1710,8 +1754,14 @@ impl PlantField {
     /// The enabled species on the ground of primitive `kind` (seabed or landscape), with the
     /// landscape's zone pattern size and the sway phase.
     pub fn on(species: &[PlantSpecies], kind: u32, zone_size: f64, phase: f64) -> Option<PlantField> {
-        let list: Vec<PlacedSpecies> = species.iter().filter(|s| s.enabled && s.density > 0.0 && s.height > 0.0).take(MAX_SPECIES).enumerate().map(|(i, s)| PlacedSpecies::new(s, i)).collect();
-        let field = PlantField { species: list, kind, zone_size, phase, roots: None };
+        Self::scaled(species, kind, zone_size, phase, 1.0)
+    }
+
+    /// [`PlantField::on`] with the species' lengths in units of `unit` local units (planets:
+    /// metres).
+    pub fn scaled(species: &[PlantSpecies], kind: u32, zone_size: f64, phase: f64, unit: f64) -> Option<PlantField> {
+        let list: Vec<PlacedSpecies> = species.iter().filter(|s| s.enabled && s.density > 0.0 && s.height > 0.0).take(MAX_SPECIES).enumerate().map(|(i, s)| PlacedSpecies::scaled(s, i, unit)).collect();
+        let field = PlantField { species: list, kind, zone_size, phase, roots: None, unit };
         field.species.iter().any(|s| !s.template.segs.is_empty()).then_some(field)
     }
 
@@ -1739,6 +1789,52 @@ impl PlantField {
             list.push(root_bakes::request(hs.finish(), move || RootCache::bake(&sc, &a2, zone, i0, j0, n)));
         }
         self.roots = Some(list);
+    }
+
+    /// Species `k`'s plant of height `size` seen from the offset `o` of the point from its root
+    /// (x, y along the ground, z up), turned by the hash `turn` and swaying at the time `phase`
+    /// with the hash `sway`: its hit if nearer than `best` (march.wgsl `plant_one`).
+    #[allow(clippy::too_many_arguments)]
+    fn plant_hit(&self, k: usize, size: f64, o: V3, turn: f64, sway: f64, phase: f64, best: f64, level: usize, min_size: f64, far_size: f64) -> Option<PlantHit> {
+        let s = &self.species[k];
+        let t = &s.template;
+        let (sn, cs) = (turn * std::f64::consts::TAU).sin_cos();
+        let mut p = v3((o.x * cs + o.y * sn) / size, (o.y * cs - o.x * sn) / size, o.z / size);
+        let z = p.z.clamp(0.0, t.top);
+        p.x -= PLANT_SWAY * s.sway * z * z * (phase + sway * std::f64::consts::TAU - 2.0 * z).sin();
+        // The sway's warp stretches distances by at most 1 + its rate along the height
+        // (growing with the height): the rate at the highest point a nearer result
+        // can reach (most steps happen low, near the ground).
+        let zt = (p.z + best / size).clamp(0.0, t.top);
+        let warp = 1.0 + PLANT_SWAY * s.sway * (2.0 * zt + 2.0 * zt * zt);
+        // Far away: the coarse volume, blended with the full plant above the far size.
+        let r = if far_size > 0.0 { size * t.top / far_size } else { FAR_BLEND };
+        let mut full = None;
+        if r > 1.0 {
+            let lim = best / size * warp;
+            full = Some(t.distance(p, lim, min_size / size).map_or((lim, None), |(d, seg)| (d, Some(seg))));
+        }
+        let (mut d, mut leaf, mut height, mut mesh) = (f64::MAX, false, (p.z / t.top).clamp(0.0, 1.0), None);
+        if let Some((df, seg)) = full {
+            d = df;
+            if let Some(seg) = seg {
+                (leaf, mesh) = t.seg_look(seg, p);
+            }
+        }
+        if r < FAR_BLEND {
+            let df = t.far.distance(p, level);
+            let w = ((r - 1.0) / (FAR_BLEND - 1.0)).clamp(0.0, 1.0);
+            let dm = if full.is_some() { df + (d - df) * w } else { df };
+            if full.is_none() || df < d {
+                (leaf, height, mesh) = t.far.code(p);
+            }
+            d = dm;
+        }
+        if full.is_some_and(|f| f.1.is_none()) && r >= FAR_BLEND {
+            return None;
+        }
+        let d = d * size / warp;
+        (d < best).then_some(PlantHit { d, species: k, leaf, height, mesh })
     }
 
     /// The color of a species' branches or leaves at `height` (0 root .. 1 top).
@@ -1836,44 +1932,8 @@ impl PlantField {
                 } else {
                     crate::compose::seabed_height(a, rx, ry)
                 };
-                let (sn, cs) = (h(4) * std::f64::consts::TAU).sin_cos();
-                let mut p = v3((dx * cs + dy * sn) / size, (dy * cs - dx * sn) / size, (q.z - gz) / size);
-                let z = p.z.clamp(0.0, t.top);
-                p.x -= PLANT_SWAY * s.sway * z * z * (phase + h(5) * std::f64::consts::TAU - 2.0 * z).sin();
-                // The sway's warp stretches distances by at most 1 + its rate along the height
-                // (growing with the height): the rate at the highest point a nearer result
-                // can reach (most steps happen low, near the ground).
-                let zt = (p.z + best.d / size).clamp(0.0, t.top);
-                let warp = 1.0 + PLANT_SWAY * s.sway * (2.0 * zt + 2.0 * zt * zt);
-                // Far away: the coarse volume, blended with the full plant above the far size.
-                let r = if far_size > 0.0 { size * t.top / far_size } else { FAR_BLEND };
-                let mut full = None;
-                if r > 1.0 {
-                    let lim = best.d / size * warp;
-                    full = Some(t.distance(p, lim, min_size / size).map_or((lim, None), |(d, seg)| (d, Some(seg))));
-                }
-                let (mut d, mut leaf, mut height, mut mesh) = (f64::MAX, false, (p.z / t.top).clamp(0.0, 1.0), None);
-                if let Some((df, seg)) = full {
-                    d = df;
-                    if let Some(seg) = seg {
-                        (leaf, mesh) = t.seg_look(seg, p);
-                    }
-                }
-                if r < FAR_BLEND {
-                    let df = t.far.distance(p, level);
-                    let w = ((r - 1.0) / (FAR_BLEND - 1.0)).clamp(0.0, 1.0);
-                    let dm = if full.is_some() { df + (d - df) * w } else { df };
-                    if full.is_none() || df < d {
-                        (leaf, height, mesh) = t.far.code(p);
-                    }
-                    d = dm;
-                }
-                if full.is_some_and(|f| f.1.is_none()) && r >= FAR_BLEND {
-                    continue;
-                }
-                let d = d * size / warp;
-                if d < best.d {
-                    best = PlantHit { d, species: k, leaf, height, mesh };
+                if let Some(hit) = self.plant_hit(k, size, v3(q.x - rx, q.y - ry, q.z - gz), h(4), h(5), phase, best.d, level, min_size, far_size) {
+                    best = hit;
                 }
             }
         }

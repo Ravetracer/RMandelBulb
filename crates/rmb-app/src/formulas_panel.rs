@@ -484,6 +484,15 @@ impl FormulasPanel {
                     });
                     crate::plants_editor::plants_editor(ui, &mut o.plants, crate::plants_editor::Place::Land);
                 }
+                if let Primitive::Planet { sway_speed, phase, .. } = p
+                    && widgets::section(ui, "Plants", false).open
+                {
+                    widgets::grid(ui, "planet-sway", |ui| {
+                        widgets::slider_log(ui, "Sway speed", "How fast the plants sway in the wind in animations", sway_speed, 0.0..=20.0, 1.0);
+                        widgets::slider(ui, "Sway time", "The moment of the swaying: another value shows the plants in another position in a still image (animations advance it)", phase, -1000.0..=1000.0, 0.0);
+                    });
+                    crate::plants_editor::plants_editor(ui, &mut o.plants, crate::plants_editor::Place::Planet);
+                }
             }
             Shape::Fractal(f) => {
                 ui.separator();

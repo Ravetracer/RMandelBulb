@@ -194,11 +194,16 @@ struct U {
     // entries each); [198] the reference point (world); [199..204] per face of the fractal
     // relief's cube map the reference point's texel fraction, z: 1 if the face is in use
     // there; [205] the relief's height, its slope bound, its field at the reference point
-    // (f32), the point's height over the ground before any octave (planet_relief::NearRelief).
-    pnear: array<vec4<f32>, 206>,
+    // (f32), the point's height over the ground before any octave (planet_relief::NearRelief);
+    // the planet's plants (plant_de_planet): [206..229] per face and species the reference
+    // point's lattice fractions, [230..233] per species the face's edge fraction and the
+    // reference point's height over the root cache's ground, [234] the faces in use (bits), one
+    // metre.
+    pnear: array<vec4<f32>, 235>,
     // Lattice cells (i32 bits) at the reference point: the warp's noises [0..2], the octaves
-    // [3..26], the relief's texel cell per face [27..32].
-    pcell: array<vec4<u32>, 33>,
+    // [3..26], the relief's texel cell per face [27..32]; the plants' cells per face and species
+    // [33..56], the faces' edge cell per species [57].
+    pcell: array<vec4<u32>, 58>,
     // World position of the GPU's origin (Program::origin: the camera in deep zooms and around
     // a planet; zero otherwise). World-anchored patterns add it back.
     origin: vec4<f32>,
@@ -1367,20 +1372,47 @@ fn planet_quad(h: vec4<f32>, h2: vec4<f32>, v: vec3<f32>) -> f32 {
 // that stay small near it, so f32 keeps the ground exact close to the camera: the first
 // octaves come from a Taylor expansion at the origin while the point is within their zone, the
 // rest from the noise at the origin's lattice point plus the offset.
-fn planet_distance_near(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, p: vec3<f32>, footprint: f32) -> f32 {
-    let c = u.pnear[0].xyz;
+// The local offset of the world point p from the reference point (planet::NearFrame).
+fn planet_offset(p: vec3<f32>) -> vec3<f32> {
     let pr = p - u.pnear[198].xyz;
-    let d = vec3<f32>(dot(u.pnear[1].xyz, pr), dot(u.pnear[2].xyz, pr), dot(u.pnear[3].xyz, pr));
+    return vec3<f32>(dot(u.pnear[1].xyz, pr), dot(u.pnear[2].xyz, pr), dot(u.pnear[3].xyz, pr));
+}
+
+// The height over the mean ground of the point at the local offset d from the reference
+// point (x) and its change from the reference point's (y), both exact for small d.
+fn planet_alt_near(d: vec3<f32>) -> vec2<f32> {
+    let c = u.pnear[0].xyz;
     let rg = u.pnear[1].w;
     let rc = max(u.pnear[3].w, rg * 1.0e-6);
-    let n4 = u.pnear[4];
-    let q = c + d;
-    let r = length(q);
-    // |q|² − |c|² and the height over the mean ground, both exact for small d.
+    let r = length(c + d);
+    // |q|² − |c|².
     let s2 = 2.0 * dot(c, d) + dot(d, d);
-    let alt = (u.pnear[2].w + s2) / (r + rg);
+    let dr = s2 / (r + rc);
+    return vec2<f32>((u.pnear[2].w + s2) / (r + rg), (s2 - u.pnear[4].y * dr) / (r + rg));
+}
+
+// The last point of planet_distance_near: its local offset, height over the mean ground and
+// that height's change from the reference point's, the detail, and the ground's height under
+// it (the relief's top when it is far above).
+var<private> pn_d: vec3<f32> = vec3<f32>(0.0);
+var<private> pn_alt: f32 = 0.0;
+var<private> pn_dalt: f32 = 0.0;
+var<private> pn_detail: f32 = 1.0;
+var<private> pn_ground: f32 = 0.0;
+
+fn planet_distance_near(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, p: vec3<f32>, footprint: f32) -> f32 {
+    let d = planet_offset(p);
+    let rg = u.pnear[1].w;
+    let r = length(u.pnear[0].xyz + d);
+    let ad = planet_alt_near(d);
+    let alt = ad.x;
     let detail = planet_detail(a, footprint);
     let b = planet_bounds(a, a2, a4, detail);
+    pn_d = d;
+    pn_alt = alt;
+    pn_dalt = ad.y;
+    pn_detail = detail;
+    pn_ground = b.y;
     let above = alt - b.y;
     if (above > max(b.y, rg * 1.0e-4)) {
         return above;
@@ -1389,6 +1421,29 @@ fn planet_distance_near(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32
     if (r < rg * 1.0e-6) {
         return below;
     }
+    let h = planet_above_near(a, a2, a3, a4, d, detail);
+    pn_ground = alt - h;
+    let k = b.x * rg / max(max(r, rg - b.y), rg * 1.0e-3);
+    let dd = h / sqrt(1.0 + k * k);
+    if (above > 0.0) {
+        return max(dd, above);
+    }
+    if (below < 0.0) {
+        return min(dd, below);
+    }
+    return dd;
+}
+
+// The height over the ground (detail octaves) of the point at the local offset d from the
+// reference point: the numerator of planet_distance_near.
+fn planet_above_near(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, d: vec3<f32>, detail: f32) -> f32 {
+    let c = u.pnear[0].xyz;
+    let rg = u.pnear[1].w;
+    let rc = max(u.pnear[3].w, rg * 1.0e-6);
+    let n4 = u.pnear[4];
+    let q = c + d;
+    let r = max(length(q), rg * 1.0e-6);
+    let s2 = 2.0 * dot(c, d) + dot(d, d);
     let dr = s2 / (r + rc);
     let dalt = (s2 - n4.y * dr) / (r + rg);
     let up = q / r;
@@ -1478,19 +1533,11 @@ fn planet_distance_near(a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32
         b1 = n1;
         b2 = n2;
     }
-    let k = b.x * rg / max(max(r, rg - b.y), rg * 1.0e-3);
     var lift = 0.0;
     if (u.pnear[205].x > 0.0) {
         lift = u.pnear[205].x * relief_field(c, d, true);
     }
-    let dd = (base + dalt - abs(a.x) * 0.5 * fine - lift) / sqrt(1.0 + k * k);
-    if (above > 0.0) {
-        return max(dd, above);
-    }
-    if (below < 0.0) {
-        return min(dd, below);
-    }
-    return dd;
+    return base + dalt - abs(a.x) * 0.5 * fine - lift;
 }
 
 // Mirrors planet::polar_line.
@@ -2213,6 +2260,74 @@ fn far_code(v: u32, p: vec3<f32>) -> f32 {
     return vol_f(v + 10u + FAR_N * FAR_N * FAR_N + (i.z * FAR_N + i.y) * FAR_N + i.x);
 }
 
+// Mirrors PlantField::plant_hit: species block s's plant of height size seen from the offset o
+// of the point from its root (x, y along the ground, z up), turned by the hash turn and
+// swaying at phase with the hash sw: x its distance (3e38: none nearer than best), y 1 for a
+// leaf (or the mesh color code + 2), z the height up the plant.
+fn plant_one(s: u32, size: f32, o: vec3<f32>, turn: f32, sw: f32, phase: f32, best: f32, level: u32, min_size: f32, far_size: f32) -> vec3<f32> {
+    let sway = vol_f(s + 5u);
+    let top = vol_f(s + 8u);
+    let ang = turn * 6.283185307179586;
+    let sn = sin(ang);
+    let cs = cos(ang);
+    var p = vec3<f32>((o.x * cs + o.y * sn) / size, (o.y * cs - o.x * sn) / size, o.z / size);
+    let z = clamp(p.z, 0.0, top);
+    p.x -= PLANT_SWAY * sway * z * z * sin(phase + sw * 6.283185307179586 - 2.0 * z);
+    // Mirrors PlantField::plant_hit: the sway's rate at the highest reachable point.
+    let zt = clamp(p.z + best / size, 0.0, top);
+    let warp = 1.0 + PLANT_SWAY * sway * (2.0 * zt + 2.0 * zt * zt);
+    // Far away the coarse volume, blended with the full plant above the far size.
+    var rr = FAR_BLEND;
+    if (FAR_PLANTS && far_size > 0.0) {
+        rr = size * top / far_size;
+    }
+    var has_full = false;
+    var full_hit = false;
+    var d = 3.0e38;
+    var leaf = 0.0;
+    var hgt = clamp(p.z / top, 0.0, 1.0);
+    if (rr > 1.0) {
+        has_full = true;
+        let lim = best / size * warp;
+        let segs = vols[s + 11u];
+        let r = plant_tpl(vols[s + 9u], vols[s + 10u], segs, vol_f(s + 24u), p, lim, min_size / size);
+        d = lim;
+        if (r.y >= 0.0) {
+            d = r.x;
+            full_hit = true;
+            leaf = plant_look(segs + u32(r.y) * 12u, p);
+        }
+    }
+    if (FAR_PLANTS && rr < FAR_BLEND) {
+        let fv = vols[s + 30u];
+        let df = far_distance(fv, p, level);
+        let w = clamp((rr - 1.0) / (FAR_BLEND - 1.0), 0.0, 1.0);
+        var dm = df;
+        if (has_full) {
+            dm = df + (d - df) * w;
+        }
+        if (!has_full || df < d) {
+            let code = far_code(fv, p);
+            if (code >= 2.0) {
+                leaf = code;
+                hgt = 0.0;
+            } else {
+                leaf = select(0.0, 1.0, code >= 1.0);
+                hgt = fract(code);
+            }
+        }
+        d = dm;
+    }
+    if (has_full && !full_hit && rr >= FAR_BLEND) {
+        return vec3<f32>(3.0e38, 0.0, 0.0);
+    }
+    d = d * size / warp;
+    if (d >= best) {
+        return vec3<f32>(3.0e38, 0.0, 0.0);
+    }
+    return vec3<f32>(d, leaf, hgt);
+}
+
 // Mirrors PlantField::nearest: x the distance bound (limit when nothing is nearer), y the
 // species, z 1 for a leaf, w the height up the plant (0..1).
 // Mirrors PlantField::nearest on a seabed (kind 10) or a landscape (kind 11; a3, a4 its
@@ -2248,10 +2363,7 @@ fn plant_de(j: u32, kind: u32, a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: v
         let salt = bitcast<i32>(vols[s + 6u]);
         let radius = vol_f(s + 7u);
         let top = vol_f(s + 8u);
-        let nodes = vols[s + 9u];
-        let ncount = vols[s + 10u];
-        let segs = vols[s + 11u];
-        if (ncount == 0u) {
+        if (vols[s + 10u] == 0u) {
             continue;
         }
         let above = q.z - ground_top - height * top;
@@ -2310,7 +2422,7 @@ fn plant_de(j: u32, kind: u32, a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: v
                 let x = i - ci0;
                 let y = jj - cj0;
                 if (x >= 0 && y >= 0 && x < cn && y < cn) {
-                    gz = vol_f(rc + 3u + u32(y * cn + x));
+                    gz = vol_f(rc + 4u + u32(y * cn + x));
                     if (gz < -1.0e38) {
                         continue;
                     }
@@ -2333,63 +2445,214 @@ fn plant_de(j: u32, kind: u32, a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: v
             } else if (!land) {
                 gz = seabed_height(a, a2, rx, ry);
             }
-            let ang = hash3(i + 613 * 4, jj, salt) * 6.283185307179586;
-            let sn = sin(ang);
-            let cs = cos(ang);
-            var p = vec3<f32>((dx * cs + dy * sn) / size, (dy * cs - dx * sn) / size, (q.z - gz) / size);
-            let z = clamp(p.z, 0.0, top);
-            p.x -= PLANT_SWAY * sway * z * z * sin(phase + hash3(i + 613 * 5, jj, salt) * 6.283185307179586 - 2.0 * z);
-            // Mirrors PlantField::nearest: the sway's rate at the highest reachable point.
-            let zt = clamp(p.z + best.x / size, 0.0, top);
-            let warp = 1.0 + PLANT_SWAY * sway * (2.0 * zt + 2.0 * zt * zt);
-            // Mirrors PlantField::nearest: far away the coarse volume, blended with the full
-            // plant above the far size.
-            var rr = FAR_BLEND;
-            if (FAR_PLANTS && far_size > 0.0) {
-                rr = size * top / far_size;
+            let hit = plant_one(s, size, vec3<f32>(dx, dy, q.z - gz), hash3(i + 613 * 4, jj, salt), hash3(i + 613 * 5, jj, salt), phase, best.x, level, min_size, far_size);
+            if (hit.x < best.x) {
+                best = vec4<f32>(hit.x, f32(k), hit.y, hit.z);
             }
-            var has_full = false;
-            var full_hit = false;
-            var d = 3.0e38;
-            var leaf = 0.0;
-            var hgt = clamp(p.z / top, 0.0, 1.0);
-            if (rr > 1.0) {
-                has_full = true;
-                let lim = best.x / size * warp;
-                let r = plant_tpl(nodes, ncount, segs, vol_f(s + 24u), p, lim, min_size / size);
-                d = lim;
-                if (r.y >= 0.0) {
-                    d = r.x;
-                    full_hit = true;
-                    leaf = plant_look(segs + u32(r.y) * 12u, p);
-                }
-            }
-            if (FAR_PLANTS && rr < FAR_BLEND) {
-                let fv = vols[s + 30u];
-                let df = far_distance(fv, p, level);
-                let w = clamp((rr - 1.0) / (FAR_BLEND - 1.0), 0.0, 1.0);
-                var dm = df;
-                if (has_full) {
-                    dm = df + (d - df) * w;
-                }
-                if (!has_full || df < d) {
-                    let code = far_code(fv, p);
-                    if (code >= 2.0) {
-                        leaf = code;
-                        hgt = 0.0;
-                    } else {
-                        leaf = select(0.0, 1.0, code >= 1.0);
-                        hgt = fract(code);
-                    }
-                }
-                d = dm;
-            }
-            if (has_full && !full_hit && rr >= FAR_BLEND) {
+        }
+    }
+    return best;
+}
+
+// Mirrors plants::planet: LATTICE_SHRINK, LATTICE_STRETCH, FACE_SALT, CLUMP_METRES.
+const LATTICE_SHRINK: f32 = 0.65;
+const LATTICE_STRETCH: f32 = 1.2;
+const PLANET_FACE_SALT: i32 = 1009;
+const PLANET_CLUMP: f32 = 40.0;
+
+// Mirrors plants::planet::owned: whether a face owns the root at i + w cells along an axis, its
+// edge at ie + fe cells.
+fn planet_owned(i: i32, w: f32, ie: i32, fe: f32) -> bool {
+    var k = i;
+    var x = w;
+    if (i < 0) {
+        k = -i - 1;
+        x = 1.0 - w;
+    }
+    return k < ie || (k == ie && x < fe);
+}
+
+// Mirrors PlantField::nearest_planet at the last point of planet_distance_near (pn_*; a3, a4
+// the planet's further parameters, zsize the pattern size of its zones): per species and face
+// near the point the 5 x 5 cells of the face's lattice. The point's lattice position is the
+// reference point's (cells u.pcell[33 + 4 f + k].xy, fractions u.pnear[206 + 4 f + k].xy) plus
+// the change, exact for small offsets. The face's edge in cells: u.pcell[57][k] and
+// u.pnear[230 + k].x; u.pnear[230 + k].y the reference point's height over the ground the root
+// cache's values are relative to; u.pnear[234]: the faces with a lattice position (bits), one
+// metre.
+fn plant_de_planet(j: u32, a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, zsize: f32, phase: f32, limit: f32, min_size: f32, far_size: f32) -> vec4<f32> {
+    var best = vec4<f32>(limit, 0.0, 0.0, 0.0);
+    let level = min(u32(plant_u * f32(FAR_LEVELS)), FAR_LEVELS - 1u);
+    let n = vols[j * MODEL_HEADER];
+    let blocks = vols[j * MODEL_HEADER + 1u];
+    let detail = pn_detail;
+    let bounds = planet_bounds(a, a2, a4, detail);
+    let steep = bounds.x;
+    let ground_top = bounds.y;
+    let alt = pn_alt;
+    let hq = pn_ground;
+    let c0 = u.pnear[0].xyz;
+    let d = pn_d;
+    let rg = u.pnear[1].w;
+    let q = c0 + d;
+    let r = max(length(q), rg * 1.0e-6);
+    let uq = q / r;
+    let near = min(rg - ground_top, r);
+    let umax = max(abs(uq.x), max(abs(uq.y), abs(uq.z)));
+    let mask = u32(u.pnear[234].x);
+    let unit = u.pnear[234].y;
+    for (var k = 0u; k < n; k++) {
+        let s = blocks + k * PLANT_BLOCK;
+        if (vols[s + 10u] == 0u) {
+            continue;
+        }
+        let c = vol_f(s);
+        let share = vol_f(s + 1u);
+        let clumping = vol_f(s + 2u);
+        let height = vol_f(s + 3u);
+        let variation = vol_f(s + 4u);
+        let sway = vol_f(s + 5u);
+        let salt0 = bitcast<i32>(vols[s + 6u]);
+        let radius = vol_f(s + 7u);
+        let top = vol_f(s + 8u);
+        let above = alt - ground_top - height * top;
+        if (above >= best.x) {
+            continue;
+        }
+        let pk = u.pnear[230u + k];
+        let ie = bitcast<i32>(u.pcell[57][k]);
+        let fe = pk.x;
+        let reach_max = height * (radius + PLANT_SWAY * sway * top * top);
+        let rc = vols[s + 31u];
+        for (var f = 0u; f < 6u; f++) {
+            if ((mask & (1u << f)) == 0u) {
                 continue;
             }
-            d = d * size / warp;
-            if (d < best.x) {
-                best = vec4<f32>(d, f32(k), leaf, hgt);
+            let axis = i32(f / 2u);
+            let en = relief_axis(axis) * select(1.0, -1.0, (f & 1u) == 1u);
+            let es = relief_axis((axis + 1) % 3);
+            let et = relief_axis((axis + 2) % 3);
+            let un = dot(uq, en);
+            if (un <= 0.0) {
+                continue;
+            }
+            // Mirrors nearest_planet's gap (less a margin for f32 rounding).
+            let gap = max(near * (umax - un) * 0.7071067811865476 - rg * 1.0e-6, 0.0);
+            if (max(gap - reach_max, above) >= best.x) {
+                continue;
+            }
+            // The point's lattice position in cells relative to the reference point's cell.
+            let cn = dot(c0, en);
+            let cs = dot(c0, es);
+            let ct = dot(c0, et);
+            let dn = dot(d, en);
+            let qn = cn + dn;
+            let ac = cs / cn;
+            let bc = ct / cn;
+            let da = (dot(d, es) * cn - cs * dn) / (qn * cn);
+            let db = (dot(d, et) * cn - ct * dn) / (qn * cn);
+            let sp = u.pnear[206u + 4u * f + k];
+            let x = sp.x + rg * atan2(da, 1.0 + (ac + da) * ac) / c;
+            let y = sp.y + rg * atan2(db, 1.0 + (bc + db) * bc) / c;
+            let fx = floor(x);
+            let fy = floor(y);
+            let edge = min(min(x - (fx - 2.0), fx + 3.0 - x), min(y - (fy - 2.0), fy + 3.0 - y)) * c;
+            let far = max(max(LATTICE_SHRINK * (edge + 0.25 * c) - reach_max, above), gap - reach_max);
+            if (far < best.x) {
+                best = vec4<f32>(far, f32(k), 0.0, 0.0);
+            }
+            if (alt - min(ground_top, hq + steep * LATTICE_STRETCH * 3.6 * c) - height * top >= best.x) {
+                continue;
+            }
+            // Mirrors plants::planet::lattice_axes, and the plant's frame.
+            let us = dot(uq, es);
+            let ut = dot(uq, et);
+            let la = us / un;
+            let lb = ut / un;
+            let ll = sqrt(1.0 + la * la + lb * lb);
+            let ax = (es - uq * us) * ((1.0 + la * la) / ll);
+            let ay = (et - uq * ut) * ((1.0 + lb * lb) / ll);
+            let e1 = normalize(es - uq * us);
+            let e2 = cross(uq, e1);
+            let salt = salt0 + PLANET_FACE_SALT * (i32(f) + 1);
+            let cell = bitcast<vec4<i32>>(u.pcell[33u + 4u * f + k]);
+            let ic = cell.x + i32(fx);
+            let jc = cell.y + i32(fy);
+            for (var m = 0; m < 25; m++) {
+                let di = CELL_ORDER[m].x;
+                let dj = CELL_ORDER[m].y;
+                let ox = abs(x - (fx + f32(di) + 0.5)) * c;
+                let oy = abs(y - (fy + f32(dj) + 0.5)) * c;
+                let gx = max(ox - 0.25 * c, 0.0);
+                let gy = max(oy - 0.25 * c, 0.0);
+                let up = alt - min(ground_top, hq + steep * LATTICE_STRETCH * length(vec2<f32>(ox + 0.25 * c, oy + 0.25 * c))) - height * top;
+                if (max(LATTICE_SHRINK * length(vec2<f32>(gx, gy)) - reach_max, up) >= best.x) {
+                    continue;
+                }
+                let i = ic + di;
+                let jj = jc + dj;
+                let h0 = hash3(i, jj, salt);
+                if (h0 >= share) {
+                    continue;
+                }
+                if (clumping > 0.0) {
+                    let pc = c / (PLANET_CLUMP * unit);
+                    let clump = clamp(2.5 * water_noise(f32(i) * pc + 3.7, f32(jj) * pc + 9.1) - 1.0, 0.0, 1.0);
+                    if (h0 >= share * (1.0 + (clump - 1.0) * clumping)) {
+                        continue;
+                    }
+                }
+                let wx = 0.25 + 0.5 * hash3(i + 613 * 2, jj, salt);
+                let wy = 0.25 + 0.5 * hash3(i + 613 * 3, jj, salt);
+                if (!planet_owned(i, wx, ie, fe) || !planet_owned(jj, wy, ie, fe)) {
+                    continue;
+                }
+                let size = height * (1.0 - variation * hash3(i + 613, jj, salt));
+                // From the point to the root along the ground.
+                let tv = ax * ((fx + f32(di) + wx - x) * c) + ay * ((fy + f32(dj) + wy - y) * c);
+                let reach = size * (radius + PLANT_SWAY * sway * top * top);
+                let side = length(tv);
+                if (max(side - reach, alt - min(ground_top, hq + steep * side) - size * top) >= best.x) {
+                    continue;
+                }
+                // The root cache near the camera (values relative to its middle's ground), else
+                // the ground and the filters here.
+                var z = 0.0;
+                var cached = false;
+                if (rc != 0u && vols[rc + 3u] == f) {
+                    let cx = i - bitcast<i32>(vols[rc]);
+                    let cy = jj - bitcast<i32>(vols[rc + 1u]);
+                    let cnn = i32(vols[rc + 2u]);
+                    if (cx >= 0 && cy >= 0 && cx < cnn && cy < cnn) {
+                        let g = vol_f(rc + 4u + u32(cy * cnn + cx));
+                        if (g < -1.0e38) {
+                            continue;
+                        }
+                        z = pn_dalt + pk.y - g;
+                        cached = true;
+                    }
+                }
+                if (!cached) {
+                    let dr = d + tv;
+                    let ad = planet_alt_near(dr);
+                    let over = planet_above_near(a, a2, a3, a4, dr, detail);
+                    let g = ad.x - over;
+                    if (g - a2.w < vol_f(s + 27u) || g - a2.w > vol_f(s + 28u)) {
+                        continue;
+                    }
+                    let zones = vols[s + 26u];
+                    if ((zones & 15u) != 15u || vol_f(s + 29u) < 1.0e8) {
+                        let zn = planet_zone(a, a2, a3, a4, normalize(q + tv) * (rg + g), g, zsize, detail);
+                        if ((zones & (1u << u32(zn.x))) == 0u || zn.z > vol_f(s + 29u)) {
+                            continue;
+                        }
+                    }
+                    z = over + pn_dalt - ad.y;
+                }
+                let hit = plant_one(s, size, vec3<f32>(-dot(tv, e1), -dot(tv, e2), z), hash3(i + 613 * 4, jj, salt), hash3(i + 613 * 5, jj, salt), phase, best.x, level, min_size, far_size);
+                if (hit.x < best.x) {
+                    best = vec4<f32>(hit.x, f32(k), hit.y, hit.z);
+                }
             }
         }
     }
@@ -5791,8 +6054,15 @@ fn color_value(h: Hit, n: vec3<f32>, pos: vec3<f32>) -> f32 {
             if (PLANTS && ob.misc.w < 1.5 && vols[(o.obj - 1u) * MODEL_HEADER] > 0u) {
                 let q = obj_local(o.obj - 1u, pos);
                 let kind = u32(ob.frac.x);
-                let ground = max(prim_de(kind, ob.prim, ob.prim2, ob.prim3, ob.julia, q), h.eps / ob.inv0.w);
-                let ph = plant_de(o.obj - 1u, kind, ob.prim, ob.prim2, ob.prim3, ob.julia, ob.mat2.z, q, ob.comb.x, ground, plant_lod(pos, ob.inv0.w), plant_far(pos, ob.inv0.w));
+                var ground = 0.0;
+                var ph = vec4<f32>(0.0);
+                if (PLANET && kind == 12u) {
+                    ground = max(planet_distance_near(ob.prim, ob.prim2, ob.prim3, ob.julia, pos, planet_footprint(pos, ob.inv0.w)), h.eps / ob.inv0.w);
+                    ph = plant_de_planet(o.obj - 1u, ob.prim, ob.prim2, ob.prim3, ob.julia, ob.mat2.z, ob.comb.x, ground, plant_lod(pos, ob.inv0.w), plant_far(pos, ob.inv0.w));
+                } else {
+                    ground = max(prim_de(kind, ob.prim, ob.prim2, ob.prim3, ob.julia, q), h.eps / ob.inv0.w);
+                    ph = plant_de(o.obj - 1u, kind, ob.prim, ob.prim2, ob.prim3, ob.julia, ob.mat2.z, q, ob.comb.x, ground, plant_lod(pos, ob.inv0.w), plant_far(pos, ob.inv0.w));
+                }
                 if (ph.x < ground) {
                     if (MESH_PLANTS && ph.z >= 2.0) {
                         return MESH_COLOR + ph.z - 2.0;

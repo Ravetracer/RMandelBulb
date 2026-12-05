@@ -554,6 +554,12 @@ impl Program {
                         let size = if o.material.own { o.material.pattern_size } else { 1.0 };
                         crate::plants::PlantField::on(&o.plants, crate::compose::LANDSCAPE_KIND, size, *phase).map(Arc::new)
                     }
+                    // On a planet the plants' lengths are metres.
+                    Shape::Primitive(p @ crate::compose::Primitive::Planet { phase, .. }) => {
+                        let size = if o.material.own { o.material.pattern_size } else { 1.0 };
+                        let unit = crate::planet::radius(&p.params()) * crate::planet::PLANET_METRE;
+                        crate::plants::PlantField::scaled(&o.plants, crate::compose::PLANET_KIND, size, *phase, unit).map(Arc::new)
+                    }
                     _ => None,
                 },
             });
@@ -597,10 +603,14 @@ impl Program {
         // Land plants: the root caches around the camera (picked up when they are ready).
         let cam = scene.camera.position;
         for o in &mut p.objects {
-            if let (ObjectShape::Primitive(crate::compose::LANDSCAPE_KIND, a), Some(field)) = (&o.shape, &mut o.plants) {
+            if let (ObjectShape::Primitive(kind @ (crate::compose::LANDSCAPE_KIND | crate::compose::PLANET_KIND), a), Some(field)) = (&o.shape, &mut o.plants) {
                 let q = crate::compose::to_local(&o.inv, o.pos, o.size, cam);
                 if let Some(f) = Arc::get_mut(field) {
-                    f.attach_root_caches(a, q);
+                    if *kind == crate::compose::PLANET_KIND {
+                        f.attach_planet_root_caches(a, q);
+                    } else {
+                        f.attach_root_caches(a, q);
+                    }
                 }
             }
         }
@@ -1307,7 +1317,17 @@ impl Evaluator<'_> {
                     }
                     (d, oo)
                 }
-                ObjectShape::Primitive(crate::compose::PLANET_KIND, a) => (crate::planet::planet_distance(a, q, prog.planet_footprint(p, ob.scale)) * ob.scale, Orbit { dr: 1.0, escaped: true, ..Orbit::default() }),
+                ObjectShape::Primitive(crate::compose::PLANET_KIND, a) => {
+                    let fp = prog.planet_footprint(p, ob.scale);
+                    let mut d = crate::planet::planet_distance(a, q, fp);
+                    if let Some(f) = &ob.plants {
+                        let far = if self.simple_plants { f64::INFINITY } else { prog.plant_far_size(p, ob.scale) };
+                        if let Some(h) = f.nearest_planet(a, q, crate::planet::planet_detail(a, fp), f.phase, d, prog.plant_min_size(p, ob.scale), far) {
+                            d = h.d;
+                        }
+                    }
+                    (d * ob.scale, Orbit { dr: 1.0, escaped: true, ..Orbit::default() })
+                }
                 ObjectShape::Primitive(kind, a) => {
                     let mut d = crate::compose::primitive_distance(*kind, *a, q);
                     let far = if self.simple_plants { f64::INFINITY } else { prog.plant_far_size(p, ob.scale) };

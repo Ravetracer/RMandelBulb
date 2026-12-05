@@ -40,8 +40,8 @@ pub fn load_models(scene: &crate::Scene) -> Vec<String> {
     }
     failed.extend(crate::plant_cover::load(scene));
     failed.extend(crate::flock::load(scene));
-    // Land plants' root caches: requested by building the program, then waited for.
-    if scene.objects.iter().any(|o| o.enabled && !o.plants.is_empty() && matches!(o.shape, Shape::Primitive(Primitive::Landscape { .. }))) {
+    // Land and planet plants' root caches: requested by building the program, then waited for.
+    if scene.objects.iter().any(|o| o.enabled && !o.plants.is_empty() && matches!(o.shape, Shape::Primitive(Primitive::Landscape { .. } | Primitive::Planet { .. }))) {
         let _ = crate::fractal::Program::for_scene(scene);
         crate::plants::wait_root_caches();
     }
@@ -408,6 +408,11 @@ pub enum Primitive {
         /// A Julia or Mandelbrot set shaping the large relief (`planet_relief`).
         #[serde(default)]
         fractal: crate::planet_relief::FractalRelief,
+        /// Plants: how fast they sway in animations and the moment of the swaying.
+        #[serde(default = "seabed_sway_speed")]
+        sway_speed: f64,
+        #[serde(default)]
+        phase: f64,
     },
 }
 

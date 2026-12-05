@@ -209,15 +209,15 @@ fn planet_gpu(scene: &Scene, fr: &rmb_core::render::Frame) -> [[f32; 4]; 9] {
 }
 
 /// Entries of the near frame (march.wgsl `u.pnear`, `u.pcell`).
-const NEAR_VEC4: usize = 206;
-const NEAR_CELLS: usize = 3 + rmb_core::planet::OCTAVES + 6;
+const NEAR_VEC4: usize = 235;
+const NEAR_CELLS: usize = 3 + rmb_core::planet::OCTAVES + 6 + 25;
 
 /// The planet seen from the GPU's origin (march.wgsl `planet_distance_near`, layout in the
 /// `pnear` field of `U`; zeros without a planet). The reference point is the scene's camera
 /// (the origin of the camera-relative renders around a planet), rounded to f32 as the shader
 /// subtracts it; when the camera is near the planet's center (mesh exports render in world
 /// coordinates), a point on its mean ground.
-fn near_gpu(scene: &Scene) -> ([[f32; 4]; NEAR_VEC4], [[u32; 4]; NEAR_CELLS]) {
+fn near_gpu(scene: &Scene, prog: &Program) -> ([[f32; 4]; NEAR_VEC4], [[u32; 4]; NEAR_CELLS]) {
     use rmb_core::planet::{NEAR_TAYLOR, NearFrame};
     let mut v = [[0.0f32; 4]; NEAR_VEC4];
     let mut c = [[0u32; 4]; NEAR_CELLS];
@@ -276,6 +276,34 @@ fn near_gpu(scene: &Scene) -> ([[f32; 4]; NEAR_VEC4], [[u32; 4]; NEAR_CELLS]) {
         v[205] = [f(r.height), f(r.steep), f(r.at_ref), f(nf.above)];
     } else {
         v[205] = [0.0, 0.0, 0.0, f(nf.above)];
+    }
+    // The planet's plants (march.wgsl plant_de_planet): per face the reference point's lattice
+    // cell and fraction per species where the face is in use (as the relief's), the faces'
+    // edges, the reference point's height over each root cache's ground.
+    let planet = prog.planet.and_then(|i| prog.objects.get(i));
+    if let Some((rmb_core::fractal::ObjectShape::Primitive(_, a), Some(field))) = planet.map(|o| (&o.shape, o.plants.as_ref())) {
+        use rmb_core::plants::planet::{edge_cells, face_parts, lattice, split};
+        let rg = rmb_core::planet::radius(a);
+        let cam = nf.cam;
+        let mut mask = 0u32;
+        for fc in 0..6 {
+            if face_parts(fc, cam).0 <= 0.05 * cam.length() {
+                continue;
+            }
+            mask |= 1 << fc;
+            for (k, s) in field.species.iter().enumerate() {
+                let (cl, fr) = split(s.cell, lattice(rg, fc, cam));
+                v[206 + 4 * fc + k] = [f(fr[0]), f(fr[1]), 0.0, 0.0];
+                c[33 + 4 * fc + k] = [cl[0] as i32 as u32, cl[1] as i32 as u32, 0, 0];
+            }
+        }
+        for (k, s) in field.species.iter().enumerate() {
+            let (ie, fe) = edge_cells(rg, s.cell);
+            let base = field.roots.as_ref().and_then(|r| r.get(k)).and_then(|r| r.as_ref()).map_or(0.0, |r| nf.alt - r.base);
+            v[230 + k] = [f(fe), f(base), 0.0, 0.0];
+            c[57][k] = ie as i32 as u32;
+        }
+        v[234] = [mask as f32, f(field.unit), 0.0, 0.0];
     }
     (v, c)
 }
@@ -580,10 +608,10 @@ fn plants_gpu(prog: &Program, out: &mut Vec<u32>) {
         for (k, s) in field.species.iter().enumerate() {
             species_block(out, blocks + PLANT_BLOCK * k, s, 0.0);
             // The root cache near the camera (word 31; 0: none): first cell, cells per axis,
-            // ground heights.
+            // cube face (planets), ground heights.
             if let Some(rc) = field.roots.as_ref().and_then(|r| r.get(k)).and_then(|r| r.as_ref()) {
                 out[blocks + PLANT_BLOCK * k + 31] = out.len() as u32;
-                out.extend([rc.i0 as u32, rc.j0 as u32, rc.n as u32]);
+                out.extend([rc.i0 as u32, rc.j0 as u32, rc.n as u32, rc.face]);
                 out.extend(rc.gz.iter().map(|v| v.to_bits()));
             }
         }
@@ -1157,7 +1185,7 @@ fn uniforms(scene: &Scene, prog: &Program, w: u32, h: u32, fast: bool, tile: Opt
     };
     let m = &scene.material;
     let fog = &scene.fog;
-    let (pnear, pcell) = if prog.planet.is_some() { near_gpu(scene) } else { ([[0.0; 4]; NEAR_VEC4], [[0; 4]; NEAR_CELLS]) };
+    let (pnear, pcell) = if prog.planet.is_some() { near_gpu(scene, prog) } else { ([[0.0; 4]; NEAR_VEC4], [[0; 4]; NEAR_CELLS]) };
     Uniforms {
         cam_pos: v4(cam.position, fr.tan_half),
         cam_right: v4(cam.right, fr.aspect),

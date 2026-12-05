@@ -15,6 +15,9 @@ and the release workflow uses it as the release notes.
 - Fractal relief on a planet (object › Fractal relief): a Julia or Mandelbrot set laid on the
   sphere becomes a high plateau with mountain ridges along its filaments, the land far from
   it sinks toward the sea floor. It adds to the noise relief and stays exact close up.
+- Plants on a planet (object › Plants): the landscape's plants and library models grow all
+  around the planet on the zones, heights and slopes they like, sized in metres and swaying in
+  the wind; exact close up on the GPU, with the ground under them cached near the camera.
 - Fixed a rare hang when the clouds and the environment light were first prepared at the
   same moment.
 

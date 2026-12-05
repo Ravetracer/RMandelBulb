@@ -445,6 +445,25 @@ The set is prepared once per setting as a map of the whole planet, with texels o
 sixth of a degree (1.5 km on the presets). Changing a setting prepares it again,
 which takes a moment. Finer shapes than that come from the noise relief.
 
+#### Plants on the planet
+
+The planet's **Plants** section grows the same plants as a landscape (see Plants on the land),
+all around the planet. Its lengths are metres: height, spacing and the height range above
+the sea level. **Add plant** and **Add model** give each kind a size in metres (a pine 20 m
+tall, grass tufts of half a metre). The zones are the planet's colors (Grass, Sand, Rock,
+Snow), so trees stay off bare rock, snow and polar caps unless allowed. **Sway speed** and
+**Sway time** time the swaying in the wind.
+
+The plants stand on a grid fixed to the ground: one per face of a cube around the planet,
+bent to the sphere, so the grid's cells vary in size by up to about a third between a face's
+middle and its corners. Close to the camera the ground under the plants is kept in a cache,
+as on a landscape.
+
+!!! note
+    Plants are only worth their cost near the ground: from orbit they are far below a pixel.
+    Few kinds, wide spacings and **Full plants down to** (ray marching) keep renders on the
+    ground fast.
+
 #### The sea
 
 With a planet in the scene, the first water object becomes its sea: a sphere around the

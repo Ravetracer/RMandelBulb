@@ -990,6 +990,49 @@ fn gpu_matches_cpu_with_a_fractal_planet() {
 }
 
 #[test]
+fn gpu_matches_cpu_with_plants_on_a_planet() {
+    // Trees and grass seen from two metres above the land, in the middle of a cube face and
+    // across the edge between two faces (both faces' lattices), with the root caches ready.
+    use rmb_core::planet::{OCTAVES, PLANET_METRE, PlanetPreset, planet_height};
+    let a = PlanetPreset::Earthlike.primitive().params();
+    for case in 0..2 {
+        let start = if case == 0 { rmb_core::v3(0.95, 0.2, 0.25) } else { rmb_core::v3(0.8, 0.8, 0.3) };
+        let up = (0..400)
+            .map(|i| {
+                let t = i as f64 * 0.002;
+                if case == 0 { start + rmb_core::v3(0.0, t.sin(), (t * 1.7).cos() * t) } else { start + rmb_core::v3(0.0, 0.0, t) }
+            })
+            .map(|u| u.normalize())
+            .find(|u| planet_height(&a, *u, OCTAVES as f64) > a[7] + 0.002)
+            .expect("land");
+        let mut scene = planet_scene(120.0, 35.0);
+        let mut species: Vec<rmb_core::plants::PlantSpecies> = ["Pine", "Grass tuft"].iter().map(|n| rmb_core::plants::PlantSpecies::preset(n).unwrap()).collect();
+        for (s, (h, sp)) in species.iter_mut().zip([(14.0, 7.0), (0.7, 0.6)]) {
+            s.height = h;
+            s.spacing = sp;
+            s.zones = rmb_core::plants::ALL_ZONES;
+            s.max_slope = 90.0;
+        }
+        scene.objects[0].plants = species;
+        let prog = rmb_core::fractal::Program::for_scene(&scene);
+        assert!(prog.objects[0].plants.is_some());
+        validate(&rmb_gpu::codegen::march_shader(&prog), "planet plants");
+        let ground = planet_height(&a, up, OCTAVES as f64);
+        scene.camera.position = up * (3.0 * (1.0 + ground + 2.0 * PLANET_METRE));
+        // Along the ground toward the other face in the edge case.
+        let along = if case == 0 { rmb_core::v3(0.0, 0.0, 1.0) } else { rmb_core::v3(0.0, 1.0, 0.0) - rmb_core::v3(1.0, 0.0, 0.0) };
+        let fwd = (along - up * along.dot(up)).normalize();
+        scene.camera.look_at(scene.camera.position + fwd - up * 0.3, up);
+        let _ = rmb_core::fractal::Program::for_scene(&scene);
+        rmb_core::plants::wait_root_caches();
+        if let Some((mean, big, n)) = gpu_cpu_difference(scene) {
+            eprintln!("case {case}: mean {mean:.2}, {big} of {n} far off");
+            assert!(mean < 4.0 && big * 50 < n, "case {case}: mean {mean}, {big} of {n} channels far off");
+        }
+    }
+}
+
+#[test]
 fn gpu_matches_cpu_around_a_planet_with_weather() {
     // Space around the planet: the cloud shell and the cirrus from orbit, city lights and the
     // aurora on the night side, rain and the environment light under the clouds near the

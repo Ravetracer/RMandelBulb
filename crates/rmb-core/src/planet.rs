@@ -412,7 +412,7 @@ impl NearFrame {
 }
 
 /// Two directions along the ground at the unit vector `u` (march.wgsl `planet_tangents`).
-fn tangents(u: V3) -> (V3, V3) {
+pub(crate) fn tangents(u: V3) -> (V3, V3) {
     let axis = if u.z.abs() < 0.9 { v3(0.0, 0.0, 1.0) } else { v3(1.0, 0.0, 0.0) };
     let t1 = u.cross(axis).normalize();
     (t1, u.cross(t1))
@@ -1218,6 +1218,8 @@ impl PlanetPreset {
             roughness,
             atmosphere,
             fractal: crate::planet_relief::FractalRelief::default(),
+            sway_speed: 1.0,
+            phase: 0.0,
         };
         let air = Atmosphere::default();
         match self {

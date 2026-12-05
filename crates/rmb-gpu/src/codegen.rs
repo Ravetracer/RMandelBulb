@@ -398,6 +398,9 @@ fn objects(prog: &Program) -> String {
                     "        b = fractal_de_o{j}(q, h / sc);\n        b.de = max(b.de * ob.misc.z, 0.0) * sc;\n        // A fractal has no distance inside; cutting with it needs one.\n        if (b.de <= 0.0 && (op == 1u || op == 4u)) {{\n            b.de = -2.0 * h;\n        }}"
                 );
             }
+            ObjectShape::Primitive(rmb_core::compose::PLANET_KIND, _) if o.plants.is_some() => {
+                let _ = writeln!(s, "        b.de = planet_distance_near(ob.prim, ob.prim2, ob.prim3, ob.julia, p, planet_footprint(p, sc));\n        b.de = plant_de_planet({j}u, ob.prim, ob.prim2, ob.prim3, ob.julia, ob.mat2.z, ob.comb.x, b.de, plant_lod(p, sc), plant_far(p, sc)).x * sc;\n        b.escaped = true;");
+            }
             ObjectShape::Primitive(rmb_core::compose::PLANET_KIND, _) => {
                 let _ = writeln!(s, "        b.de = planet_distance_near(ob.prim, ob.prim2, ob.prim3, ob.julia, p, planet_footprint(p, sc)) * sc;\n        b.escaped = true;");
             }
