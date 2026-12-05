@@ -87,6 +87,16 @@ impl FlockKind {
     pub fn swims(self) -> bool {
         self == FlockKind::Fish
     }
+
+    /// A typical body length in metres (flocks added around a planet).
+    pub fn metres(self) -> f64 {
+        match self {
+            FlockKind::Birds => 0.35,
+            FlockKind::Bats => 0.25,
+            FlockKind::Insects => 0.015,
+            FlockKind::Fish => 0.4,
+        }
+    }
 }
 
 /// Where a flock goes.
@@ -282,12 +292,36 @@ pub struct State {
     pub acc: Vec<V3>,
 }
 
+/// The sea the boids keep above (fish below it).
+#[derive(Clone, Copy, Debug)]
+enum Sea {
+    /// A flat sea: a point on its mean plane and its up direction.
+    Plane(V3, V3),
+    /// A planet's sea: its center and radius.
+    Sphere(V3, f64),
+}
+
+impl Sea {
+    /// The height of `p` over the sea and the up direction there.
+    fn height(self, p: V3) -> (f64, V3) {
+        match self {
+            Sea::Plane(c, n) => ((p - c).dot(n), n),
+            Sea::Sphere(c, r) => {
+                let d = p - c;
+                let l = d.length().max(1e-300);
+                (l - r, d * (1.0 / l))
+            }
+        }
+    }
+}
+
 /// What a flock moves through: the scene's surfaces without flocks, plants and water.
 struct Sim {
     flock: Flock,
     prog: Program,
-    /// The sea: a point on its mean plane and its up direction.
-    sea: Option<(V3, V3)>,
+    sea: Option<Sea>,
+    /// The center of the scene's planet: up points away from it (else up is +z).
+    planet: Option<V3>,
 }
 
 /// The scene the boids avoid: no flocks (no recursion), no plants (baked in the background, so
@@ -431,9 +465,15 @@ impl Sim {
                 crate::mesh::get(&m.path, &m.options)?;
             }
         }
-        let sea = Program::for_scene(&obstacle_scene(scene, true)).sea_plane().map(|(c, n, _)| (c, n));
+        let wet = Program::for_scene(&obstacle_scene(scene, true));
+        let sea = wet.sea_plane().map(|(c, n, _)| Sea::Plane(c, n)).or_else(|| wet.planet_sea().map(|(c, r)| Sea::Sphere(c, r)));
         let prog = Program::for_scene(&obstacle_scene(scene, false));
-        Ok(Sim { flock, prog, sea })
+        Ok(Sim { flock, prog, sea, planet: planet_center(scene) })
+    }
+
+    /// Up at `p`: away from the planet's center, else +z.
+    fn up(&self, p: V3) -> V3 {
+        up_at(self.planet, p)
     }
 
     /// Body length (scene units).
@@ -471,8 +511,8 @@ impl Sim {
     /// Surface clearance at `p` (the distance estimate; the sea counts too).
     fn clear(&self, ev: &mut Evaluator, p: V3) -> f64 {
         let mut d = ev.de(p, 0.02 * self.len());
-        if let Some((c, n)) = self.sea {
-            let h = (p - c).dot(n);
+        if let Some(sea) = self.sea {
+            let h = sea.height(p).0;
             d = d.min(if self.flock.kind.swims() { -h - self.len() } else { h });
         }
         d
@@ -510,7 +550,16 @@ impl Sim {
             .map(|i| {
                 let yaw = std::f64::consts::TAU * rnd(f.seed, i, 40);
                 let pitch = 0.4 * (rnd(f.seed, i, 41) - 0.5);
-                v3(pitch.cos() * yaw.cos(), pitch.cos() * yaw.sin(), pitch.sin()) * speed
+                // Along the ground around a planet.
+                let (e1, e2, up) = match self.planet {
+                    Some(_) => {
+                        let up = self.up(pos[i]);
+                        let (e1, e2) = crate::planet::tangents(up);
+                        (e1, e2, up)
+                    }
+                    None => (v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, 0.0, 1.0)),
+                };
+                (e1 * (pitch.cos() * yaw.cos()) + e2 * (pitch.cos() * yaw.sin()) + up * pitch.sin()) * speed
             })
             .collect();
         State { step: 0, pos, vel, acc: vec![V3::ZERO; n] }
@@ -559,7 +608,9 @@ impl Sim {
                     if f.wander != 0.0 {
                         let w = t * 0.8;
                         let nz = |m: f64| 2.0 * value_noise([w + i as f64 * 7.31, m * 13.7 + i as f64 * 0.19, f.seed as f64 * 0.37]) - 1.0;
-                        steer += v3(nz(1.0), nz(2.0), 0.5 * nz(3.0)) * f.wander;
+                        // Half as much up and down.
+                        let (wn, up) = (v3(nz(1.0), nz(2.0), nz(3.0)), self.up(p));
+                        steer += (wn - up * (0.5 * wn.dot(up))) * f.wander;
                     }
                     // The box or the goal.
                     match goal {
@@ -598,8 +649,9 @@ impl Sim {
                             }
                         }
                         // The sea: birds above, fish below.
-                        if let Some((sc, sn)) = self.sea {
-                            let (h, up) = if f.kind.swims() { (-(p - sc).dot(sn) - len, sn * -1.0) } else { ((p - sc).dot(sn), sn) };
+                        if let Some(sea) = self.sea {
+                            let (hs, sn) = sea.height(p);
+                            let (h, up) = if f.kind.swims() { (-hs - len, sn * -1.0) } else { (hs, sn) };
                             if h < clearance {
                                 steer += up * ((1.0 - h / clearance).powi(2) * 6.0);
                             }
@@ -644,11 +696,12 @@ fn step_of(t: f64) -> (u64, f64) {
 // ---------------------------------------------------------------------------------------------
 // Poses
 
-/// A boid ready to draw: position, body length, heading (`x`, unit), wing angle (radians;
-/// fish: tail phase), up (`z`, unit), shade (0..1).
+/// A boid ready to draw: position (f64: around a planet the GPU takes it relative to the
+/// camera), body length, heading (`x`, unit), wing angle (radians; fish: tail phase), up (`z`,
+/// unit), shade (0..1).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
-    pub pos: [f32; 3],
+    pub pos: [f64; 3],
     pub size: f32,
     pub x: [f32; 3],
     pub angle: f32,
@@ -656,8 +709,22 @@ pub struct Pose {
     pub shade: f32,
 }
 
-/// The poses of `flock` at its time from the state of its step.
-fn poses(flock: &Flock, s: &State, frac: f64) -> Vec<Pose> {
+/// The center of the scene's planet (world).
+fn planet_center(scene: &crate::Scene) -> Option<V3> {
+    crate::planet::scene_planet(scene).map(|(o, _)| o.transform.position)
+}
+
+/// Up at `p`: away from the planet's center `planet`, else +z.
+fn up_at(planet: Option<V3>, p: V3) -> V3 {
+    match planet {
+        Some(c) if (p - c).length() > 0.0 => (p - c).normalize(),
+        _ => v3(0.0, 0.0, 1.0),
+    }
+}
+
+/// The poses of `flock` at its time from the state of its step (`planet`: the center of the
+/// scene's planet, which sets up).
+fn poses(flock: &Flock, s: &State, frac: f64, planet: Option<V3>) -> Vec<Pose> {
     let model = flock_model(&flock.model);
     let t = flock.time.clamp(0.0, MAX_TIME);
     let len = flock.size.abs().max(1e-9);
@@ -673,7 +740,8 @@ fn poses(flock: &Flock, s: &State, frac: f64) -> Vec<Pose> {
             let lat = a - x * a.dot(x);
             let ll = lat.length() / max_acc;
             let bank = if ll > 1e-12 { lat * (ll.min(1.0) * 1.2 / (ll * max_acc)) } else { V3::ZERO };
-            let up = v3(0.0, 0.0, 1.0) + bank;
+            let up0 = up_at(planet, pos);
+            let up = up0 + bank;
             let mut z = up - x * up.dot(x);
             if z.length() < 1e-6 {
                 z = x.cross(v3(1.0, 0.0, 0.0));
@@ -689,7 +757,7 @@ fn poses(flock: &Flock, s: &State, frac: f64) -> Vec<Pose> {
                 FlockKind::Birds => {
                     // Flapping when climbing, gliding when diving, now and then by itself.
                     let mood = value_noise([t * 0.4 + i as f64 * 3.7, 0.5, flock.seed as f64 * 0.21]) - 0.5;
-                    let g = (0.45 + 2.0 * x.z + 1.6 * mood).clamp(0.0, 1.0);
+                    let g = (0.45 + 2.0 * x.dot(up0) + 1.6 * mood).clamp(0.0, 1.0);
                     0.12 + 0.9 * amp * g * beat
                 }
                 FlockKind::Bats => 0.1 + 1.05 * amp * beat,
@@ -703,7 +771,7 @@ fn poses(flock: &Flock, s: &State, frac: f64) -> Vec<Pose> {
                 None => angle,
             };
             let size = len * (1.0 - flock.size_variation.clamp(0.0, 0.9) * rnd(flock.seed, i, 51));
-            Pose { pos: pos.to_f32(), size: size as f32, x: x.to_f32(), angle: angle.clamp(-1.4, 7.0) as f32, z: z.to_f32(), shade: (rnd(flock.seed, i, 52) * 0.98) as f32 }
+            Pose { pos: pos.to_array(), size: size as f32, x: x.to_f32(), angle: angle.clamp(-1.4, 7.0) as f32, z: z.to_f32(), shade: (rnd(flock.seed, i, 52) * 0.98) as f32 }
         })
         .collect()
 }
@@ -933,7 +1001,7 @@ pub fn flock_poses(scene: &crate::Scene, k: usize, wait: bool) -> Option<Arc<Vec
     let last = LAST.get_or_init(Default::default);
     match state_at(scene, k, n, wait) {
         Some(Ok(s)) => {
-            let p = Arc::new(poses(f, &s, frac));
+            let p = Arc::new(poses(f, &s, frac, planet_center(scene)));
             last.lock().unwrap_or_else(|e| e.into_inner()).insert(k, p.clone());
             Some(p)
         }
@@ -1216,7 +1284,7 @@ impl FlockGrid {
         let r_max = boids.iter().map(|b| b.size as f64).fold(0.0, f64::max) * reach;
         let (mut lo, mut hi) = (V3::from([f64::MAX; 3]), V3::from([f64::MIN; 3]));
         for b in boids {
-            let p = V3::from(b.pos.map(|v| v as f64));
+            let p = V3::from(b.pos);
             lo = v3(lo.x.min(p.x), lo.y.min(p.y), lo.z.min(p.z));
             hi = v3(hi.x.max(p.x), hi.y.max(p.y), hi.z.max(p.z));
         }
@@ -1230,7 +1298,7 @@ impl FlockGrid {
         }
         let n = count(cell);
         let index = |b: &Pose| {
-            let c = [0, 1, 2].map(|k| (((b.pos[k] as f64 - [lo.x, lo.y, lo.z][k]) / cell).floor().max(0.0) as usize).min(n[k] - 1));
+            let c = [0, 1, 2].map(|k| (((b.pos[k] - [lo.x, lo.y, lo.z][k]) / cell).floor().max(0.0) as usize).min(n[k] - 1));
             c[0] + n[0] * (c[1] + n[1] * c[2])
         };
         let mut starts = vec![0u32; n[0] * n[1] * n[2] + 1];
@@ -1307,7 +1375,7 @@ impl FlockField {
         for (l, g) in looks.iter().zip(&grids) {
             (l.kind.index(), l.body.map(f32::to_bits), l.wing.map(f32::to_bits), l.shade.to_bits(), l.model.as_ref().map(|m| m.name.clone())).hash(&mut h);
             for b in g.iter().flat_map(|g| &g.boids) {
-                (b.pos.map(f32::to_bits), b.size.to_bits(), b.x.map(f32::to_bits), b.angle.to_bits(), b.z.map(f32::to_bits), b.shade.to_bits()).hash(&mut h);
+                (b.pos.map(f64::to_bits), b.size.to_bits(), b.x.map(f32::to_bits), b.angle.to_bits(), b.z.map(f32::to_bits), b.shade.to_bits()).hash(&mut h);
             }
         }
         Some(FlockField { looks, grids, key: h.finish() })
@@ -1380,7 +1448,7 @@ impl FlockField {
                         let idx = x as usize + g.n[0] * (y as usize + g.n[1] * z as usize);
                         for b in &g.boids[g.starts[idx] as usize..g.starts[idx + 1] as usize] {
                             let size = b.size as f64;
-                            let d = p - V3::from(b.pos.map(|v| v as f64));
+                            let d = p - V3::from(b.pos);
                             if d.length() - size * reach >= best.d {
                                 continue;
                             }
@@ -1484,6 +1552,62 @@ mod tests {
         assert_eq!(above, 0, "{above} fish above the water");
     }
 
+    /// Birds over the land and fish in the sea of a planet (radius 3, its fractal far away).
+    #[test]
+    fn flocks_fly_around_a_planet() {
+        use crate::planet::{OCTAVES, PLANET_METRE, PlanetPreset, planet_height};
+        let a = PlanetPreset::Earthlike.primitive().params();
+        let mut s = crate::Scene::default();
+        s.fractal.transform.position = v3(40.0, 0.0, 0.0);
+        s.objects.push(crate::compose::SceneObject { shape: crate::compose::Shape::Primitive(PlanetPreset::Earthlike.primitive()), transform: crate::compose::Transform { scale: 3.0, ..Default::default() }, ..Default::default() });
+        s.objects.push(crate::compose::SceneObject { shape: crate::compose::Shape::Primitive(crate::compose::Primitive::water()), ..Default::default() });
+        let spot = |land: bool| {
+            (0..400)
+                .map(|i| v3((i as f64 * 0.37).sin(), (i as f64 * 0.53).cos(), (i as f64 * 0.11).sin()).normalize())
+                .find(|u| {
+                    let h = planet_height(&a, *u, OCTAVES as f64) - a[7];
+                    if land { h > 0.002 } else { h < -0.002 }
+                })
+                .expect("spot")
+        };
+        let metre = 3.0 * PLANET_METRE;
+        for kind in [FlockKind::Birds, FlockKind::Fish] {
+            let up = spot(kind == FlockKind::Birds);
+            let ground = 3.0 * (1.0 + planet_height(&a, up, OCTAVES as f64));
+            let sea = 3.0 * (1.0 + a[7]);
+            let mut f = Flock::preset(kind);
+            let len = kind.metres() * metre;
+            let scale = len / f.size;
+            f.size = len;
+            f.extent = f.extent.map(|e| e * scale);
+            f.count = 60;
+            let lift = if kind.swims() { -10.0 * len } else { (f.clearance + 10.0) * len };
+            f.center = (up * (ground.max(sea) + lift)).to_array();
+            s.flocks = vec![f];
+            let sim = Sim::new(&s, 0).unwrap();
+            assert!(matches!(sim.sea, Some(Sea::Sphere(..))));
+            let mut st = sim.start();
+            for _ in 0..300 {
+                st = sim.step(&st);
+            }
+            let mut ev = sim.prog.evaluator();
+            for p in &st.pos {
+                let r = p.length();
+                if kind.swims() {
+                    assert!(r < sea, "a fish {} m above the sea", (r - sea) / metre);
+                } else {
+                    assert!(r > sea && ev.de(*p, 1e-9) > 0.0, "a bird {} m over the sea, in the ground", (r - sea) / metre);
+                }
+            }
+            // Upright about the planet's up, the flock still together.
+            let poses = poses(&s.flocks[0], &st, 0.0, Some(V3::ZERO));
+            let upright = poses.iter().filter(|b| V3::from(b.z.map(|v| v as f64)).dot(V3::from(b.pos).normalize()) > 0.5).count();
+            assert!(upright * 10 > poses.len() * 8, "{upright} of {} upright", poses.len());
+            let mid = st.pos.iter().fold(V3::ZERO, |m, p| m + *p) * (1.0 / st.pos.len() as f64);
+            assert!(st.pos.iter().all(|p| (*p - mid).length() < 400.0 * len), "the {kind:?} scattered");
+        }
+    }
+
     #[test]
     fn boid_shapes_stay_distance_bounds() {
         for kind in FlockKind::ALL {
@@ -1527,7 +1651,7 @@ mod tests {
         let prog = Program::for_scene(&s);
         let field = prog.flocks.as_ref().expect("flock field");
         let b = field.grids[0].as_ref().unwrap().boids[0];
-        let p = V3::from(b.pos.map(|v| v as f64));
+        let p = V3::from(b.pos);
         let o = prog.evaluator().orbit(p, 1e-5);
         assert!(o.de <= 0.0, "{o:?}");
         assert!(o.plant >= FLOCK_COLOR && o.plant < crate::plants::PLANT_COLOR, "{o:?}");

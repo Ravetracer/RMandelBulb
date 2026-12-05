@@ -273,7 +273,13 @@ surfaces and of the water: birds, bats and insects stay above it, fish below it.
 ![The flock settings](images/inspector-flocks.png){: .half}
 
 **Add** puts a flock of the chosen kind in front of the surface in the middle of the view,
-sized to the view. Up to four flocks are drawn. Each flock has a switch, a name, a 🗑 to
+sized to the view. Up to four flocks are drawn.
+
+Around a planet, **Add** gives the boids their real size (a bird about 35 cm long) and puts
+the flock a few metres above the ground where the view looks (fish a few metres under the
+sea). There "up" points away from the planet's center: the boids fly level with the ground,
+bank and glide about it, and keep above the planet's sea (fish below it) all around the
+planet. Each flock has a switch, a name, a 🗑 to
 remove it and its kind:
 
 - **Birds** flap their wings when they climb and glide when they dive.

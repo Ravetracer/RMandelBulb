@@ -701,6 +701,13 @@ impl Program {
         (up.length() > 1e-12).then(|| (o.pos, up.normalize(), j as u32 + 1))
     }
 
+    /// A planet's sea (with a water object): its center and radius (world).
+    pub fn planet_sea(&self) -> Option<(V3, f64)> {
+        let o = self.objects.get(self.planet?)?;
+        let ObjectShape::Primitive(_, a) = &o.shape else { return None };
+        self.has_water().then(|| (o.pos, (crate::planet::radius(a) + a[7]) * o.scale))
+    }
+
     /// The water surfaces among the objects (they reflect by themselves).
     pub fn has_water(&self) -> bool {
         self.objects.iter().any(|o| matches!(o.shape, ObjectShape::Primitive(WATER_KIND, _)))

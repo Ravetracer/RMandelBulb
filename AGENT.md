@@ -640,7 +640,11 @@ cargo clippy -j 8 --workspace --all-targets
   (`Neighbors`, cells of the view distance, index order) for separation, alignment,
   cohesion; value-noise wander; box / target / path goal (pull only beyond the packed
   radius, path tangent matched); one estimate ahead per boid and its gradient when nearer
-  than the clearance; the sea plane (fish below)). Obstacles: `obstacle_scene` = the scene
+  than the clearance; the sea (`Sea`: the plane, or around a planet the sphere of
+  `Program::planet_sea`; fish below)). Around a planet up = away from its center (`up_at`:
+  start headings, wander's halved vertical part, poses' up and banking, the birds' glide by
+  climb); `Pose::pos` is f64 so the GPU upload relative to the camera stays exact; the editor
+  adds flocks at `FlockKind::metres` just above the ground. Obstacles: `obstacle_scene` = the scene
   without flocks, plants (baked in the background: timing would change the motion) and water.
   Deterministic per thread count (rayon map over boids from the previous state).
 - Cache per `sim_key` (motion settings + shapes; looks, time and colors left out):
@@ -660,7 +664,8 @@ cargo clippy -j 8 --workspace --all-targets
   `wing2`), exact except the fish bend and flattening (divided by their Lipschitz factors).
 - GPU data: `renderer::flocks_gpu` in `vols` (word 30 of the first header → directory); the
   upload key is `FlockField::key` (content hash, not the Arc address). Deep zoom drops
-  flocks. Tests: `flock::tests`, `gpu_matches_cpu_with_flocks`; example `flock_demo`.
+  flocks. Tests: `flock::tests` (`flocks_fly_around_a_planet`), `gpu_matches_cpu_with_flocks`,
+  `gpu_matches_cpu_with_flocks_on_a_planet`; example `flock_demo`.
 
 ## Sky
 

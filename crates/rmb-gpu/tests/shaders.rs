@@ -1033,6 +1033,37 @@ fn gpu_matches_cpu_with_plants_on_a_planet() {
 }
 
 #[test]
+fn gpu_matches_cpu_with_flocks_on_a_planet() {
+    // Large birds a dozen metres ahead of a camera two metres above the land: the boids are
+    // uploaded relative to the camera, so they keep their shape (f32 steps of the planet's
+    // radius would be centimetres), upright about the planet's up.
+    use rmb_core::planet::{OCTAVES, PLANET_METRE, PlanetPreset, planet_height};
+    let a = PlanetPreset::Earthlike.primitive().params();
+    let up = (0..200)
+        .map(|i| rmb_core::v3((i as f64 * 0.37).sin(), (i as f64 * 0.53).cos(), (i as f64 * 0.11).sin()).normalize())
+        .find(|u| planet_height(&a, *u, OCTAVES as f64) > a[7] + 0.002)
+        .expect("land");
+    let mut scene = planet_scene(120.0, 35.0);
+    let metre = 3.0 * PLANET_METRE;
+    let ground = planet_height(&a, up, OCTAVES as f64);
+    scene.camera.position = up * (3.0 * (1.0 + ground) + 2.0 * metre);
+    let fwd = rmb_core::v3(0.0, 0.0, 1.0).cross(up).normalize();
+    let center = scene.camera.position + fwd * (12.0 * metre) + up * (3.0 * metre);
+    scene.camera.look_at(center, up);
+    let mut f = rmb_core::flock::Flock::preset(rmb_core::flock::FlockKind::Birds);
+    f.count = 30;
+    f.size = 1.5 * metre;
+    f.center = center.to_array();
+    f.extent = [4.0 * metre; 3];
+    f.time = 0.5;
+    scene.flocks.push(f);
+    assert!(rmb_core::flock::load(&scene).is_empty());
+    if let Some((mean, big, n)) = gpu_cpu_difference(scene) {
+        assert!(mean < 4.0 && big * 50 < n, "mean {mean}, {big} of {n} channels far off");
+    }
+}
+
+#[test]
 fn gpu_matches_cpu_around_a_planet_with_weather() {
     // Space around the planet: the cloud shell and the cirrus from orbit, city lights and the
     // aurora on the night side, rain and the environment light under the clouds near the

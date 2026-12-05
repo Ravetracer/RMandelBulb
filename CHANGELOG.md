@@ -18,6 +18,9 @@ and the release workflow uses it as the release notes.
 - Plants on a planet (object › Plants): the landscape's plants and library models grow all
   around the planet on the zones, heights and slopes they like, sized in metres and swaying in
   the wind; exact close up on the GPU, with the ground under them cached near the camera.
+- Flocks around a planet: birds, bats and insects fly level with the planet's ground and keep
+  above its sea all around it, fish swim below it. Added flocks get their real size and start
+  a few metres above the ground where the view looks; boids stay exact close up on the GPU.
 - Fixed a rare hang when the clouds and the environment light were first prepared at the
   same moment.
 

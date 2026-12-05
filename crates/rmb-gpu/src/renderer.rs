@@ -561,7 +561,7 @@ fn flocks_gpu(prog: &Program, out: &mut Vec<u32>) {
         out.extend(&g.starts);
         let boids = out.len();
         for p in &g.boids {
-            out.extend([0, 1, 2].map(|i| f(p.pos[i] as f64 - o[i])));
+            out.extend([0, 1, 2].map(|i| f(p.pos[i] - o[i])));
             out.push(p.size.to_bits());
             out.extend(p.x.map(f32::to_bits));
             out.push(p.angle.to_bits());

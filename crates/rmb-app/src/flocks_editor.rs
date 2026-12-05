@@ -24,10 +24,21 @@ fn view_point(scene: &Scene) -> (V3, f64) {
 }
 
 /// A flock of `kind` sized to the view: in front of the surface in the middle of the view.
+/// Around a planet: at its real size, just above the ground (fish just below the sea) where
+/// the view looks.
 fn new_flock(scene: &Scene, kind: FlockKind) -> Flock {
-    let (p, t) = view_point(scene);
+    let (mut p, t) = view_point(scene);
     let mut f = Flock::preset(kind);
-    let scale = t / 4.0;
+    let mut scale = t / 4.0;
+    if let (Some(ground), Some((o, _))) = (rmb_core::planet::ground_radius(scene), rmb_core::planet::scene_planet(scene)) {
+        scale = kind.metres() * rmb_core::planet::planet_km(ground) / 1000.0 / f.size;
+        if let Some((th, _)) = rmb_core::render::cpu::pick_center(scene) {
+            let hit = scene.camera.position + scene.camera.forward * th;
+            let up = (hit - o.transform.position).normalize();
+            let len = f.size * scale;
+            p = hit + up * if kind.swims() { -10.0 * len } else { (f.clearance + 10.0) * len };
+        }
+    }
     f.size *= scale;
     f.extent = f.extent.map(|e| e * scale);
     f.center = p.to_array();
@@ -45,7 +56,7 @@ pub fn show(ui: &mut Ui, scene: &mut Scene) {
         return;
     }
     ui.horizontal(|ui| {
-        widgets::label(ui, "Add", "Adds a flock in front of the surface in the middle of the view, sized to the view. The boids fly by the flocking rules, keep clear of all surfaces and stay above the water (fish below it)");
+        widgets::label(ui, "Add", "Adds a flock in front of the surface in the middle of the view, sized to the view (around a planet: at its real size just above the ground). The boids fly by the flocking rules, keep clear of all surfaces and stay above the water (fish below it)");
         egui::ComboBox::from_id_salt("flock-add").selected_text("Choose…").show_ui(ui, |ui| {
             for kind in FlockKind::ALL {
                 if ui.selectable_label(false, kind.label()).clicked() {
