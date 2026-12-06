@@ -12,6 +12,8 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+## [1.18.1] - 2026-12-06
+
 - Plants on a landscape or a planet no longer stand as a pale wall at the horizon. Far away,
   where a pixel is wider than about two plant cells, the whole layer up to the highest peak
   was taken for plants; the plants near the ground now limit it, so distant meadows and
