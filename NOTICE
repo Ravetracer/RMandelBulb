@@ -5,6 +5,10 @@ RMandelbulb3D is free software: you can redistribute it and/or modify it under t
 GNU Lesser General Public License as published by the Free Software Foundation, either version
 2.1 of the License, or (at your option) any later version. See LICENSE.
 
+The OIDN loader, the palette tools and the UI theme come from rtc-common
+(https://github.com/Ravetracer/rtc-common, same author, LGPL 2.1 or later), shared with RFract
+and RWildFire.
+
 This program is a re-implementation of Mandelbulb3D (https://github.com/thargor6/mb3d), which is
 licensed under the GNU Lesser General Public License, version 2.1 or (at your option) any later
 version:

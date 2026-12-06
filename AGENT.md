@@ -40,9 +40,9 @@ Open work and wished features: `TODO.md`.
 
 | Path | Content |
 |------|---------|
-| `crates/rmb-core` | `mesh_export.rs` (mesh export: grid, surface nets, PLY/OBJ/STL), `compose.rs` (scene composition: objects, primitives, boolean ops, transforms; mirrored in march.wgsl), `mesh.rs` (3D model import and distance grid bake), `texture.rs` (texture layers), `palette.rs` (palette generator and edits), `flare.rs` (lens flares: model, presets, screen-space layer added before post processing), `flock.rs` (flocks and swarms: boid simulation, poses, shapes), `night.rs` (moon, Milky Way, aurora, window lights), `planet.rs` (planet primitive, level of detail, its air), `assets.rs` (built-in model library), `animation.rs` (keyframes, camera path, timing, cameraman smoothing, flight → keyframes), `video.rs` (PNG sequences, movies through ffmpeg; `video/spherical.rs` VR metadata), `scene.rs` (model), `formula/` (language `lang.rs`, `cpu.rs` closure compiler, `jit.rs` Cranelift JIT of it, `wgsl.rs` emitter, `lib/*.mbf` built-ins, `m3f/` MB3D machine-code translator, `lib/mb3d.mbf` its generated output), `fractal.rs` (hybrid `Program`, CPU evaluator), `render/` (`cpu.rs` reference renderer, `mod.rs` frame setup and post processing), `io/` (`.rmb` JSON, `m3p.rs` MB3D import, PNG with scene) |
+| `crates/rmb-core` | `mesh_export.rs` (mesh export: grid, surface nets, PLY/OBJ/STL), `compose.rs` (scene composition: objects, primitives, boolean ops, transforms; mirrored in march.wgsl), `mesh.rs` (3D model import and distance grid bake), `texture.rs` (texture layers), `palette.rs` (`rtc_common::palette` + `PaletteStop` for `ColorStop`: emission, transparency, highlights), `flare.rs` (lens flares: model, presets, screen-space layer added before post processing), `flock.rs` (flocks and swarms: boid simulation, poses, shapes), `night.rs` (moon, Milky Way, aurora, window lights), `planet.rs` (planet primitive, level of detail, its air), `assets.rs` (built-in model library), `animation.rs` (keyframes, camera path, timing, cameraman smoothing, flight → keyframes), `video.rs` (PNG sequences, movies through ffmpeg; `video/spherical.rs` VR metadata), `scene.rs` (model), `formula/` (language `lang.rs`, `cpu.rs` closure compiler, `jit.rs` Cranelift JIT of it, `wgsl.rs` emitter, `lib/*.mbf` built-ins, `m3f/` MB3D machine-code translator, `lib/mb3d.mbf` its generated output), `fractal.rs` (hybrid `Program`, CPU evaluator), `render/` (`cpu.rs` reference renderer, `mod.rs` frame setup and post processing), `io/` (`.rmb` JSON, `m3p.rs` MB3D import, PNG with scene) |
 | `crates/rmb-gpu` | `march.wgsl` (kernel, mirrors `render/cpu.rs`), `codegen.rs` (hybrid `iterate` function), `display.wgsl` (post), `renderer.rs` (progressive bands, async shader compile) |
-| `crates/rmb-app` | egui app: `flocks_editor.rs` (Effects › Flocks and swarms), `night_editor.rs` (sky › Night sky, Effects › Window lights), `model_library.rs` (model thumbnails, picker, credits), `app.rs`, `viewport.rs` (preview and navigation), `formulas_panel.rs` (scene list, object editors), `inspector.rs`, `layers.rs` (texture layer editor), `palette_editor.rs` (gradient editor: stops on the strip, generator, tools, saved palettes in `palettes.json`), `export.rs` (image and animation export), `render_view.rs` (test render window: `render_progressive`, keeps the raw image and develops it again when the post processing changes), `timeline.rs` (animation panel: keyframes, recording, playback), `gizmos.rs` (light gizmos; object gizmos: move, rotate rings, scale/stretch handles), `doc.rs` (undo), `prefs.rs`, `theme.rs` (from RWildFire) |
+| `crates/rmb-app` | egui app: `flocks_editor.rs` (Effects › Flocks and swarms), `night_editor.rs` (sky › Night sky, Effects › Window lights), `model_library.rs` (model thumbnails, picker, credits), `app.rs`, `viewport.rs` (preview and navigation), `formulas_panel.rs` (scene list, object editors), `inspector.rs`, `layers.rs` (texture layer editor), `palette_editor.rs` (gradient editor: stops on the strip, generator, tools, saved palettes in `palettes.json`), `export.rs` (image and animation export), `render_view.rs` (test render window: `render_progressive`, keeps the raw image and develops it again when the post processing changes), `timeline.rs` (animation panel: keyframes, recording, playback), `gizmos.rs` (light gizmos; object gizmos: move, rotate rings, scale/stretch handles), `doc.rs` (undo), `prefs.rs`, `theme.rs` (`rtc_common::theme`, blue accent) |
 | `crates/rmb-cli` | Command line (`net.rs`: network render commands) |
 | `crates/rmb-net` | Network rendering: `proto.rs` (messages, specs, hashes), `discovery.rs` (UDP announcements), `assets.rs` (files of a job, client cache), `client.rs`, `server.rs`; test `tests/loopback.rs` |
 
@@ -53,6 +53,12 @@ cargo build -j 8 -p rmb-app -p rmb-cli
 RAYON_NUM_THREADS=8 cargo test -j 8 --workspace -- --test-threads=8
 cargo clippy -j 8 --workspace --all-targets
 ```
+
+- Shared code (OIDN loader, palette tools, theme) lives in `rtc-common` (`../../rtc-common`,
+  github.com/Ravetracer/rtc-common), pinned by git tag in the crates' Cargo.toml. Changing it:
+  see its `AGENT.md` (tag a new version, raise the tag here; a temporary `[patch]` with the
+  local path for work across both repos, never committed). rtc-common itself is
+  rustfmt-formatted; RMandelbulb3D stays unformatted.
 
 - `rmb-gpu/tests/shaders.rs` checks every library formula's WGSL with naga and renders a
   sample on the GPU (`formula_sample_renders_on_the_gpu`: one formula per kind plus every
@@ -129,7 +135,7 @@ cargo clippy -j 8 --workspace --all-targets
 
 ## Denoiser
 
-- `render/oidn.rs` (runtime-loaded OIDN, from RWildFire) and `render/denoise.rs` (`HdrImage`:
+- `render/oidn.rs` (runtime-loaded OIDN: wrapper of `rtc_common::oidn` with `RMB_OIDN_DIR`) and `render/denoise.rs` (`HdrImage`:
   averaged color + albedo + normal, `finish` = denoise then `post_process`). Final images (CLI,
   export, "Denoised" preview) go through `HdrImage::finish`; the GPU reads its accumulation and
   the `aux` buffer (binding 4: albedo, normal, emission; three vec4 per pixel) back with `read_hdr`.
@@ -1183,7 +1189,7 @@ cargo clippy -j 8 --workspace --all-targets
 
 ## Colors, glow bands, bloom
 
-- `palette.rs`: random palettes and whole-palette edits in OKLCh (perceptual; out-of-gamut
+- `palette.rs` (from `rtc-common`): random palettes and whole-palette edits in OKLCh (perceptual; out-of-gamut
   colors lose chroma). `gradient.rs`: stops are sampled into 256-entry tables; `GlowBand`s are
   evaluated exactly at the gradient position (`apply_bands`, GPU: `gradient()` in march.wgsl, LUT from `LUT_BANDS`).
   `Material::rotation` and `GlowBand::speed` are integrated over the frames in

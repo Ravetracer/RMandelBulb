@@ -6,7 +6,7 @@ license.workspace = true
 
 [dependencies]
 iced-x86 = { version = "1.21", default-features = false, features = ["std", "decoder", "intel", "instr_info"] }
-libloading = "0.8"
+rtc-common = { git = "https://github.com/Ravetracer/rtc-common", tag = "v0.1.0" }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "bmp", "pnm", "tga"] }
 png = "0.18"
 miniz_oxide = "0.8"
