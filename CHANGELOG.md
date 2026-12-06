@@ -17,6 +17,10 @@ and the release workflow uses it as the release notes.
   was taken for plants; the plants near the ground now limit it, so distant meadows and
   forests lie on the ground. Their occlusion and soft shadows also come out a little lighter
   close up, as the plants beyond the nearest cells no longer darken them.
+- New bird and bat flocks start in a smaller box (about 20 body lengths across), so they fly
+  as one flock instead of several separate groups. Around a planet the box now lies along
+  the ground at its center instead of the world axes, so flocks there no longer bank in
+  constant turns.
 
 ## [1.18.0] - 2026-12-05
 

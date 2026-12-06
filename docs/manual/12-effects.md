@@ -307,7 +307,8 @@ remove it and its kind:
 | **Clearance** | Distance kept from all surfaces and from the water (body lengths; 0 = none). |
 
 **Where it goes**: **Roam** keeps the flock in its box (**Box center**, **Box size**: half
-sizes along x, y and z). **Target** sends it to a point it then circles around; keyframe the
+sizes along x, y and z; around a planet along the ground at the box center, z up). A box
+much wider than the flock's **View** splits it into separate groups. **Target** sends it to a point it then circles around; keyframe the
 target to lead the flock through an animation. **Path** lets it follow a point that moves
 along a closed path through the path points at **Path speed** (keep it below the flock's own
 speed, or the flock lags behind in a clump). **Pull** is how strongly it heads for the target

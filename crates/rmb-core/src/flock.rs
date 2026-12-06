@@ -201,7 +201,9 @@ impl Flock {
             view: 12.0,
             clearance: 6.0,
             center: [0.0, 0.0, 1.8],
-            extent: [1.5, 1.5, 0.5],
+            // About 20 body lengths across sideways: wider boxes scatter the boids beyond each
+            // other's view, and they fly as several separate groups.
+            extent: [0.6, 0.6, 0.2],
             follow: Follow::Roam,
             target: [0.0, 0.0, 1.8],
             pull: 1.0,
@@ -471,6 +473,15 @@ impl Sim {
         Ok(Sim { flock, prog, sea, planet: planet_center(scene) })
     }
 
+    /// The box's axes around a planet: the ground frame at its center (east, north, up).
+    /// Without a planet the box keeps the world axes.
+    fn box_axes(&self) -> Option<[V3; 3]> {
+        self.planet?;
+        let up = self.up(V3::from(self.flock.center));
+        let (e1, e2) = crate::planet::tangents(up);
+        Some([e1, e2, up])
+    }
+
     /// Up at `p`: away from the planet's center, else +z.
     fn up(&self, p: V3) -> V3 {
         up_at(self.planet, p)
@@ -522,6 +533,7 @@ impl Sim {
         let f = &self.flock;
         let n = f.boids();
         let (c, e) = (V3::from(f.center), V3::from(f.extent.map(f64::abs)));
+        let axes = self.box_axes();
         let speed = self.cruise();
         let pos: Vec<V3> = (0..n)
             .into_par_iter()
@@ -533,7 +545,10 @@ impl Sim {
                     let mut best = (f64::MIN, c);
                     for a in 0..6 {
                         let u = |m: i32| 2.0 * rnd(f.seed, i, 3 * a + m) - 1.0;
-                        let p = c + v3(u(0) * e.x, u(1) * e.y, u(2) * e.z);
+                        let p = match axes {
+                            Some([a, b, up]) => c + a * (u(0) * e.x) + b * (u(1) * e.y) + up * (u(2) * e.z),
+                            None => c + v3(u(0) * e.x, u(1) * e.y, u(2) * e.z),
+                        };
                         let d = self.clear(ev, p);
                         if d > best.0 {
                             best = (d, p);
@@ -576,6 +591,7 @@ impl Sim {
         let goal = self.goal(t);
         let grid = Neighbors::new(&s.pos, view);
         let (c, e) = (V3::from(f.center), V3::from(f.extent.map(|v| v.abs().max(1e-9))));
+        let axes = self.box_axes();
         let max_acc = f.agility.abs() * speed;
         let radius = self.radius();
         let next: Vec<(V3, V3, V3)> = (0..s.pos.len())
@@ -615,9 +631,18 @@ impl Sim {
                     // The box or the goal.
                     match goal {
                         None => {
-                            let u = [(p.x - c.x) / e.x, (p.y - c.y) / e.y, (p.z - c.z) / e.z];
-                            let back = u.map(|a| -(a.abs() - 0.75).max(0.0) * 4.0 * a.signum());
-                            steer += V3::from(back);
+                            let back = |a: f64| -(a.abs() - 0.75).max(0.0) * 4.0 * a.signum();
+                            match axes {
+                                // Around a planet the box lies along the ground.
+                                Some([a, b, up]) => {
+                                    let d = p - c;
+                                    steer += a * back(d.dot(a) / e.x) + b * back(d.dot(b) / e.y) + up * back(d.dot(up) / e.z);
+                                }
+                                None => {
+                                    let u = [(p.x - c.x) / e.x, (p.y - c.y) / e.y, (p.z - c.z) / e.z];
+                                    steer += V3::from(u.map(back));
+                                }
+                            }
                         }
                         Some((g, gv)) => {
                             // Toward the goal from beyond the flock's radius, along its motion.
@@ -1587,9 +1612,18 @@ mod tests {
             let sim = Sim::new(&s, 0).unwrap();
             assert!(matches!(sim.sea, Some(Sea::Sphere(..))));
             let mut st = sim.start();
-            for _ in 0..300 {
+            // Upright about the planet's up, counted over a few moments: one flock banks into
+            // a turn as a whole.
+            let (mut upright, mut all) = (0, 0);
+            for i in 1..=600 {
                 st = sim.step(&st);
+                if i >= 300 && i % 60 == 0 {
+                    let poses = poses(&s.flocks[0], &st, 0.0, Some(V3::ZERO));
+                    upright += poses.iter().filter(|b| V3::from(b.z.map(|v| v as f64)).dot(V3::from(b.pos).normalize()) > 0.5).count();
+                    all += poses.len();
+                }
             }
+            assert!(upright * 10 > all * 8, "{upright} of {all} {kind:?} upright");
             let mut ev = sim.prog.evaluator();
             for p in &st.pos {
                 let r = p.length();
@@ -1599,10 +1633,7 @@ mod tests {
                     assert!(r > sea && ev.de(*p, 1e-9) > 0.0, "a bird {} m over the sea, in the ground", (r - sea) / metre);
                 }
             }
-            // Upright about the planet's up, the flock still together.
-            let poses = poses(&s.flocks[0], &st, 0.0, Some(V3::ZERO));
-            let upright = poses.iter().filter(|b| V3::from(b.z.map(|v| v as f64)).dot(V3::from(b.pos).normalize()) > 0.5).count();
-            assert!(upright * 10 > poses.len() * 8, "{upright} of {} upright", poses.len());
+            // The flock still together.
             let mid = st.pos.iter().fold(V3::ZERO, |m, p| m + *p) * (1.0 / st.pos.len() as f64);
             assert!(st.pos.iter().all(|p| (*p - mid).length() < 400.0 * len), "the {kind:?} scattered");
         }

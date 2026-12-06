@@ -168,7 +168,7 @@ fn flock(ui: &mut Ui, f: &mut Flock, k: usize) -> Option<ToView> {
         );
         widgets::grid(ui, &format!("flock-box-{k}"), |ui| {
             vec3(ui, "Box center", "Middle of the box the flock starts in (and roams)", &mut f.center);
-            vec3(ui, "Box size", "Half sizes of the box along x, y and z", &mut f.extent);
+            vec3(ui, "Box size", "Half sizes of the box along x, y and z (around a planet: along the ground at the box center, z up). A box much wider than the view distance splits the flock into separate groups", &mut f.extent);
             if f.follow == Follow::Target {
                 vec3(ui, "Target", "Point the flock heads for", &mut f.target);
             }
