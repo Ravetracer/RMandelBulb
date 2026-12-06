@@ -2332,6 +2332,12 @@ fn plant_one(s: u32, size: f32, o: vec3<f32>, turn: f32, sw: f32, phase: f32, be
 // species, z 1 for a leaf, w the height up the plant (0..1).
 // Mirrors PlantField::nearest on a seabed (kind 10) or a landscape (kind 11; a3, a4 its
 // further parameters, zsize the pattern size of its zones).
+// Mirrors plants::local_gap: lower bound of the way to the plants outside the searched cells
+// from the height over the tallest plant on the ground below the point.
+fn local_gap(gap: f32, steep: f32, reach: f32) -> f32 {
+    return (gap - steep * reach) / (1.0 + steep);
+}
+
 fn plant_de(j: u32, kind: u32, a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<f32>, zsize: f32, q: vec3<f32>, phase: f32, limit: f32, min_size: f32, far_size: f32) -> vec4<f32> {
     var best = vec4<f32>(limit, 0.0, 0.0, 0.0);
     let level = min(u32(plant_u * f32(FAR_LEVELS)), FAR_LEVELS - 1u);
@@ -2370,17 +2376,20 @@ fn plant_de(j: u32, kind: u32, a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: v
         if (above >= best.x) {
             continue;
         }
+        let reach_max = height * (radius + PLANT_SWAY * sway * top * top);
         let ci = i32(floor(q.x / c));
         let cj = i32(floor(q.y / c));
         let edge = min(min(q.x - f32(ci - 2) * c, f32(ci + 3) * c - q.x), min(q.y - f32(cj - 2) * c, f32(cj + 3) * c - q.y));
-        let far = max(edge - 0.2 * c, above);
+        var far = max(edge - 0.2 * c, above);
+        if (land) {
+            far = max(far, local_gap(q.z - hq - height * top, steep, reach_max));
+        }
         if (far < best.x) {
             best = vec4<f32>(far, f32(k), 0.0, 0.0);
         }
         if (q.z - min(ground_top, hq + steep * 3.6 * c) - height * top >= best.x) {
             continue;
         }
-        let reach_max = height * (radius + PLANT_SWAY * sway * top * top);
         for (var m = 0; m < 25; m++) {
             let i = ci + CELL_ORDER[m].x;
             let jj = cj + CELL_ORDER[m].y;
@@ -2557,7 +2566,8 @@ fn plant_de_planet(j: u32, a: vec4<f32>, a2: vec4<f32>, a3: vec4<f32>, a4: vec4<
             let fx = floor(x);
             let fy = floor(y);
             let edge = min(min(x - (fx - 2.0), fx + 3.0 - x), min(y - (fy - 2.0), fy + 3.0 - y)) * c;
-            let far = max(max(LATTICE_SHRINK * (edge + 0.25 * c) - reach_max, above), gap - reach_max);
+            let local = local_gap(alt - hq - height * top, steep * LATTICE_STRETCH, reach_max);
+            let far = max(max(max(LATTICE_SHRINK * (edge + 0.25 * c) - reach_max, above), gap - reach_max), local);
             if (far < best.x) {
                 best = vec4<f32>(far, f32(k), 0.0, 0.0);
             }

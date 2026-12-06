@@ -1688,6 +1688,17 @@ pub fn wait_root_caches() {
     root_bakes::wait();
 }
 
+/// Lower bound of the distance to the plants outside the searched cells from the height `gap`
+/// of the point over the tallest plant standing on the ground below it, with the ground's
+/// steepest slope `steep` and the plants' sideways reach `reach` (march.wgsl `local_gap`). A
+/// plant `s` away sideways stands on ground at most `steep × (s + reach)` higher, so the way
+/// to it is at least max(s, gap − steep × (s + reach)), whose smallest value is this. The
+/// cell bound alone (about two cells) falls below a pixel far away, and the march then took
+/// the whole layer up to the highest peak for plants (a wall at the horizon).
+pub fn local_gap(gap: f64, steep: f64, reach: f64) -> f64 {
+    (gap - steep * reach) / (1.0 + steep)
+}
+
 /// The plants of one seabed or landscape object.
 #[derive(Clone, Debug, Default)]
 pub struct PlantField {
@@ -1877,9 +1888,11 @@ impl PlantField {
                 continue;
             }
             let c = s.cell;
+            // Farthest sideways reach of the largest plant.
+            let reach_max = s.height * (t.radius + PLANT_SWAY * s.sway * t.top * t.top);
             let (ci, cj) = ((q.x / c).floor() as i32, (q.y / c).floor() as i32);
             let edge = (q.x - (ci - 2) as f64 * c).min((ci + 3) as f64 * c - q.x).min(q.y - (cj - 2) as f64 * c).min((cj + 3) as f64 * c - q.y);
-            let far = (edge - 0.2 * c).max(above);
+            let far = (edge - 0.2 * c).max(above).max(if land { local_gap(q.z - hq - s.height * t.top, steep, reach_max) } else { above });
             if far < best.d {
                 best = PlantHit { d: far, species: k, leaf: false, height: 0.0, mesh: None };
             }
@@ -1887,8 +1900,6 @@ impl PlantField {
             if q.z - top_at(3.6 * c) - s.height * t.top >= best.d {
                 continue;
             }
-            // Farthest sideways reach of the largest plant.
-            let reach_max = s.height * (t.radius + PLANT_SWAY * s.sway * t.top * t.top);
             for &(di, dj) in &CELL_ORDER {
                 let (i, j) = (ci + di, cj + dj);
                 // Roots stay in the middle half of their cell: skip cells too far to beat the

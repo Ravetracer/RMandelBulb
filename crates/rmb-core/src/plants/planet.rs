@@ -218,7 +218,9 @@ impl PlantField {
                 let (uq, vq) = (rg * (us / un).atan(), rg * (ut / un).atan());
                 let (ci, cj) = ((uq / c).floor() as i64, (vq / c).floor() as i64);
                 let edge = (uq - (ci - 2) as f64 * c).min((ci + 3) as f64 * c - uq).min(vq - (cj - 2) as f64 * c).min((cj + 3) as f64 * c - vq);
-                let far = (LATTICE_SHRINK * (edge + 0.25 * c) - reach_max).max(above).max(gap - reach_max);
+                // The slope bound along the lattice, stretched like the other culls.
+                let local = super::local_gap(alt - hq - s.height * t.top, steep * LATTICE_STRETCH, reach_max);
+                let far = (LATTICE_SHRINK * (edge + 0.25 * c) - reach_max).max(above).max(gap - reach_max).max(local);
                 if far < best.d {
                     best = PlantHit { d: far, species: k, leaf: false, height: 0.0, mesh: None };
                 }

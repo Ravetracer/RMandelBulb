@@ -12,6 +12,12 @@ and the release workflow uses it as the release notes.
 
 ## [Unreleased]
 
+- Plants on a landscape or a planet no longer stand as a pale wall at the horizon. Far away,
+  where a pixel is wider than about two plant cells, the whole layer up to the highest peak
+  was taken for plants; the plants near the ground now limit it, so distant meadows and
+  forests lie on the ground. Their occlusion and soft shadows also come out a little lighter
+  close up, as the plants beyond the nearest cells no longer darken them.
+
 ## [1.18.0] - 2026-12-05
 
 - Fractal relief on a planet (object › Fractal relief): a Julia or Mandelbrot set laid on the
